@@ -1,6 +1,6 @@
 /**
  * 成品（`工作区/book.md`）的**机器拼装** —— 机器是成品的唯一写者
- * （票 `.scratch/walkthrough-fixes/issues/36`，2026-10-06 裁决「修法 1 ＋ 修法 2」）。
+ * （git 历史里那一轮的收口记录，2026-10-06 裁决「修法 1 ＋ 修法 2」）。
  *
  * ## 病与它治的方式（这一段就是本模块的边界，别在别处另写一句）
  *
@@ -16,7 +16,7 @@
  *
  * ## 为什么「逐字相同就一个字节都不写」是承重的一格
  *
- * 与 `chapter-assembly.js` 头部那一段**同一条纪律**（票 22 的新鲜度闸门读的是 mtime）：机器在
+ * 与 `chapter-assembly.js` 头部那一段**同一条纪律**（当时的新鲜度闸门读的是 mtime）：机器在
  * `chapter-assemble` 之后无条件重写成品，会把 `book.md` 的 mtime 推后——今天没有任何判据读它，
  * 但「同输入同输出 ＋ 逐字比对后再决定写不写」这条纪律本身是 `chapter-assembly.js` 已经付过学费的
  * 那一格，这里照抄，⛔ 不因为「今天没人读」就放松。
@@ -35,7 +35,7 @@
  * 重拼等于绕过合并闸门（跨章审计、全章过目）。调用方（`engine.js` 的 `runQualityChecks` 与
  * `refreshBookAfterChapterAssemble`）负责这一条；本模块自己只认盘上的事实。
  *
- * ## 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * ① 章正文只读 `工作区/chapter-NN.md`（名字由 `domain-rules.chapterName` 给，章数由 `meta.outline`
  *    给）。大纲里没有的章文件、以及名字写错的（`chapter-1.md`）都**看不见**——它们既不会被拼进
@@ -47,8 +47,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { chapterName, excludedTitlesInText } from '../domain-rules.js'
-import { workDir } from './engine/paths.js'
+import { excludedTitlesInText } from '../domain-rules.js'
+import { bookPath, chapterPath, prefacePath } from './engine/paths.js'
 
 // ── 章标题身份（合并剥章标题与终检判重共用同一份定义；原先住 `engine.js`）──────────────
 
@@ -67,7 +67,7 @@ export function headingKey(text) {
 
 /**
  * 剥掉章正文自带的章标题行——合并时机器已经拼了一个 `# 第N章 <大纲标题>`，
- * 正文里那一行留着，成品里同一个章标题就出现两次，终检「无重复标题」会把
+ * 正文里那一行留着，成品里同一个章标题就出现两次，终检的判重检查会把
  * **「第X章」判成重复标题、拦交付**（这正是用户报的那条）。
  * ⚠️ 旧实现 `body.replace(/^#\s+.*$/m, '')` 只认单 `#`：AI 把章标题写成 `##` 时剥不掉。
  * 判据：文件里**第一个**标题行，且它长得像章标题（行首「第N章」，或与本章大纲标题同串）；
@@ -136,19 +136,16 @@ export function composeBook(book) {
  * @returns {{name: string, route: string|null, preface: string, chapters: Array<{title: string, text: string}>}}
  */
 export function readBookInputs(projectId, meta) {
-	const dir = workDir(projectId)
-	const readIfExists = (name) => {
-		const path = join(dir, name)
-		return existsSync(path) ? readFileSync(path, 'utf8') : ''
-	}
+	// 拼装输入按**签名**取（新契约在 `书稿/`，老契约在工作区）。
+	const readIfExists = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : '')
 	const chapters = meta?.outline?.chapters ?? []
 	return {
 		name: meta?.name ?? '',
 		route: meta?.route ?? null,
-		preface: readIfExists('preface.md'),
+		preface: readIfExists(prefacePath(projectId)),
 		chapters: chapters.map((chapter, index) => ({
 			title: chapter?.title ?? '',
-			text: readIfExists(chapterName(index + 1)),
+			text: readIfExists(chapterPath(projectId, index + 1)),
 		})),
 	}
 }
@@ -233,7 +230,7 @@ export function bookMismatch(existing, want) {
  * @returns {{ok: boolean, chapters: number[], header: boolean, note: string}}
  */
 export function judgeBookAssembly(projectId, meta) {
-	const path = join(workDir(projectId), 'book.md')
+	const path = bookPath(projectId)
 	const chapterCount = meta?.outline?.chapters?.length ?? 0
 	if (!existsSync(path)) {
 		return { ok: false, chapters: [], header: false, note: '成品 工作区/book.md 不在，没有可以比对的拼装件' }
@@ -320,7 +317,7 @@ function bookSectionsOf(bookText) {
  * 真书 143 张卡里 `anchor` 的行段只在**材料**里可解析，成品正文的行号与之没有映射 ⇒ 首版只按 title。
  * 要加锚，先给出「怎么把材料行号映到成品行号」的取证——那是另一张票。
  *
- * ## 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17`）
+ * ## 我的枚举面比现实窄在哪里（见 `AGENTS.md` 的窄处一节）
  *
  * ① 扫面是**整份成品**（书名/前言/loader 段 ＋ 每一章正文；章标题行本身不算正文）。章界只认一级标题
  *    `# 第N章 …`：`## 第N章` 与中文数字写法的章标题切不出章界，那种成品退回「整份当一段」，
@@ -389,7 +386,7 @@ export function excludedTitlesInBook(bookText, titles) {
  * @returns {{status: 'ok'|'absent', wrote: boolean, chapters: number[], header: boolean}}
  */
 export function refreshBook(projectId, meta) {
-	const path = join(workDir(projectId), 'book.md')
+	const path = bookPath(projectId)
 	if (!existsSync(path)) return { status: 'absent', wrote: false, chapters: [], header: false }
 	const existing = readFileSync(path, 'utf8')
 	const want = expectedBook(projectId, meta)

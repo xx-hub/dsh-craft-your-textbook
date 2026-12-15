@@ -1,4 +1,24 @@
+---
+name: cyt-deterministic-anchor
+description: 必背锚清单：框架名、公式、分类等确定性知识怎么集中组织。
+user-invocable: true
+disable-model-invocation: false
+---
 # 必背锚/确定知识清单（Deterministic Anchor）
+
+## 机器面
+
+```json
+{
+  "satisfies": [
+    "I2"
+  ],
+  "checks": [
+    "必背锚只收事实性条目，不掺判断与解释",
+    "每条锚点都能回到权威表述"
+  ]
+}
+```
 
 ## 解决什么教学问题
 需要直接调用的确定性知识（框架名/阶段名/公式/分类/术语）怎么集中组织成清单，方便学生记忆和 AI 老师检索。

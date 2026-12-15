@@ -1,6 +1,6 @@
 /**
- * **读者边界**那一份**现算的派生视图**（票 `reader-cognition-boundary-build/07`；口径来源
- * `.scratch/reader-cognition-boundary/spec.md` §4.2／§5.2／§6.2 D，载具由票 `14` 定、落点由票 `09` 落）。
+ * **读者边界**那一份**现算的派生视图**（口径来源
+ * `.scratch/reader-cognition-boundary/spec.md` §4.2／§5.2／§6.2 D，载具由那一轮定、落点由那一轮落）。
  *
  * ## 它是什么（这一段就是本模块的边界，别在别处另写一句）
  *
@@ -10,10 +10,10 @@
  * ⇒ 本模块⛔ **不落任何一件事实源**（⛔ 不新开 `工作区/读者边界.json`、⛔ 不落 `meta` 新键、
  * ⛔ 不新落人可读镜像）：它把那一份集合**折成人可读的一句话 ＋ 逐条点名**，只进交办正文（现算）。
  *
- * ## 一处口径、四处读者（票 07 的预重构）
+ * ## 一处口径、四处读者（当时的预重构）
  *
  * 「已剔除（人已划掉）N 条：逐条点名／另有 N 条旧裁决已失效」这一套现算**只有这一处**
- * （票 07 之前它自己拼在 `engine.js` 的 `outline` 那一支里）：
+ * （此前它自己拼在 `engine.js` 的 `outline` 那一支里）：
  *   · `outline` 交办用 {@link readerBoundarySentence} ＋ {@link readerBoundaryStaleSentence}；
  *   · **四份逐章派单**（`writing`／`gold-writing`／`audit`／`cross-audit`，见
  *     {@link BOUNDARY_DISPATCH_KINDS}）用 {@link readerBoundaryDispatchLines} 那一格
@@ -37,9 +37,9 @@
  *
  * 逐章那四份现算的是**整批**剔除集合（全书的），并在那一格里如实写明「卡片与章今天没有映射，
  * 哪几条与你这一章相关由你自己按本章 `points` 与章标题认领」——⛔ 机器不替它做这个映射，
- * 也⛔ 不因为边界改章数。⚠️ 这一处是**落地选定的那一条**（票 07 的 `## Answer`），不是漏接线。
+ * 也⛔ 不因为边界改章数。⚠️ 这一处是**落地选定的那一条**（当时的 `## Answer`），不是漏接线。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  *   · 只看得见**还算数的那一批裁决**（`live`）与**陈旧的那一批**（`stale`）：图上**没有**盘上件
  *     可对的那几条**点不出名**（它们是陈旧读数）；「上沿②＝图外的知识」是开集、**机器不列**
@@ -55,9 +55,10 @@ import {
   EXCLUSION_REASON_NOT_NEEDED,
 } from '../domain-rules.js'
 import { readCoverageCollection } from './knowledge-map-exclusions.js'
-// 票 `quality-review-2026-10-29/07`：`isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
+// `isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
 // 逐字抄件之一；判据＝`test-book-shape.mjs` 的「单点 · 对象判据」那一格）。
 import { isPlainObject } from '../plain-object.js'
+import { isNonEmptyText } from '../plain-text.js'
 
 /**
  * 那一格「不许写什么」的抬头（**唯一声明**：四份逐章正文与判据都读它，⛔ 不各写一份）。
@@ -67,7 +68,7 @@ import { isPlainObject } from '../plain-object.js'
  */
 export const BOUNDARY_FORBIDDEN_HEAD = '本章不许写什么'
 
-/** `outline` 那一族用的抬头（**逐字保持**票 `knowledge-graph-build/09` 落的那一句）。 */
+/** `outline` 那一族用的抬头（**逐字保持**那一轮落的那一句）。 */
 export const BOUNDARY_DROPPED_HEAD = '**已剔除**（人已划掉）'
 
 /**
@@ -83,10 +84,6 @@ const REASON_TEXT = Object.freeze({
   [EXCLUSION_REASON_ALREADY_KNOWN]: '读者已经会了，以下不讲',
   [EXCLUSION_REASON_NOT_NEEDED]: '本书不覆盖这个主题',
 })
-
-function nonEmptyText(value) {
-  return typeof value === 'string' && value.trim() !== ''
-}
 
 /** 逐条点名里的一个名字（⛔ 不拿归一化串糊人：印的是那条裁决自己记下的 `title`）。 */
 function quoted(titles) {
@@ -107,7 +104,7 @@ export function readerBoundaryReading(collection = {}) {
   const live = (Array.isArray(collection?.live) ? collection.live : []).filter(isPlainObject)
   const stale = (Array.isArray(collection?.stale) ? collection.stale : []).filter(isPlainObject)
   const titlesOf = (reason) => live
-    .filter((item) => item.reason === reason && nonEmptyText(item.title))
+    .filter((item) => item.reason === reason && isNonEmptyText(item.title))
     .map((item) => item.title)
   return {
     available: points.length > 0,
@@ -115,14 +112,14 @@ export function readerBoundaryReading(collection = {}) {
     kept: effective.length,
     dropped: live.length,
     stale: stale.length,
-    droppedTitles: live.filter((item) => nonEmptyText(item.title)).map((item) => item.title),
+    droppedTitles: live.filter((item) => isNonEmptyText(item.title)).map((item) => item.title),
     alreadyKnown: titlesOf(EXCLUSION_REASON_ALREADY_KNOWN),
     notNeeded: titlesOf(EXCLUSION_REASON_NOT_NEEDED),
   }
 }
 
 /**
- * `outline` 交办那一句**人可读的话**（票 `knowledge-graph-build/09` 落的那一句，**逐字不变**）。
+ * `outline` 交办那一句**人可读的话**（那一轮落的那一句，**逐字不变**）。
  *
  * ⚠️ 它只到「逐条点名」为止：后面那半句「它们**不在**上面那 N 条里／`points` 里不许出现它们」
  * 是 **`outline` 特有**的（只有它上面才有「必须覆盖的那 N 条卡」）⇒ 那一半留在调用方，
@@ -161,7 +158,7 @@ function roleTail(kind) {
 /**
  * 四份逐章派单正文里那一格「**本章不许写什么**」（**逐条点名**）。
  *
- * ⚠️ **整批渲染**（票 07 的落地选择）：现算的是**全书**那一份剔除集合，并在那一格里如实写明
+ * ⚠️ **整批渲染**（当时的落地选择）：现算的是**全书**那一份剔除集合，并在那一格里如实写明
  * 「卡片与章今天没有映射」（spec §4.2 的留白）——⛔ 不假装它是「与本章相关的那几条」。
  *
  * @param {object} reading {@link readerBoundaryReading} 的返回
@@ -206,7 +203,7 @@ export function readerBoundaryDispatchLines(reading, options = {}) {
 }
 
 /**
- * `style-spec` 两格那条**下游成文**的指令（票 07 第 6 条；只有 `gold-writing` 那一档带它——
+ * `style-spec` 两格那条**下游成文**的指令（第 6 条；只有 `gold-writing` 那一档带它——
  * 写 `工作区/style-spec.md` 的是**执笔小助手**）。
  *
  * ⚠️ 那两格（第 9 项「写作纪律」的**排除项**、第 12 项「读者意识声明」）是**下游成文**，

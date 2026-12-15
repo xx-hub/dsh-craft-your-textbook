@@ -1,6 +1,6 @@
 ---
 name: dsh-craft-your-textbook
-description: 当用户要造一本教材/教学蓝本，或说"按这套方法写一本书"时使用。让你具备"亲手为自己造一本教材"的能力——把源材料（教材/考纲/讲义等）加工成 AI 苏格拉底老师能拿去上课的教学蓝本（pure-blueprint，机器 id `blueprint`），或一本给人读的流畅教材（human-readable，机器 id `human`，AI 也能直接教）；适用任何学科，两条路线互斥，默认推荐给 AI 老师的版本。
+description: 当用户要造一本教材/教学蓝本，或说"按这套方法写一本书"时使用。让你具备"亲手为自己造一本教材"的能力——把源材料（教材/考纲/讲义等）加工成 AI 苏格拉底老师能拿去上课的教学蓝本（pure-blueprint，机器 id `blueprint`），或一本给人读的流畅教材（human-readable，机器 id `human`，AI 也能直接教）；适用任何学科，两条路线互斥，默认给人读的版本；只有明确要喂给 AI 苏格拉底平台（Socratopia 等）时才推荐教学蓝本。
 ---
 
 # 亲手造属于你自己的教材（Craft Your Textbook）
@@ -18,7 +18,7 @@ description: 当用户要造一本教材/教学蓝本，或说"按这套方法�
 2. **先写金标准，再并行铺章**——没有一章通过四层审计 + 试教（条件触发）并回填写作规范，禁止启动并行铺章。
 3. **交付前必拆脚手架**——带脚手架元信息（写作规范标题、审计批注、未决 TODO、loader 指令外壳）的书不得交付；成品书必须是纯净可读本体。
 
-三个阶段与推进顺序见本文档「核心：教学设计五步」。不套模板：Agent 自己设计书的形状。模式库是菜单不是套餐，读完 `references/patterns/README.md` 后强制回答"拒绝/选中每个模式各自对应本书哪个教学问题"，写在写作规范里。
+三个阶段与推进顺序见本文档「核心：教学设计五步」。
 </EXTREMELY-IMPORTANT>
 
 ## 这是什么
@@ -43,39 +43,21 @@ description: 当用户要造一本教材/教学蓝本，或说"按这套方法�
 - 用户要把教材/领域知识做成 AI 能教的书或人读的教材；或说"造一本书""做一本教材""按这套方法写 XX"；或需要从上传的材料（原件或已转出的转换稿）加工出结构化教学素材。
 
 **第一步：定路线**（触发后必须问，不替用户默认）：
-> "这本书是喂给 AI 苏格拉底老师教学用的教学蓝本（推荐——AI 教学精度最高），还是一本给人读的流畅教材（AI 也能直接拿它教，但教学约束更少）？"
+> "这本书主要是给你自己读（默认——人读的流畅教材，AI 也能直接拿它教），还是要喂给 AI 苏格拉底平台（Socratopia 等）当教学蓝本（教学精度最高）？"
 
-决策启发式：
+决策启发式（按序命中即走）：
 
-1. 用户原话含"我自己读/出版/给别人看/当书出/通读/给真人教师/我想先通读" → human-readable
-2. 书要喂给已成型的苏格拉底 AI 软件（Socratopia 等） → pure-blueprint
-3. 用户不确定 → 推荐 pure-blueprint 并等拍板
+1. 书要喂给已成型的苏格拉底 AI 软件（Socratopia 等）？ → **pure-blueprint**
+2. 用户原话含"我自己读/出版/给别人看/当书出/通读/给真人教师/我想先通读"？ → **human-readable**
+3. 两问都不中或用户不确定 → 把两路线摆到用户面前、推荐 human-readable（默认），等拍板
 
-```dot
-digraph route {
-    rankdir=TB;
-    "用户要造书" [shape=box];
-    "原话含'我自己读/出版/当书出/给真人教师/通读'?" [shape=diamond];
-    "喂给已成型的苏格拉底 AI 软件?" [shape=diamond];
-    "human-readable" [shape=box];
-    "pure-blueprint" [shape=box];
-    "呈现两路线 + 推荐 pure-blueprint，等用户拍板" [shape=box];
-
-    "用户要造书" -> "原话含'我自己读/出版/当书出/给真人教师/通读'?";
-    "原话含'我自己读/出版/当书出/给真人教师/通读'?" -> "human-readable" [label="是"];
-    "原话含'我自己读/出版/当书出/给真人教师/通读'?" -> "喂给已成型的苏格拉底 AI 软件?" [label="否"];
-    "喂给已成型的苏格拉底 AI 软件?" -> "pure-blueprint" [label="是"];
-    "喂给已成型的苏格拉底 AI 软件?" -> "呈现两路线 + 推荐 pure-blueprint，等用户拍板" [label="否/不确定"];
-}
-```
-
-> **注意**：图里"呈现两路线 + 等确认"不是捷径的默认箭头——即使命中推荐，也必须把选择摆在用户面前等拍板；路线差异和细节见 `references/two-routes.md`。
+> **注意**：命中哪一问都只是推荐，仍要把选择摆在用户面前等拍板（⛔ 不替用户默认）；路线差异、差异表与逐条工程差异见 `references/two-routes.md`。
 
 ### Trigger Contract（命中即履行）
 
 **命中本 skill 时，在做任何回复或行动之前按下表顺序完成**——这也是 Rationalization Red Flags 的解药：
 
-1. **宣告**：先对用户说"Using dsh-craft-your-textbook to [本次造书目的]"，再进入流程。subagent 仅宣告其被分派的分片任务。
+1. **宣告**：先对用户说"我用造书工作台来做[本次造书目的]"，再进入流程。subagent 仅宣告其被分派的分片任务。
 2. **读最新版**：skill 会演进，触发即读当前 SKILL.md 与所需 references，不要凭记忆走流程。
 3. **建 todos**：按 `references/mechanism.md` §阶段表建 todos（本仓 dsh 形态）；skill 侧按本文档「核心：教学设计五步」的五步建 todos；每个停点一个 gate todo（进入时标 in_progress，完成标 completed）。
 4. **先问路线**：完成上表后立刻执行"第一步：定路线"，拿到用户拍板再继续，不替用户默认。
@@ -105,19 +87,19 @@ digraph route {
 
 ## 全流程导航
 
-先出设计，再写正文；先写一章金标准审到满意，再并行铺开。平均每本书 5-7 轮审校。阶段名、每阶段的产物、确认点与推进顺序：本仓＝`references/mechanism.md` §阶段表 与 §闸门与推进／skill 侧＝本文档「核心：教学设计五步」＋`references/audit-and-testing.md`；触发后按它建 todos，逐个停点推进。无源（从零造）不跑探查、幻觉闸门更严，仅适合 AI 知识密度高的领域；有源（按材料造）探查必走，按源数量选深度（见 `references/source-material.md`）。
+先出设计，再写正文；先写一章金标准审到满意，再并行铺开。平均每本书 5-7 轮审校。阶段名、每阶段的产物、确认点与推进顺序：本仓＝`references/mechanism.md` §阶段表 与 §确认点与推进／skill 侧＝本文档「核心：教学设计五步」＋`references/audit-and-testing.md`；触发后按它建 todos，逐个停点推进。无源（从零造）不跑探查、幻觉检查更严，仅适合 AI 知识密度高的领域；有源（按材料造）探查必走，按源数量选深度（见 `references/source-material.md`）。
 
 **源探查这一段是「找知识点」的全程，别只做材料摘要**：按材料逐份派**精读小助手**，每份只读一份材料、交「节点＋拓扑」两节（见加载表「探查 · 精读小助手」那一行）；全部精读回来之后派**对齐小助手**处理**跨材料**的边与「同一件事在几份材料里各出现一次」（见「探查 · 跨材料对齐」）；主笔把各份两节合并成一张**《知识点清单》**——跨材料边归对齐那一档、不归任何一份精读。知识点清单是设计期与铺章的唯一锚（三套载体的分工见 `references/file-contracts.md`「知识点三套载体」一节）。
 
-每批/每章写完，在项目约定的进度账本记一行（章号 → 完成 → 审计结论）；上下文压缩后靠它恢复进度，别靠记忆。本仓＝工作台记进度账、机器只报数不拦交工（它只报最后一条记录落在多久前、此后又交工了几章，口径见 `references/mechanism.md` §闸门与推进）／skill 侧＝主笔自己维护一份进度账（`progress.md`），没有机器读数，够不够勤由人看。
+每批/每章写完，在项目约定的进度账本记一行（章号 → 完成 → 审计结论）；上下文压缩后靠它恢复进度，别靠记忆。本仓＝工作台记进度账、机器只报数不拦交工（它只报最后一条记录落在多久前、此后又交工了几章，口径见 `references/mechanism.md` §确认点与推进）／skill 侧＝主笔自己维护一份进度账（`progress.md`），没有机器读数，够不够勤由人看。
 
 ## 核心：教学设计五步
 
-这是本 skill 的核心——Agent 不套模板，自己设计书的形状。**用户停点只在前四步**：每一步末的**确认点**是 **gate**（todo 独立跟踪，未通过不进入下一步，不靠"我觉得"过关）。**第 5 步不是用户停点**：契约产物（写作规范/铁律/风格线）必须在铺章之前写完，并被第 4 步那一次拍板一并看到——它是第 4 步的**产物前置**，不另停一次；五步编号不变，改的只是「哪里停下来等用户」。确认点的推进顺序：本仓＝`references/mechanism.md` §闸门与推进（机器顺序）／skill 侧＝本文档「核心：教学设计五步」逐节确认（`SKILL.md`）。
+这是本 skill 的核心——Agent 不套模板，自己设计书的形状。**用户停点只在前四步**：每一步末的**确认点**是 **gate**（todo 独立跟踪，未通过不进入下一步，不靠"我觉得"过关）。**第 5 步不是用户停点**：契约产物（写作规范/铁律/风格线）必须在铺章之前写完，并被第 4 步那一次拍板一并看到——它是第 4 步的**产物前置**，不另停一次；五步编号不变，改的只是「哪里停下来等用户」。确认点的推进顺序：本仓＝`references/mechanism.md` §确认点与推进（机器顺序）／skill 侧＝本文档「核心：教学设计五步」逐节确认（`SKILL.md`）。
 
-1. **设计第 1 步 · 分析源 + 推导目标**（不读模式库，免先入为主）：源材料形态是什么？这本书让学习者最终能做到什么（通过考试/理解概念/掌握技能/通读建体系）？学习者最大的坑是什么？**有源的书，这一步的前半是源探查**：逐份派精读小助手交「节点＋拓扑」两节 → 全部回来后派对齐小助手补跨材料的边与「同一件事」合并 → 主笔合并成《知识点清单》（方法见加载表「探查 · 精读小助手」「探查 · 跨材料对齐」两行；⛔ 不是自己边读边记）。**本步的确认点**：目标和坑是否准确。**这 3–5 条交的是内容，不是文件名**：交到设计期产物里（本仓＝`stage-submit(stage=goal, goals=[…])`，一条一句纯字符串、载体与版本号由机器现算落盘／skill 侧＝把这几条写进写作规范或独立的《学习目标》一节（`META.md`），文件名由主笔定）——⛔ 不指定文件名、不自己写那份文件。3–5 条是提示不是硬拦：材料只撑得起 2 条就写 2 条，⛔ 不为凑数编。
+1. **设计第 1 步 · 分析源 + 推导目标**（不读模式库，免先入为主）：源材料形态是什么？这本书让学习者最终能做到什么（通过考试/理解概念/掌握技能/通读建体系）？学习者最大的坑是什么？**有源的书，这一步的前半是源探查**：逐份派精读小助手交「节点＋拓扑」两节 → 全部回来后派对齐小助手补跨材料的边与「同一件事」合并 → 主笔合并成《知识点清单》（方法见加载表「探查 · 精读小助手」「探查 · 跨材料对齐」两行；⛔ 不是自己边读边记）。**本步的确认点**：目标和坑是否准确。**这 3–5 条交的是内容，不是文件名**：交到设计期产物里（本仓＝一条一句纯字符串，载体与版本号由机器现算落盘／skill 侧＝把这几条写进写作规范或独立的《学习目标》一节（`META.md`），文件名由主笔定）——⛔ 不指定文件名、不自己写那份文件。3–5 条是提示不是硬拦：材料只撑得起 2 条就写 2 条，⛔ 不为凑数编。
 2. **设计第 2 步 · 路线决策**（见"第一步：定路线"）。
-3. **设计第 3 步 · 模式选型 + 板块语法设计**：读 `references/patterns/README.md` 理解模式库；带第 1 步的教学问题翻卡（每张卡判断"这个问题本书有没有"）；回答两个强制问题写进写作规范（style-spec）：本仓＝`工作区/style-spec.md`／skill 侧＝`META.md`（风格与语法另立 `style-spec.md`，或并入同一份）——① 考虑过哪些模式、拒绝了哪些、为什么拒绝？② 所选每个模式对应本书哪个具体教学问题？可选：从预装配包（认证/叙事/K-12）出发再定制；设计章内板块语法（必含/循环/可选板块、叙事约定、章末教学区）。**本步的确认点**：模式选型和板块语法是否合理。
+3. **设计第 3 步 · 模式选型 + 板块语法设计**：读 `references/patterns/README.md` 理解模式库；带第 1 步的教学问题翻卡（每张卡判断"这个问题本书有没有"）；回答两个强制问题写进写作规范（style-spec）：本仓＝`工作区/style-spec.md`／skill 侧＝`META.md`（风格与语法另立 `style-spec.md`，或并入同一份）——① 考虑过哪些模式、拒绝了哪些、为什么拒绝？② 所选每个模式对应本书哪个具体教学问题？可选：从起始组合包（`references/starters/grid.json` 的 24 格地图）出发再定制；章内板块语法那五件不在这里展开——卡与机器组合的章节形态渲染件是唯一正文（本仓＝`工作区/章节形态.md`／skill 侧＝按选中的卡写），本步只确认「选哪几张卡、每张卡解决本书哪个教学问题」。**本步的确认点**：模式选型和选卡理由是否合理。
 4. **设计第 4 步 · 整书教学架构设计**：知识链主线、卷/部划分、逐章骨架；特殊功能章（地基章/收网章）；跨章引用机制、附录汇编策略；贯穿案例/主角约定；回填源材料索引第二层（章级映射）。**本步的确认点**：全书架构和逐章骨架——契约产物（写作规范/铁律/风格线）要在本步拍板之前写完，随本步结果一并给用户看；它不再单独停一次。
 5. **设计第 5 步 · 契约产物完稿（不是用户停点）**：写作规范（契约与铁律 + 风格与语法两节）完成，必答问题见 `references/file-contracts.md`；章节骨架完成；源材料索引完成；**风格线**（用户随时补的写法意见）按 `references/file-contracts.md`「风格线」一节落盘——一条一行、追加式。不变量底线见 `references/invariants.md`——任何设计都不能违反。本步只是第 4 步拍板的**产物前置**，不单独停下来等用户确认。
 
@@ -175,33 +157,44 @@ digraph route {
 
 | 场景 | 参考文件 |
 | --- | --- |
-| **dsh 形态需要**（skill 侧没有工作台机器面，阶段与推进见本文档「核心：教学设计五步」；该文件不进 skill 发布包） | `references/mechanism.md` |
+| **只给带工作台机器面的那一侧**（skill 侧没有工作台机器面，阶段与推进见本文档「核心：教学设计五步」；该文件只住在开发板，不进 skill 发布包） | `references/mechanism.md` |
 | **REQUIRED** 设计期 不变量底线 | `references/invariants.md` |
 | **REQUIRED** 设计期 模式选型 | `references/patterns/README.md` |
+| 设计期 体式选型（五族提示词包索引：五族各管什么、书的值对应哪一族、包与体式的关系；推荐一个体式之前先读索引，再按 slug 读那一份的写法指引） | `references/forms/README.md`、`references/forms/exam-paper.md`、`references/forms/study-guide.md` |
+| 设计期 第 1 关 · 起点组合包（这本书从哪一格做起：体式×路线×目标的卡表与默认章；提案里推荐一只） | `references/starters/exam-paper-cert.md`、`references/starters/cert-exam.md`、`references/starters/lang-learning.md` |
+| 设计期／铺章 提示词包 · 路线／风格／体量（与体式并行的另外三轴；选中哪一份由书里的路线、风格、体量定） | `references/routes/human.md`、`references/styles/terse-prose.md`、`references/sizes/terse.md` |
 | **REQUIRED** 设计期 契约产物（四件设计产物＋风格线，含风格线落点与知识点三套载体对照表） | `references/file-contracts.md` |
 | 探查 | `references/source-material.md` |
+| 探查开头 · 书级材料判定（每份材料一个 role ＋ 一句 basis；**先判定再逐份精读**；只给带工作台机器面的那一侧用；该文件只住在开发板，不进 skill 发布包） | `references/subagent-prompts/material-survey-prompt.md` |
 | 探查 · 精读小助手（每份材料一路；只读一份、交「节点＋拓扑」两节） | `references/subagent-prompts/close-reading-prompt.md` |
 | 探查 · 跨材料对齐小助手（全部精读回来后派一路；跨材料的边＋「同一件事」合并） | `references/subagent-prompts/alignment-prompt.md` |
 | 探查 / 骨架前 · 知识点清单审校小助手（独立审一遍节点与拓扑的语义） | `references/subagent-prompts/graph-review-prompt.md` |
 | 探查 → 骨架之间 · 合并《知识点清单》（何时做、以什么形状组织、如何去重与分配） | `references/knowledge-list-organization.md` |
-| 用户要「企业职员视角讲知识、全虚构」的小说体时（human 路线下的一种写法，不是第三条路线） | `references/novel-mode.md` |
+| 用户要「企业职员视角讲知识、全虚构」的小说体时（human 路线下的一种写法，不是第三条路线） | `references/forms/novel.md`、`references/stages/novel-gold.md` |
 | 设计期 板块语法起点 | `references/chapter-grammar-starter.md` |
+| 设计期 / 终检 · 板块声明与禁用词口径（两侧共读的四张表；缺它整本书交不出去） | `references/board-contract.md` |
 | 设计期 深度设计 / 铺章 深度审计 | `references/depth.md` |
 | 设计期 路线差异 | `references/two-routes.md` |
 | 铺章 审计 | `references/audit-and-testing.md` |
 | 铺章 写作 subagent prompt | `references/subagent-prompts/writing-agent-prompt.md` |
+| 派发 · 填任何一份 subagent 模板之前（并发上限、槽位由谁填、填完长什么样、审计报告回来之后） | `references/dispatch-notes.md` |
 | 铺章 审计 subagent prompt | `references/subagent-prompts/audit-agent-prompt.md` |
 | 铺章 合并前跨章审计 subagent prompt（五项核对判定词与判定口径的**唯一起处**） | `references/subagent-prompts/cross-audit-prompt.md` |
+| 审计 · 小说体判据模板（小说书审计时每一条判据怎么判、判决书落在哪里） | `references/subagent-prompts/novel-audit-prompt.md` |
 | 铺章 范例章（金标准）执笔 subagent prompt | `references/subagent-prompts/gold-writing-agent-prompt.md` |
-| 铺章 范例章（金标准）审计 subagent prompt | `references/subagent-prompts/gold-audit-prompt.md` |
+| 设计期 第 2 关 · 样式样例执笔 subagent prompt（按用户选中的风格／板块／体式卡与本章材料小节，写 600–1000 汉字的样例） | `references/subagent-prompts/style-sample-prompt.md` |
+| 设计期 组合形态 · 选卡 subagent prompt（按本书约束从候选清单组出章节形态；只交四格 JSON） | `references/subagent-prompts/pattern-select-prompt.md` |
+| 铺章 范例章（金标准）审计 subagent prompt |
+| 目标 · 写读者问卷题面（知识点清单拼好之后、发卷之前；条目清单由机器选好；只给带工作台机器面的那一侧用；该文件只住在开发板，不进 skill 发布包） | `references/subagent-prompts/questionnaire-author-prompt.md` |
+| 目标 · 读读者问卷回卷（回卷件落盘、拍板之后；交逐条判断；只给带工作台机器面的那一侧用；该文件只住在开发板，不进 skill 发布包） | `references/subagent-prompts/questionnaire-analyze-prompt.md` | `references/subagent-prompts/gold-audit-prompt.md` |
 | 审计派单模板（章级 L1-L3 与范例章两份模板的出处；复制后机械替换占位符，不许临场编 prompt） | `references/auditor-prompt-template.md` |
 | 交付 | `references/delivery-checklist.md` |
 | 避坑 | `references/anti-patterns.md` |
-| 设计期 模式卡 · 概念锚定类（五张，逐张判断「这个问题本书有没有」） | `references/patterns/concept-anchoring/precise-definition.md`、`references/patterns/concept-anchoring/misconception.md`、`references/patterns/concept-anchoring/socratic-questioning.md`、`references/patterns/concept-anchoring/fact-vs-judgment.md`、`references/patterns/concept-anchoring/depth-elaboration.md` |
-| 设计期 模式卡 · 评估/练习类（六张） | `references/patterns/assessment/judgment-card.md`、`references/patterns/assessment/quick-judgment.md`、`references/patterns/assessment/application-problem.md`、`references/patterns/assessment/worked-example.md`、`references/patterns/assessment/practice-gradient.md`、`references/patterns/assessment/deterministic-anchor.md` |
-| 设计期 模式卡 · 叙事结构类（三张） | `references/patterns/narrative/scenario-hook.md`、`references/patterns/narrative/running-case.md`、`references/patterns/narrative/character-protagonist.md` |
-| 设计期 模式卡 · 整书架构类（六张） | `references/patterns/structure/foundation-chapter.md`、`references/patterns/structure/capstone-chapter.md`、`references/patterns/structure/cross-ref-trace.md`、`references/patterns/structure/appendix-compilation.md`、`references/patterns/structure/multi-source-arbitration.md`、`references/patterns/structure/recurring-leitmotif.md` |
-| 设计期 模式卡 · 语言学习特化（一张） | `references/patterns/language-learning/vocabulary-dimension.md` |
+| 设计期 模式卡 · 概念锚定类（逐张判断「这个问题本书有没有」） | `references/patterns/concept-anchoring/precise-definition.md`、`references/patterns/concept-anchoring/misconception.md`、`references/patterns/concept-anchoring/socratic-questioning.md`、`references/patterns/concept-anchoring/fact-vs-judgment.md`、`references/patterns/concept-anchoring/depth-elaboration.md`、`references/patterns/concept-anchoring/predict-first.md` |
+| 设计期 模式卡 · 评估/练习类 | `references/patterns/assessment/judgment-card.md`、`references/patterns/assessment/quick-judgment.md`、`references/patterns/assessment/application-problem.md`、`references/patterns/assessment/worked-example.md`、`references/patterns/assessment/practice-gradient.md`、`references/patterns/assessment/deterministic-anchor.md`、`references/patterns/assessment/exam-stuck-point.md`、`references/patterns/assessment/exam-explanation.md`、`references/patterns/assessment/item-index.md`、`references/patterns/assessment/transfer-variant.md`、`references/patterns/assessment/figure-transcription.md` |
+| 设计期 模式卡 · 叙事结构类 | `references/patterns/narrative/scenario-hook.md`、`references/patterns/narrative/running-case.md`、`references/patterns/narrative/character-protagonist.md`、`references/patterns/narrative/chapter-three-events.md`、`references/patterns/narrative/pov-consistency.md`、`references/patterns/narrative/prose-bridge.md`、`references/patterns/narrative/scene-beats.md`、`references/patterns/narrative/next-chapter-hook.md` |
+| 设计期 模式卡 · 整书架构类 | `references/patterns/structure/foundation-chapter.md`、`references/patterns/structure/capstone-chapter.md`、`references/patterns/structure/cross-ref-trace.md`、`references/patterns/structure/appendix-compilation.md`、`references/patterns/structure/multi-source-arbitration.md`、`references/patterns/structure/recurring-leitmotif.md`、`references/patterns/structure/teaching-handbook.md`、`references/patterns/structure/chapter-frontmatter.md`、`references/patterns/structure/section-grammar.md`、`references/patterns/structure/source-ledger.md`、`references/patterns/structure/scope-boundary.md`、`references/patterns/structure/conversation-seeds.md`、`references/patterns/structure/teaching-contract.md`、`references/patterns/structure/chapter-lead.md`、`references/patterns/structure/chapter-summary.md`、`references/patterns/structure/knowledge-table.md` |
+| 设计期 模式卡 · 语言学习特化 | `references/patterns/language-learning/vocabulary-dimension.md`、`references/patterns/language-learning/word-field.md`、`references/patterns/language-learning/pronunciation-loop.md` |
 
 ## 一句话核心
 

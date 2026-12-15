@@ -1,8 +1,15 @@
+---
+name: cyt-invariants
+description: 跨路线的内容不变量（I1…）：不管用不用模式卡都必须满足的底线。
+user-invocable: true
+disable-model-invocation: true
+---
 # 不变量清单
 
 > 本文列出的是从"AI 老师读书教学"和"人读教材"两个核心洞察推出来的底线。
 > 模式卡（patterns/）提供可组合的解决方案；不变量是不管用不用模式卡都必须满足的底线。
 > 编号：跨路线内容不变量 I1-I4、blueprint（AI 教学蓝本）专属 I5-I6、human（人读教材）专属 H1-H3、过程不变量 I7-I9。
+> 各条底线由哪些模式卡认领，见 §五（那张表从卡里的 `## 机器面` 现算，⛔ 不手改）。
 
 > **与 SKILL.md 的强制约束对接**：
 >
@@ -44,7 +51,7 @@ Mode A（无源）下替代机制：每个断言必须能通过 L5 教学测试�
 
 ### I4. 跨章引用
 
-整本书必须有前后章知识回扣机制（行内回溯/连接表/主题低音线——具体形式由 Agent 设计，不预设）。
+整本书必须有前后章知识回扣机制；具体形式由这本书选中的卡定、不预设（形态只在选中的那张卡里；卡名与认领关系见 §五，本书按卡把形态渲染进章形态件）。
 
 **违反后果**：知识碎片化，AI 老师无法跨节串讲，学生只见树木不见森林。
 **检查方法**：收网段跨章审计时逐章确认"本章至少有一处明确回扣到前/后章"。
@@ -61,7 +68,7 @@ Mode A（无源）下替代机制：每个断言必须能通过 L5 教学测试�
 
 ### I6. 显式提问路线图
 
-必须为 AI 老师提供结构化提问方向/问题链（💬三类问题/双脚本/探索脚本等形式不限），不能只有知识点没有教学指引。
+必须为 AI 老师提供结构化提问方向/问题链；具体形态不预设（同 I4：形态只在选中的那张卡里，卡名与认领关系见 §五），不能只有知识点没有教学指引。
 
 **违反后果**：AI 老师读完蓝本不知怎么开课、怎么追问。
 
@@ -84,28 +91,24 @@ Mode A（无源）下替代机制：每个断言必须能通过 L5 教学测试�
 
 **带读手册**：教学区内部的**第一块内容**是「带读手册」。它住在教学区里，**不是章内新开的一节**：⛔ 不新开二级节、⛔ 不动章内板块顺序、⛔ 不把手册搬到章首或书末。
 
-**两档内部形态**（按本书 `route` 分叉；机器读法是 `HANDBOOK_FORM_BY_ROUTE`，⛔ 不是 `INVARIANTS_SECTIONS_BY_ROUTE`）：
+**形态**：教学区内部怎么写（含带读手册这一块的子项、两种读者变体、字段与顺序）只住卡（卡名与认领关系见 §五；本书按卡把形态渲染进章形态件，那张渲染件是唯一正文）；机器按本书组合把它渲染成派生件（本仓＝`工作区/章节形态.md`／skill 侧＝按选中的卡写（`references/patterns/<组>/<卡>.md`），没有这份派生件）。⛔ 本文件不重列子项。
 
-- **human（自己也要读）**：**零改动。** 教学区原样就是 human 档的「带读手册」——三层问题链（回忆／迁移／开放）＋内嵌提示原样保留；⛔ 不新增段落、⛔ 不改字数、⛔ 不动板块名。判据只判「教学区在场且非空」，⛔ 不判散文、⛔ 不判条数。
-- **blueprint（只让 AI 老师）**：四个子项按顺序在场（子项名可由本书 style-spec 逐字声明替换；默认名如下）：
-  1. **本章骨架与课堂顺序**：本章讲什么、先讲哪块后讲哪块、每块大致花多少时间。
-  2. **三档题与提示分级**：检查／应用／再想一层三档；每题带分级提示——第一提示指方向、第二提示给关键步、最后才给答案。
-  3. **误区五字段**：错因名／长什么样／为什么会错／老师怎么问／怎么自查。
-  4. **图与实物的文字版**：坐标、构图清单等图与实物的文字化描述，连同课堂节奏与「卡住了怎么办」。
-  ②③ 的数据优先从知识点清单派生：本仓＝`工作区/knowledge-map.json`／skill 侧＝主笔合并的《知识点清单》：检查档对 `cards[].testable`、应用档对 `prereq` 的跨越、再想一层对本章最后一节的边界；误区对先修边与高频错法。
+**口径**：教学区里需要按知识点派生的那两块，数据优先从知识点清单派生：本仓＝`工作区/knowledge-map.json`／skill 侧＝主笔合并的《知识点清单》——检查档对 `cards[].testable`、应用档对 `prereq` 的跨越、再想一层对本章最后一节的边界；误区对先修边与高频错法。
+
+**用哪一种变体由这本书的写作规范与所选的体式定，机器不替它分档。**
 
 **禁区**：
 
-- blueprint 档只写「老师可以怎么问」的**方向与顺序**，⛔ 不写「老师说…学生答…」的闭合台词（守 I5）。
+- 给 AI 老师带读的书只写「老师可以怎么问」的**方向与顺序**，⛔ 不写「老师说…学生答…」的闭合台词（守 I5）。
 - 手册的块名（`Definition:`／`Common Misconception`／`Concept Check`／`Exercises`／`Think Deeper` 这类英文块名，以及中文「短行＋冒号」块头）**只属于手册内部**；正文（教学区之前）⛔ 不出现本书板块表之外的「短行＋冒号」块头（标题行／加粗行／纯标签行都算；表格行只在单元格等于板块名或以它起头时才算；引用行不算）——正文按板块表逐字写，表格是内容、允许用。
 
 **护栏**：手册形态是「板块内容级」判据，⛔ 不入 `STYLE_SPEC_REQUIRED_SECTIONS`（style-spec 十九项契约是正本，手册加在第 2 项「章内板块语法」里）；⛔ 不动 `INVARIANTS_SECTIONS_BY_ROUTE`（它的值是本文件的节标题串，换值会让 chapters 阶段的不变量静默消失）。
 
-**违反后果**：AI 老师拿到 prose 没有提问路线图，只能照念 prose；blueprint 档缺子项时，AI 老师只能自由发挥，出题与误区无法回到知识图。
+**违反后果**：AI 老师拿到 prose 没有提问路线图，只能照念 prose；给 AI 老师带读的书缺子项时，AI 老师只能自由发挥，出题与误区无法回到知识图。
 
 ### H3. 成品书顶部 loader 指令
 
-合并时在成品书顶部注入 loader 指令（本仓＝`工作区/book.md`／skill 侧＝`BOOK.md`），告诉 AI 老师："正文 prose 是素材库，用你自己的话重组教学；章末教学区照问题链走。"
+合并时在成品书顶部注入 loader 指令（本仓＝`书稿/<书名>.md`／skill 侧＝`BOOK.md`），告诉 AI 老师："正文 prose 是素材库，用你自己的话重组教学；章末教学区照问题链走。"
 
 **违反后果**：AI 老师把 prose 当逐字稿念。
 
@@ -115,7 +118,7 @@ Mode A（无源）下替代机制：每个断言必须能通过 L5 教学测试�
 
 ### I7. 金标准先行
 
-全量铺写前必须先写一章最佳范例章，按 `audit-and-testing.md §最佳范例章门槛` 通过后，回填写作规范的「最佳范例章写作惯例区」（本仓＝`工作区/style-spec.md`／skill 侧＝`style-spec.md`），再铺开。
+全量铺写前必须先写一章最佳范例章，按 `audit-and-testing.md §最佳范例章门槛` 通过后，回填写作规范的「最佳范例章写作惯例区」（本仓＝`工作区/style-spec.md`／skill 侧＝`style-spec.md`），且只回填声音分布（句长／对话比／段长／举例类型；块头与节内顺序不在范围），再铺开。
 
 **违反后果**：并行写作的多个 agent 必然漂移，后期统一成本极高。
 
@@ -137,3 +140,23 @@ Mode A（无源）下替代机制：每个断言必须能通过 L5 教学测试�
 **违反后果**：AI 自行膨胀 = scope creep，书无限膨胀。
 
 **红旗自检**（正在想这些 → STOP）："加一章就是加一行的事" / "塞进附录就不算加章了" / "用户说要加章，就可以直接插入而不重算下游"。借口真相见 `anti-patterns.md` ④。
+
+---
+
+## 五、各条底线由哪些卡认领（表从卡的 `## 机器面` 现算，⛔ 不手改）
+
+审计按编号找认领的卡时只读这张表；卡里的 `satisfies` 改了，这张表跟着改——`test-form-prose-pointers.mjs` 拿盘上每张卡的机器面重算一遍、逐行比对。H3 是书级 loader、结构性无章级形态，没有卡认领（见「不抽」账本）。
+
+| 底线 | 认领的卡 |
+| --- | --- |
+| I1 | `assessment/exam-stuck-point`、`assessment/worked-example`、`concept-anchoring/depth-elaboration`、`concept-anchoring/misconception`、`language-learning/vocabulary-dimension`、`narrative/character-protagonist`、`narrative/scenario-hook`、`structure/section-grammar` |
+| I2 | `assessment/deterministic-anchor`、`assessment/exam-explanation`、`assessment/judgment-card`、`concept-anchoring/fact-vs-judgment`、`concept-anchoring/precise-definition`、`structure/source-ledger` |
+| I3 | `narrative/chapter-three-events`、`narrative/character-protagonist`、`narrative/running-case`、`narrative/scenario-hook` |
+| I4 | `structure/cross-ref-trace` |
+| I5 | `concept-anchoring/socratic-questioning`、`structure/teaching-handbook` |
+| I6 | `assessment/application-problem`、`assessment/practice-gradient`、`assessment/quick-judgment`、`concept-anchoring/socratic-questioning`、`structure/teaching-handbook` |
+| H1 | `narrative/prose-bridge` |
+| H2 | `structure/teaching-handbook` |
+| H3 | 无（书级 loader，结构性无章级形态） |
+
+卡文件按路径回读（skill 侧＝`references/patterns/<组>/<slug>.md`；本仓同相对路径加 `resources/` 前缀）：`references/patterns/structure/teaching-handbook.md`、`references/patterns/structure/cross-ref-trace.md`、`references/patterns/concept-anchoring/socratic-questioning.md`。表里其余 id 同形拼 `<组>/<slug>.md`。

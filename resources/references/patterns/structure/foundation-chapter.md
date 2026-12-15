@@ -1,4 +1,25 @@
+---
+name: cyt-foundation-chapter
+description: 地基章：先设一两章供给后续所有章的判断根与前提知识。
+user-invocable: true
+disable-model-invocation: false
+---
 # 地基章（Foundation Chapter）
+
+## 机器面
+
+```json
+{
+  "satisfies": [],
+  "checks": [
+    "地基章在全书只出现一次且位于书首",
+    "地基章把后续各章反复回溯的概念一次立住",
+    "后续章的判断依据确实回溯到地基章"
+  ]
+}
+```
+
+`satisfies` 为空：地基章是章节骨架层的一次性形态，账本里没有对应的章内行，故不认领底线。
 
 ## 解决什么教学问题
 是否需要在前几章设一两章"不直接对应教学任务/考纲，但为后续所有章供给判断根/前提知识"的地基章。

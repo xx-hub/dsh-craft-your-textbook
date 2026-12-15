@@ -1,10 +1,10 @@
 /**
- * 那份**人的裁决产物**的读写侧（票 `.scratch/knowledge-graph-build/issues/09`；口径来源
+ * 那份**人的裁决产物**的读写侧（git 历史里那一轮的收口记录；口径来源
  * `.scratch/knowledge-graph-step/spec.md` §9、不变量见 `docs/adr/0039-被剔除的知识点怎样离开覆盖闸门的判据面.md`）。
  *
  * ## 它是什么
  *
- * 用户在知识点图上按下「🗑 这部分不造进书里」（票 08 的第三条「意见」通路 `graph-opinion`）时，
+ * 用户在知识点图上按下「🗑 这部分不造进书里」（当时的第三条「意见」通路 `graph-opinion`）时，
  * 那一笔裁决落到 `工作区/knowledge-map-exclusions.json`（形状 `{ items: [{ key, title, reason, by, at }] }`）。
  * ⛔ **不落进 `工作区/knowledge-map.json`**：那份合并件由机器重拼（探查交工／重做探查／老书补图），
  * 手写进去的标记下一次重拼就没了（ADR-0039 决策 3）。
@@ -16,7 +16,7 @@
  * · **不做**：⛔ 不判形状的对错（那把尺子是 `domain-rules.exclusionProblems`，本模块只把
  *   「读不出／不是 JSON」翻成同一条 problem 再交给它）、⛔ 不改覆盖闸门（`outlinePointsCoverage`
  *   一个字不改，本模块只换**喂给它的集合**）、⛔ 不删文件（「全部放回来」＝写一份 `items: []`，
- *   理由见票 09 的 `## Answer`）。
+ *   理由见当时的 `## Answer`）。
  *
  * ## 陈旧在**读取侧**现算，⛔ 不写回文件
  *
@@ -24,7 +24,7 @@
  * 那一下的原始记录（史实），而「今天还算不算数」是派生的。⇒ 一次重造探查**不会**把人几十次判断清零
  * （⛔ 不整份失效），代价只是一条非阻断读数「已失效 N 条」。
  *
- * ## 谁写它：**一律是代笔**（票 `rcb-build/06`；口径见 `ADR-0040` 决策 2）
+ * ## 谁写它：**一律是代笔**（口径见 `ADR-0040` 决策 2）
  *
  * 两类落笔方式，走的是**同一条**写路（本模块的 {@link writeExclusions}，唯一调用点＝
  * `src/workflow/actions/chapters.js` 的 `case 'graph-opinion'`）：
@@ -35,7 +35,7 @@
  * 代笔的出处＝书夹里那份回卷 `.md`（`READER_QUESTIONNAIRE_RETURNED_REL`）。界面那句如实说明
  * （「这 N 条是照你回卷件上的勾选记的」）由两张确认卡那一块现算，⛔ 不给条目加归属字段。
  *
- * ## 回退下场：**边界裁决不随回退走**（票 `rcb-build/06` 二选一里选定的那一条）
+ * ## 回退下场：**边界裁决不随回退走**（那一轮二选一里选定的那一条）
  *
  * 快照只装 `meta` ＋账本、**一个产物文件都不装**；回退按**时间**搬走的只有
  * `工作区/决策/NN.json` 那一族（`engine.js` 的 `archiveDecisionRecordsAfter`）⇒ 这份件**既不被还原、
@@ -64,6 +64,7 @@ import {
   renderExclusions,
 } from '../domain-rules.js'
 import { bookRelOnDisk, workDir } from './engine/paths.js'
+import { isPlainObject } from '../plain-object.js'
 import { readBookGraphInputs } from './knowledge-graph-build.js'
 
 export { KNOWLEDGE_MAP_EXCLUSIONS_REL }
@@ -71,7 +72,7 @@ export { KNOWLEDGE_MAP_EXCLUSIONS_REL }
 /**
  * 读那份人产物（**只读**；不在场也是一种如实的读数）。
  *
- * ⚠️ 读不出来／不是 JSON **不当成「没有」**：它是一条 problem（形状坏了＝硬闸，票 09 §A），
+ * ⚠️ 读不出来／不是 JSON **不当成「没有」**：它是一条 problem（形状坏了＝硬闸，那一轮的 §A），
  * 与「这份件不在场」（合法：还没划过任何卡）是两件事。
  *
  * @param {string} projectId
@@ -137,7 +138,7 @@ export function writeExclusions(projectId, items) {
 export function readCoverageCollection(projectId, merged = undefined) {
   const exclusions = readExclusions(projectId)
   const map = merged === undefined ? readBookGraphInputs(projectId).merged : merged
-  const record = map !== null && typeof map === 'object' && !Array.isArray(map) ? map : null
+  const record = isPlainObject(map) ? map : null
   const points = Array.isArray(record?.knowledgePoints) ? record.knowledgePoints : []
   const cards = Array.isArray(record?.cards) ? record.cards : []
   const { live, stale } = liveExclusionsOf(exclusions.items, cards)

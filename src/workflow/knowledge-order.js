@@ -1,6 +1,6 @@
 /**
  * 知识点图的**排序**纯函数：把 `cards[]` 按 `prereq` 边排成一个满足依赖的总序。
- * （票 `.scratch/chapter-skeleton/issues/01-knowledgeorder-排序纯函数.md`；口径来源
+ * （git 历史里那一轮的收口记录；口径来源
  * `.scratch/设计-拓扑序函数.md` §2.2／§2.3／§3 的**排序那一半**；切段那一半明确暂缓，
  * 见 `.scratch/chapter-skeleton/spec.md` §审计裁定。）
  *
@@ -26,7 +26,7 @@
  *    ⛔ 不新写一份 Tarjan／SCC）。它报的三档环——自环（1 元）／反对称（2 元）／`prereq-cycle`
  *    （≥3 元）——本模块**全当环**；有环 ⇒ `status: 'cycle'` ＋ 成员名单，**不返回 order**。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（窄处纪律）
  *
  * - **只扫 `kind === 'prereq'` 的边**。`see-also`／`foreshadow` 不进序，但**不是静默丢**：
  *   `readings.ignoredEdgeKinds` 逐类计数（真书：`see-also` 35 条）；`kind` 缺失的边也计入
@@ -56,6 +56,10 @@
  *
  * @module workflow/knowledge-order
  */
+// 当时的同一条纪律：`isPlainObject` 住在零依赖叶子
+// `src/plain-object.js`，⛔ 不再在本文件抄一份（2026-11-23 扩面后的「单点 · 对象判据」
+// 那一格把箭头形态也数进来，这两份箭头抄件当场红过）。叶子自身零 import ⇒ 依赖闭包仍纯。
+import { isPlainObject } from '../plain-object.js'
 import { prereqShapeProblems } from './knowledge-graph.js'
 
 /** 进序的唯一一种边（**唯一声明**：本模块别处一律引用它，⛔ 不各写一个字面量）。 */
@@ -64,7 +68,6 @@ const ORDERED_EDGE_KIND = 'prereq'
 /** `readings.tiesBrokenBy` 的取值（机器读的是这一句；⛔ 别在判据里另写一份）。 */
 export const TIES_BROKEN_BY = 'card.key 字典序（逐层：同层候选按 key 升序；chapterHint／sourceOrder 盘上无产出者，不参与）'
 
-const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const nonEmptyText = (value) => typeof value === 'string' && value !== ''
 
 /** 字典序比较（按 UTF-16 码元，⛔ 不用 `localeCompare`——它随运行环境的 locale 变）。 */
@@ -391,7 +394,7 @@ export function knowledgeOrder(graph, options = {}) {
 
 /**
  * 从 `readCoverageCollection()` 的返回里取图并排序（**交办与交工两个调用点共用的唯一入口**）。
- * 没有图（卡表为空／`edges` 不是数组）⇒ `null`：调用方据此「整段不加」（票 02 判据 1）。
+ * 没有图（卡表为空／`edges` 不是数组）⇒ `null`：调用方据此「整段不加」（判据 1）。
  *
  * ⚠️ 放在这里而不是各调用点自己拼：两处都会用到 `cards`／`merged.edges`／`live[].key` 这三样，
  * 各写一份「怎么算被剔除」就会长出第二份减法（`ADR-0033` 决策 2）。

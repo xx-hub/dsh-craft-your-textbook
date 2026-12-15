@@ -2,7 +2,7 @@
  * 动作族模块（架构评审候选 3，2026-09-01 拆分）：actCollabSignals
  * 从 src/workflow.js 平移（架构评审候选 3，2026-09-01）。
  *
- * ⚠️ 票 `workflow-seams/03`：interface 已收窄成**一个请求对象**
+ * interface 已收窄成**一个请求对象**
  * （`{ ctx, action, sessionId, project, body }`）并返回 `{status, json}`——
  * `_req` 与 `res` 两个传输参数都已从 interface 上消失（`res` 由 `handleAction` 那一次
  * `sendJson` 写出，落盘边界随它）。
@@ -22,13 +22,16 @@ import {
   updateMeta,
   appendEvent,
   updateStyleLineMirror,
-  // 票 `demo-channel-full/10`：「留言销号」的**唯一写入口**（`intervene-done` 与演示书终检那一趟共用）。
+  // 「留言销号」的**唯一写入口**（`intervene-done` 与演示书终检那一趟共用）。
   closeIntervention,
-  // ⚠️ 票 `premature-announce/01`：这个函数从本文件**搬进 engine**（暂停与「重做/归档前」两处共用，
+  // 账本读面：撤销过的豁免格只能从**既有账**上认
+  // （`textbook/waiver-revoke` 的 `data.item`／`data.scope`），⛔ 不新开一张「撤销登记表」。
+  readEvents,
+  // 这个函数从本文件**搬进 engine**（暂停与「重做/归档前」两处共用，
   // 生产者仍只有这里那一处消费点，契约登记面跟着搬到 engine）。
   countRunningSubagents,
 } from '../engine.js'
-// payload 字段词汇层（票 `deep-module-scan/18` 层一）：只管「怎么读一个字段」＋具名上限。
+// payload 字段词汇层（层一）：只管「怎么读一个字段」＋具名上限。
 // ⚠️ `textField`（严格 typeof）与 `textFieldRaw`（不裁空白）**不是**同一件事的两种写法，
 //   合并会静默改行为——搬动时按原表达式选函数。
 import {
@@ -38,27 +41,50 @@ import {
   INTERVENE_TEXT_MAX,
   INTERVENE_TARGET_MAX,
   WAIVER_NOTE_MAX,
-  // 票 `walkthrough-fixes/23`：作用域里「哪一条检查」那一格的上限（`other` 点名的检查项名）。
+  // 作用域里「哪一条检查」那一格的上限（`other` 点名的检查项名）。
   WAIVER_CHECK_MAX,
-  // 票 `kn-unowned-silent/02`：逐点豁免那一格的上限（条数／title／id）——与 `WAIVER_CHECK_MAX` 同族。
+  // 逐点豁免那一格的上限（条数／title／id）——与 `WAIVER_CHECK_MAX` 同族。
   WAIVER_POINTS_MAX,
   WAIVER_POINT_TITLE_MAX,
   WAIVER_POINT_ID_MAX,
   PAUSE_REASON_MAX,
 } from './payload-fields.js'
 import { familyOf, reject, accept } from '../action-runner.js'
-// 宿主 `jobs` 契约面的**单点**（票 `chapter-audit-orchestration/04` 收口）：形状的唯一出处是随代码
+// AFK 那一轮 · spec 决定 6：**用户一开口就自动暂停**——判定与落账只此一处（三条意见通路共用）。
+import { pauseAfkOnUserVoice } from '../afk-stop.js'
+// 决定权：**「这一跳现在谁能按」的唯一判据**在 `afk.js`。
+// ⛔ 本文件不另算一遍 `afkOn()`：AFK 开没开只许有一处读法。
+import { decisionRightsOf } from '../afk.js'
+// 宿主 `jobs` 契约面的**单点**（收口）：形状的唯一出处是随代码
 // 入库的快照 `docs/reference/dsh-cordis/jobs-后台作业契约摘录.md`，本文件与测试探针
 // （`workbench-fake-host.mjs` 的 `makeJobsProbe`）共用这一份词表，谁也不手抄第二份。
 import { JOB_RUNNING_STATUS } from '../jobs-contract.js'
+// `ADR-0053` 决策 5（期三实施那一轮）：检查名**不手抄**——「必含板块齐全（契约项）」的唯一出处。
+import { BOARD_CHECK_NAME } from '../../domain-rules.js'
+// 体式那一格的键名与索引页判定（`isFormAssetSlug()` 内部比的就是 `FORM_INDEX_SLUG`，⛔ 不手写
+// `'README'`）的唯一出处。
+import { FORM_DIR_REL, FORM_VALUES_CELL, isFormAssetSlug } from '../../form-asset.js'
+// `values` 的读口与「拍板过没有」的判定**只用这两处已导出实现**（`engine.js` 的 `decisionForm()`
+// 刻意不上导出面——那会碰 `test-gate-write-points.mjs` 的源码扫描面）。
+import { readDecisionValues } from '../decisions.js'
+import { decisionApproved, readStationDecision } from '../decision-record.js'
 
 
-// ⚠️ 票 `premature-announce/01`：`countRunningSubagents` 已**搬进 `../engine.js`**（暂停与
+// `countRunningSubagents` 已**搬进 `../engine.js`**（暂停与
 // 「重做/归档前」两处共用同一份实现，⛔ 不在这里留第二份）。形状与「数不出来记 null 不记 0」的
 // 纪律随它一起搬走，注释也只在那一处。
+// `stopRunningWorkflowJobs` 留在**本文件并导出**：宿主契约闸门把 `ctx.jobs.list`／`kill` 两个
+// 消费点逐文件钉在这里，搬到别处会判 `shape-consumption-missing`。AFK 停手（`../afk-stop.js`）
+// import 的就是这一份，⛔ 不复制第二份。
 
 
-/** 暂停时停掉**这本书 owner 名下在跑的编排脚本**（票 `chapter-audit-orchestration/04`）。
+/** 暂停与 AFK **停手**（`afk-stop.js` 的 `pauseAfkOnUserVoice`）共用的那**一份**：
+ *  停掉**这本书 owner 名下在跑的编排脚本**。⛔ 不复制第二份——`afk-stop.js` 从本文件 import 它。
+ *
+ *  ⚠️ **它必须留在本文件**：宿主契约闸门（`dev/host-contract-gate/catalog/web-chat.js` 的
+ *  `requiredMemberReads`）把 `ctx.jobs.list`／`kill` 两个消费点**逐文件**钉在
+ *  `src/workflow/actions/collab-signals.js` 上；搬到 `engine.js` 或别的叶子会当场判
+ *  `shape-consumption-missing`（试过，8 条红）。所以这一份的「可共用」是**导出**，不是搬家。
  *
  *  病：宿主**没有**会话级 paused 状态，工作台的暂停从前只 cancel 主笔那一回合，
  *  而编排脚本跑在后台 job 里——于是「界面说已暂停、书还在长」。本函数补上那条 kill 路径。
@@ -90,7 +116,7 @@ import { JOB_RUNNING_STATUS } from '../jobs-contract.js'
  *     `stopping` 是**取消已经发出、等结算**，再 kill 一次只会把同一个取消请求重复计一遍
  *     （`killJob` 只挡终态，`dsh-jobs-local/lib/index.js:611-622`），所以这里不碰它、也不把它算进返回值。
  *     ⚠️ 状态词表**只此一处**：`JOB_STATUS_VALUES` / `JOB_RUNNING_STATUS` 都从
- *     `src/workflow/jobs-contract.js` 来，本文件与测试探针共用那一份（票 `chapter-audit-orchestration/04`
+ * `src/workflow/jobs-contract.js` 来，本文件与测试探针共用那一份（
  *     收口前这里是注释里手抄的一张枚举表）。
  *
  *  ⚠️ **kill 不同步变终态**：`jobs.kill` 只把状态推到 `'stopping'` 并返回 `'requested'`
@@ -106,10 +132,10 @@ import { JOB_RUNNING_STATUS } from '../jobs-contract.js'
  *
  *  @returns {number|null} 真发出取消请求的编排脚本条数；服务缺席或调用抛错时 null
  */
-function stopRunningWorkflowJobs(ctx, sessionId) {
+export function stopRunningWorkflowJobs(ctx, sessionId) {
   try {
     // 「服务缺席」与「确实一条都没在跑」必须是两个可区分的出口：前者抛，后者返回 0。
-    // 刻意不写 `?? []`：折成空清单就与「确实没有」不可区分（票 `host-contract-gate/10` 那条纪律）。
+    // 刻意不写 `?? []`：折成空清单就与「确实没有」不可区分（那条纪律）。
     if (ctx === null || ctx === undefined
       || typeof ctx.jobs?.list !== 'function' || typeof ctx.jobs.kill !== 'function') {
       throw new Error('宿主作业服务缺席：ctx.jobs.list / ctx.jobs.kill 不可用')
@@ -130,10 +156,10 @@ function stopRunningWorkflowJobs(ctx, sessionId) {
 
 
 /**
- * 演示书上点「豁免」时**原样给回**的那句说明（票 `demo-channel-full/14`，维护者 2026-10-15 拍板）。
+ * 演示书上点「豁免」时**原样给回**的那句说明（维护者 2026-10-15 拍板）。
  *
  * 为什么把它抽成一个导出：它是一条**说给人听的话**（判定线①），所以 ⛔ 不许在别处手抄第二份——
- * 判据（`test-collab-backend.mjs` 的 F6e）与文案判据都引**这一份**（与票 17 的
+ * 判据（`test-collab-backend.mjs` 的 F6e）与文案判据都引**这一份**（与那一轮的
  * `DEMO_DEEP_MODIFY_NOTICE` 同一个先例）。它说的是**这一条通道的事实**，⛔ 不承诺任何后果：
  * 演示书不真跑那些验货，所以这里没有要豁免的东西；这一下不算数——不记下豁免，也不因此放开任何东西。
  *
@@ -143,10 +169,112 @@ function stopRunningWorkflowJobs(ctx, sessionId) {
 export const DEMO_WAIVE_NOTICE = '演示模式不真跑那些验货，这里没有要豁免的东西：这一下只是给你看它长什么样，不记豁免、也不因此放开任何东西。'
 
 
+/**
+ * 一条留言的**意图**（`ADR-0049` 决策 10 的 2026-12-11 Amendment）。
+ *
+ * 只有**明确**写着 `approve` 才算批准／委托；其余一律 `object`（反对／改方向）。
+ * 老账本（2026-12-11 之前的事件）没有 `intent` 这一格 ⇒ 读出来就是 `object`：
+ * 缺省站安全侧，⛔ 不把「没标」读成批准。写侧与将来的读侧共用这一处，⛔ 不新开事件类型。
+ *
+ * @param {{intent?: unknown}|null|undefined} data 事件 `data` 或转发体
+ * @returns {'approve'|'object'}
+ */
+export function interventionIntentOf(data) {
+  return data?.intent === 'approve' ? 'approve' : 'object'
+}
+
+
+/**
+ * 这本书**已选中的体式**（`values.form`，`ADR-0051` 决策 8 那一格；`ADR-0053` 决策 5 读它）。
+ *
+ * 判据与 `engine.js` 的 `decisionForm()` **同一条**（⛔ 那个函数是私有的、刻意不上导出面）：
+ * ① 只取**已拍板**的那一份（`decisionApproved`）——驳回也留结论件，所以「有值」不等于「拍板了」；
+ * ② 不是非空字符串就**当没选**（`null`），不替历史坏值编一个 slug；
+ * ③ 索引页（`FORM_INDEX_SLUG` 那一格）**不是体式**：判据就用 `isFormAssetSlug()` 那一份，⛔ 不手写。
+ *
+ * @param {string} projectId 书夹 id
+ * @returns {string|null} 体式 slug；没选／拍板没过／值不可用 ⇒ `null`
+ */
+function selectedFormSlug(projectId) {
+  // 「拍板过没有」只有 `decisionApproved()` 那一处（`=== true` 的判定⛔ 不在这里再写一遍）。
+  if (!decisionApproved(readStationDecision(projectId, '05'))) return null
+  // `values` 的读口只有 `readDecisionValues()`（它自己经 `readStationDecision()`，⛔ 不另拼路径）。
+  const values = readDecisionValues(projectId, '05')
+  if (values === null) return null
+  const raw = values[FORM_VALUES_CELL]
+  if (typeof raw !== 'string') return null
+  const slug = raw.trim()
+  return isFormAssetSlug(slug) ? slug : null
+}
+
+
+/**
+ * `ADR-0053` 决策 5（期三实施那一轮）：**选了体式的书不许按章豁免「必含板块齐全」那一格**。
+ *
+ * 为什么落在写点：`meta.waivers[].scope` 的唯一写入点就是 `waive` case（读侧一行不用改）。
+ * 为什么 fail-closed：章级豁免在选了体式的书上是一条**假承诺**——豁免记下了、`chapter` 也写了，
+ * 交付期那一格照旧按全书基线判（L1 由机器写入、作者删不掉，见 `ADR-0053` 决策 2／5），
+ * 用户以为谈成了，交工那一刻才发现没谈成。那个形状比报错坏。
+ *
+ * ⚠️ 只管**带章号**的那一档：书级（`chapter === null`）豁免照收——它是「整本书都不要这一格」，
+ * 与体式的全书基线不打架。
+ * ⚠️ 只管**这一条检查**：别的检查（如「练习与答案齐全」）的章级豁免照收——它们的读取点本来就按章判。
+ * ⚠️ 与「体式基线可用（契约项）」那一档**是两件事**（⛔ 不合成一档）：那一档兜「读的时候东西没了」、
+ * 在交付期落 `fail`；这一道兜「选了体式的书还想章级减」、在写点 400（`ADR-0053` 决策 5 末段）。
+ *
+ * @param {string} projectId 书夹 id
+ * @param {{item: string, check: string, chapter: number|null}} scope 已经算好的那三格
+ * @returns {string|null} 400 的文案；该收下的情形一律 `null`
+ */
+function chapterBoardWaiverRefusal(projectId, { item, check, chapter }) {
+  if (item !== 'other' || check !== BOARD_CHECK_NAME || chapter === null) return null
+  const selectedForm = selectedFormSlug(projectId)
+  if (selectedForm === null) return null
+  // 文案给**两条**出路，两条都是**全书一起变**（⛔ 不给「先记下、等以后」那种退路——
+  // 那正是这道闸要挡的形状，`ADR-0053` 决策 5）。
+  // ⚠️ 文案里**不写**机器检查名（它带「契约项」，那是界面词表里要避免的词）：这一格说给人听，
+  //    叫「必含板块」；机器名只在判据里比（`BOARD_CHECK_NAME`）。
+  return `这本书选了体式「${selectedForm}」，它的 boards 就是全书每一章必含板块的基线——第 ${chapter} 章也一样。`
+    + `所以「必含板块」这一格不能按章豁免（记下了也不会在交付时生效）。`
+    + `两条路都是全书一起变：① 改那份体式（resources/${FORM_DIR_REL}${selectedForm}.md）里 boards 那一格；`
+    + `② 回到站 5 重新挑一份体式（换一份本来就不含那一块的）。`
+}
+
+
+/**
+ * 这一格（`item` ＋ `scope.check` ＋ `scope.chapter`）**被撤回过**没有（契约 4）。
+ *
+ * 撤销是**人的表态**，不是状态：`waive-revoke` 之后，AI 通道⛔ 永远不许把同一格重新登记回去
+ * ——AFK 开着也一样（「她说了不要，机器不能替她把话收回」）。人要重新放行，只能由**一个新的
+ * 人工事件**承载（走工作台通道的那一条路），所以本判据只用在「agent 通道且没有人工事件」那一支。
+ *
+ * ⚠️ 读的是**既有账**：`waive-revoke` 那一笔里已经有 `item` 与 `scope`（唯一写点在下面
+ * `case 'waive-revoke'`），⛔ 不新开一张表、⛔ 不给 `meta.waivers` 加墓碑格（那会让读侧多一份状态）。
+ * ⚠️ 枚举面比现实窄：老账里若有一条 `scope` 缺 `chapter`，按 `null`（全书档）比对；
+ * 这一格判的是「同一条检查、同一章」，⛔ 不判 `userNote` 写了什么（两句话说的是同一格就是同一格）。
+ *
+ * @param {string} project 书 id
+ * @param {{item: string, check: string, chapter: number|null}} scope 这一次要登记的那一格
+ * @returns {boolean}
+ */
+function waiverRevokedBefore(project, { item, check, chapter }) {
+  for (const event of readEvents(project)) {
+    if (event?.type !== 'textbook/waiver-revoke') continue
+    const data = event.data ?? {}
+    if (data.item !== item) continue
+    const scope = data.scope ?? {}
+    if (scope.check !== check) continue
+    if ((scope.chapter ?? null) !== chapter) continue
+    return true
+  }
+  return false
+}
+
+
 /** 动作族 · 协作信号：'style-note' / 'style-note-revoke' / 'intervene' / 'intervene-done' / 'waive' / 'waive-revoke' / 'pause'。
  *  状态改动一律走 updateMeta 的改法（当场新读）：本族原先清一色「读状态 → 改 → 整份写回 → 再记一笔」，
- *  写回时会把账高带回读状态那一刻的旧值（票 02）。 */
-export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, action: action, sessionId: sessionId, project: project, body: body }) => {
+ * 写回时会把账高带回读状态那一刻的旧值。 */
+export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, action: action, sessionId: sessionId, project: project, body: body, humanEvent: humanEvent }) => {
   switch (action) {
     case 'style-note': {
       assertSessionOwned(project, sessionId)
@@ -157,7 +285,10 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       updateMeta(project, (meta) => { meta.styleNotes = [...(meta.styleNotes ?? []), styleNote] })
       updateStyleLineMirror(project)
       appendEvent(project, 'textbook/style-note', { styleNote })
-      return accept({ project, styleNote })
+      // 写意见 ⇒ 自动暂停（关着 AFK 的书是纯 no-op）。停手交接（数在跑／kill／叫醒主笔）
+      // 要宿主能力与本书会话 ⇒ 由调用点递进去（`afk-stop.js` 不 import 宿主）。
+      const pausedByNote = await pauseAfkOnUserVoice(project, { source: 'style-note', ctx, sessionId })
+      return accept({ project, styleNote, ...(pausedByNote ? { afkPaused: true } : {}) })
     }
     case 'style-note-revoke': {
       assertSessionOwned(project, sessionId)
@@ -177,19 +308,53 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       assertSessionOwned(project, sessionId)
       const text = textField(body.text, INTERVENE_TEXT_MAX)
       if (text === '') { return reject(400, '请写下想留言的内容') }
+      // 这条留言是**谁说的**（2026-12-08 真机两次「刚开就自己停」）：
+      //   · 缺省／`chat`：用户自己在对话里说的话 —— 现状不变（不写 `source` 字段，老账形状不变）；
+      //   · `ask_user_question`：AI 把**提问卡上的选择**代记进账 —— 答案要进书账本，但这不是人开口。
+      // 判别只此一处，⛔ 别在暂停函数里再猜一遍。
+      const cardAnswer = body.source === 'ask_user_question'
+      // 这条留言是**批准/委托**还是**反对/改方向**（`ADR-0049` 2026-12-11 Amendment）：
+      //   · 缺省／`object`：人表达了反对或要改方向 —— 照旧停自动跑（决策 10 的历史行为）；
+      //   · `approve`：人明确批准或委托 —— 留言照落账（下游照旧看得到），但**不停**自动跑。
+      // ⛔ 枚举外的值不静默折成缺省：写了一个机器不认识的值就当场 400，别让「我以为传了 approve」
+      //    变成一次悄悄停手（`docs/测试信任边界.md` 总纲第 3 条同向）。
+      if (body.intent !== undefined && body.intent !== null && body.intent !== ''
+        && body.intent !== 'approve' && body.intent !== 'object') {
+        return reject(400, 'intent 只能是 approve（明确批准/委托）或 object（反对/改方向）；拿不准就别传，缺省按 object 处置')
+      }
+      const intent = interventionIntentOf(body)
       const intervention = {
         id: `iv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         at: Date.now(), text,
         target: textFieldRaw(body.target, INTERVENE_TARGET_MAX, undefined),
+        // 只有代记那一档写这一格：缺省那一档写上去会改老账的形状（读侧与判据按「有没有这一格」认）。
+        ...(cardAnswer ? { source: 'ask_user_question' } : {}),
         status: 'pending',
       }
       updateMeta(project, (meta) => { meta.pendingInterventions = [...(meta.pendingInterventions ?? []), intervention] })
-      appendEvent(project, 'textbook/intervention', { text: intervention.text, target: intervention.target })
-      return accept({ project, intervention })
+      appendEvent(project, 'textbook/intervention', {
+        text: intervention.text, target: intervention.target,
+        ...(cardAnswer ? { source: 'ask_user_question' } : {}),
+        // **谁的意思**。代记那一档的意思是人给的（答案来自提问卡），
+        // 按下去的却是 AI 的键盘 ⇒ 顶层 `by:'agent'`（见下面第 5 个位置参数），这一格补「替谁」。
+        // ⚠️ 缺省那一档不写：用户自己说的话，`by` 已经是 `user`，再写一格是重复。
+        ...(cardAnswer ? { onBehalfOf: 'user' } : {}),
+        // 这次留言的意思是「批准」还是「反对」——**如实记**（缺省就是 object，别映射成 approve）。
+        // 检索面：`data.intent` 是唯一可核的格子（`meta.pendingInterventions` 不是账本）。
+        intent,
+      }, undefined, cardAnswer ? 'agent' : 'user')
+      // 写意见 ⇒ 自动暂停（ADR-0049 决策 10 ＋ 2026-12-11 Amendment）：**只对用户自己的话**生效。
+      // AI 代记的卡片回答不调（那不是人开口）——调了就把用户刚点开的自动跑当场停掉，
+      // 而 `book-set-afk` 是 `agentCallable:false`，AI 自己开不回来。
+      // 明确批准/委托（`intent:'approve'`）也不停：人没在反对，停手会打断他刚委托的那一轮。
+      const pausedByNote = cardAnswer || intent === 'approve'
+        ? false
+        : await pauseAfkOnUserVoice(project, { source: 'intervene', ctx, sessionId })
+      return accept({ project, intervention, ...(pausedByNote ? { afkPaused: true } : {}) })
     }
     case 'intervene-done': {
       assertSessionOwned(project, sessionId)
-      // 票 `demo-channel-full/10`：销号那一下（改 meta ＋ 记一笔）搬进 engine 的**唯一写入口**——
+      // 销号那一下（改 meta ＋ 记一笔）搬进 engine 的**唯一写入口**——
       // 演示书的终检那一趟调的是**同一个函数**（演示通道没有主笔 AI，那一下由机器自己走）。
       if (!closeIntervention(project, body.id)) { return reject(404, '没有这条留言') }
       return accept({ project })
@@ -198,7 +363,7 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       assertSessionOwned(project, sessionId)
       const item = typeof body.item === 'string' ? body.item : ''
       if (WAIVER_ITEMS[item] === undefined) { return reject(400, '未知的豁免项') }
-      // ── 票 `demo-channel-full/14`（维护者 2026-10-15 拍板「**可点但不算数 ＋ 给一句说明**」）──────
+      // ── 2026-10 演示通道那一轮（维护者 2026-10-15 拍板「**可点但不算数 ＋ 给一句说明**」）──────
       // 演示书上这一跳**照旧可点**（入口一个字不改），点下去**一个字节都不写**：不写 `meta.waivers`、
       // 不落 `textbook/waiver` 账，而是拿回一句如实的告知。
       //
@@ -215,7 +380,19 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       if (demoMeta?.demo === true) { return accept({ project, demo: true, notice: DEMO_WAIVE_NOTICE }) }
       const userNote = textField(body.userNote, WAIVER_NOTE_MAX)
       if (userNote === '') { return reject(400, '豁免必须手输原因（在对话里直接说明即可，由 AI 转交），这是放行的必要条件') }
-      // ── 作用域（票 `walkthrough-fixes/23`，2026-10-06 裁决）：哪一条检查／哪本书／哪一章 ──────────
+      // ── **谁能建豁免**（契约 3、4）─────────────────────────────
+      // 判据只有一处：`afk.js` 的 `decisionRightsOf()`（`afkOn()` 决定 `human | afk-machine`）。
+      // ⛔ 不在这里另写一遍「AFK 开没开」。三格（撤销／AFK 关／AFK 开）的处置住在下面
+      // `waivedPoints` 形状校验之后——请求本身写错先按形状 400，别让身份校验把形状错误盖掉。
+      //
+      // ⚠️ 「有没有人工事件」＝「是不是人点的」：工作台通道带 `x-textbook-actor: human` ⇒ adapter
+      //    落一条人工动作事件（`src/workflow.js` 的 `wantsHumanActionEvidence`）；agent 通道没有。
+      const qualityGate = item === 'audit-skip'
+      const humanSealed = humanEvent !== null && humanEvent !== undefined
+        && typeof humanEvent === 'object'
+        && String(humanEvent.eventId ?? '') !== ''
+        && typeof humanEvent.at === 'string' && humanEvent.at !== ''
+      // ── 作用域（2026-10-06 裁决）：哪一条检查／哪本书／哪一章 ──────────
       // 本 case 是 `meta.waivers[].scope` 的**唯一写入点**（读取面 `engine.js` 的 `waived()`）。
       // 三格的来源各不一样，逐格写清（别在这里编第二份词表）：
       //   · `check`：非 `other` 的豁免项，**那一项就是它放行的那条检查**（id 由服务端派生，不接受调用方另填）；
@@ -227,7 +404,7 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       const scopeIn = (body.scope !== null && typeof body.scope === 'object') ? body.scope : {}
       const check = item === 'other' ? textField(scopeIn.check, WAIVER_CHECK_MAX) : item
       if (check === '') {
-        return reject(400, '「其他」豁免必须点名放行的是哪一条检查（scope.check，用机器检查结果里的项名，如「无重复标题」）——一次只放行点名的那一条')
+        return reject(400, '「其他」豁免必须点名放行的是哪一条检查（scope.check，用机器检查结果里的项名，如「块组重复」）——一次只放行点名的那一条')
       }
       if (item !== 'other' && scopeIn.check !== undefined && scopeIn.check !== item) {
         return reject(400, '这一项豁免的作用域只能点名它自己那条检查：scope.check 要么不写，要么与 item 相同')
@@ -235,15 +412,20 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       const chapter = item === 'other' && Number.isSafeInteger(scopeIn.chapter) && scopeIn.chapter >= 1
         ? scopeIn.chapter
         : null
-      // ── 票 `kn-unowned-silent/02`：**逐点豁免**（`waivedPoints[]`）────────────────────────────
+      // `ADR-0053` 决策 5（期三实施那一轮）：**选了体式的书不许章级豁免「必含板块齐全」那一格**。
+      // ⚠️ **位置**在 `chapter` 算出来之后、`waiver` 构造之前（票面指定）：再早拿不到章号，
+      //    再晚记录已经写进 `meta.waivers`。判定本体见 {@link chapterBoardWaiverRefusal}。
+      const chapterBoardRefusal = chapterBoardWaiverRefusal(project, { item, check, chapter })
+      if (chapterBoardRefusal !== null) { return reject(400, chapterBoardRefusal) }
+      // ── **逐点豁免**（`waivedPoints[]`）────────────────────────────
       // 裁决（维护者 2026-10-27「按推荐」）：「豁免必须结构化到点。」旧形状是书级一刀切
       // （`scope.chapter: null` ＋ 散文里写 5 个点）——读取面只按 `item` ＋ `userNote` 非空放行，
       // 于是**哪几个点被放弃**机器一件都不知道（真书 143 承诺 / 138 实写）。
       // 今天：一笔豁免要少收哪几条点，就在这里**逐条点名**（点 `id`／`title`，可选 `chapter`）。
       // ⚠️ 形状只认「非空字符串」或「带非空 title 的对象」；**写了的型别错当场 400**——静默丢一条
-      //   就等于「用户点了名、机器当没看见」，那正是本票要治的病。
+      // 就等于「用户点了名、机器当没看见」，那正是本票要治的病。
       // ⚠️ 非 `other` 的豁免项**不收** `waivedPoints`（它们不按点判）——但**当场上 400**，不静默吞掉：
-      //    「写了的输入被机器悄悄丢掉」正是本票要治的病（`scope.chapter` 那一格可以静默不抄，因为它是
+      // 「写了的输入被机器悄悄丢掉」正是本票要治的病（`scope.chapter` 那一格可以静默不抄，因为它是
       //    「顺手指带的假值」；`waivedPoints` 不一样，它是「用户点名要放弃哪几条」的正题）。
       if (item !== 'other' && body.waivedPoints !== undefined && body.waivedPoints !== null) {
         return reject(400, 'waivedPoints 只对「其他」豁免（item=other）有意义：别的豁免项不按点判，点名放弃哪几条点请用 item=other ＋ scope.check=被放行的那条检查')
@@ -277,11 +459,48 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
           waivedPoints.push(point)
         }
       }
+      // ── 谁可以建这一格─────────────────────────────────────
+      // 判据只有一处：`afk.js` 的 `decisionRightsOf()`（`afkOn()` 决定 `human | afk-machine`）。
+      // ⛔ 不在这里另写一遍「AFK 开没开」。
+      //
+      // **哪条是 agent 通道**：`source === 'chat'` 这一格——`agent-tool.js` 的代记恒带它
+      // （工具面只有那一条路能发 `waive`），工作台通道发的是 `'ui'`（缺省）。所以这一格就是
+      // 「AI 替用户在对话里转手」的形状，两档分得开（与 `intervene` 的 `source` 同一套词）。
+      //
+      // ① **撤销过的格**：撤销是人的表态，不是状态 ⇒ agent 通道⛔ 永远不许把同一格重新登记
+      //    回来（AFK 开着也一样）。放在最前面，是为了让「撤回过」这件事**被点名**，而不是被
+      //    下一条盖住。人要重新放行，只能由**一个新的**人工事件承载（工作台通道那条路照旧）。
+      // ② **AFK 关着**：agent 通道建豁免**一律 400**——工作台上本来就没有建豁免的键
+      //    （`contract-actions.js` 的 `waive` 是 `workbenchExposure:null`），人只能靠对话说一句、
+      //    由 AI 转手；AI 这一半关上之后，「手动模式里让机器代记一次豁免」那条老路就没了（有意收窄）。
+      //    两条出路都写进文案：**先开自动跑**，或**逐条退回返工**。
+      // ③ **AFK 开着**：允许机器代拍（用户已经声明不介入），账上照既有取值记——
+      //    ⛔ 不扩 `decidedBy`／`source` 闭集、⛔ 不新造一个「机器记的」值。
+      // `audit-skip`（质量闸整层）那一档的既有 400 文案**原样保留**，⛔ 不重写。
+      const agentRecorded = body.source === 'chat'
+      if (qualityGate && !humanSealed) {
+        return reject(400, '质量闸豁免必须人工事件：这条豁免关掉的是整道「每章独立审查」闸门，'
+          + '只认工作台通道上用户亲手点的那一下（由 adapter 落一条人工动作事件）。'
+          + 'AI 不许代记——请让用户在工作台点「豁免」，或改走「逐条退回返工」那条路。')
+      }
+      if (agentRecorded && !humanSealed && waiverRevokedBefore(project, { item, check, chapter })) {
+        return reject(400, '这一格被撤回过：同一条检查、同一章刚刚被你收回过——'
+          + '撤销是人的决定，AI 不能把它重新登记回去（开不开自动跑都一样）。'
+          + '真要重新放行，请你自己在工作台上再给一次（那会是一条新的人工事件）。')
+      }
+      if (agentRecorded && !humanSealed && decisionRightsOf(demoMeta) !== 'afk-machine') {
+        return reject(400, '这本书没开「上传后自动跑完」，豁免只能由人亲手给：'
+          + 'AI 不许替用户记一条豁免（工作台上也没有建豁免的键，人只能在对话里说一句、由 AI 转手；'
+          + '而这一半现在关着）。两条路：① 先开自动跑（用户声明不介入，机器才可代拍）；'
+          + '② 不改豁免，按机器点名的那几条逐条退回返工。')
+      }
       const waiver = {
         id: `wv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         item, reason: WAIVER_ITEMS[item].label, risk: WAIVER_ITEMS[item].risk, userNote,
         source: body.source === 'chat' ? 'chat' : 'ui', at: Date.now(),
         scope: { check, book: project, chapter },
+        // 人工事件那一档：账上记「这次豁免是人点的」（AI 通道根本到不了这里，见上面那道 400）。
+        ...(qualityGate && humanSealed ? { waivedBy: 'human', humanEvent: { eventId: String(humanEvent.eventId), at: humanEvent.at } } : {}),
         // 只有真的点名了才写这一格（不写空数组占位：那会让「没有逐点豁免」与「点了名但是空的」分不出来）。
         ...(waivedPoints.length > 0 ? { waivedPoints } : {}),
       }
@@ -290,6 +509,7 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       // 点名的点跟着进——账本是「这次到底放弃了什么」的追溯面。
       appendEvent(project, 'textbook/waiver', {
         item, userNote, scope: waiver.scope,
+        ...(waiver.waivedBy === 'human' ? { waivedBy: 'human' } : {}),
         ...(waivedPoints.length > 0 ? { waivedPoints } : {}),
       })
       return accept({ project, waiver })
@@ -308,18 +528,18 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
     }
     case 'pause': {
       // 暂停：记账 pause → 事件 → 取消主 AI（keepInbox）；绝不 followup。
-      // **不碰小助手**（票 dsh-contract-drift/01）：收回小助手是主笔 AI 自己的事，工作台只喊主 AI。
-      // 票 `chapter-audit-orchestration/04` 起**另外** kill 掉这本书 owner 名下在跑的编排脚本——
+      // **不碰小助手**：收回小助手是主笔 AI 自己的事，工作台只喊主 AI。
+      // 此后**另外** kill 掉这本书 owner 名下在跑的编排脚本——
       // 那条路径不越过「不许操纵宿主子代理」这条边界：它停的是 **job**（宿主 job 级取消，
       // 见 `stopRunningWorkflowJobs`），一个 `ctx.subagents.interrupt(...)` 都不发。
       // 口径：**「已暂停」现在对主 AI 与编排脚本都成立**——只有小助手还会把手上那段跑完、可能还在往书里写。
-      // （本条待人的规矩在 `.scratch/subagent-guidance/issues/08`，不在这里。）
+      // （本条待人的规矩在当时的待派记录，不在这里。）
       assertSessionOwned(project, sessionId)
       // 「按下暂停时还有几个小助手在跑」——**只记那个数**，不记名字/编号（主笔 AI 自己有 list_agents）。
       // 这一刻先数（取消主 AI 不影响小助手，但事实说的是「按下暂停时」）。
       // ⚠️ **次序是契约的一部分：先数、再 kill**——编排脚本的成员在 `listDescendants` 眼里与小助手
       // 同形（同 `parentSession`、同 `origin: 'subagent'`、活的时候同 `activity: 'running'`，
-      // 见 `CONTEXT.md`「编排脚本」与票 04 的笔记 §7），kill 会连带 abort 它们；次序反了，
+      // 见 `GLOSSARY.md`「编排脚本」与那一轮的笔记 §7），kill 会连带 abort 它们；次序反了，
       // 「按下暂停时还有几个在跑」这个数的口径就变成「kill 之后还剩几个」。
       const subagentsRunning = await countRunningSubagents(ctx, sessionId)
       const jobsStopped = stopRunningWorkflowJobs(ctx, sessionId)

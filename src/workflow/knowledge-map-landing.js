@@ -13,10 +13,10 @@
  *
  * ## 次序契约：先过闸、后约简、再 render、最后写
  *
- * ⚠️ **顺序是契约：先过闸、后约简、再 render**（票 `knowledge-graph-edges-build/05`，spec 落地清单
+ * ⚠️ **顺序是契约：先过闸、后约简、再 render**（spec 落地清单
  * 第 9 条）。闸吃的必须是 **AI 声明的那一份**——约简会把「有 ≥2 步替代路径」的冗余 `prereq` 删掉，
  * 先约简就等于**先把重复边擦干净再去判重复边**，`edge-duplicate` 从此判不出来（判据声称的强度 ≠
- * 实现的强度）。这一点在票 05 之前**就是既有缺口**（补图那一路一直是「先约简后过闸」），本票
+ * 实现的强度）。这一点在此前**就是既有缺口**（补图那一路一直是「先约简后过闸」），本票
  * 只是把它改回真实顺序；交工那一跳与重拼两处则是本票新接的约简。
  *
  * 第四步「写」也必须在这里（spec 决策 3）：否则 `payload-only`／`withdrawn`／
@@ -53,18 +53,16 @@
  *
  * - 不改形状闸的判据（`knowledge-map-gate.js` 一个字不碰）；
  * - 不改拼装器的输出契约（`expectedKnowledgeMap`／`renderKnowledgeMap` 不动）；
- * - 不改约简算法（唯一实现仍是 `knowledge-graph-build.js` 的 `reduceTransitivePrereqEdges`）；
+ * - 不改约简算法（唯一实现是 `knowledge-graph.js` 的 `reduceTransitivePrereqEdges`）；
  * - 不改重拼的拼法（唯一实现仍是 `rebuildMergedMapFromShards`）。
  *
- * ## 它与 `knowledge-graph-build.js` 的互相 import（有意的）
+ * ## 它与 `knowledge-graph-build.js` 是**单向**的（决定 5）
  *
- * 本模块是**落盘**的唯一入口；约简与撤回的唯一实现仍在 `knowledge-graph-build.js`（它是本模块的
- * 调用者，也是那两样东西的家）⇒ 两边互相 import。两处都只在函数体里取对方的**函数声明**、模块
- * 求值期一次都不调用，所以 ESM 的循环不会在加载时炸。⛔ 不许为了「去掉环」把约简或撤回抄第二份。
- *
- * 撤回那两个键的**字节写**仍在 `withdrawKnowledgeGraphKeys`（唯一实现，导出给 CLI／测试）；生产里
- * 它的**唯一调用者**是本模块的写面（`grep -rn "withdrawKnowledgeGraphKeys(" src/` 可核）——
- * 「撤不撤」由计划面的结局定，⛔ 不在别处再调一次。
+ * 本模块是**落盘**的唯一入口，`knowledge-graph-build.js` 继续 import 本模块；**反向不 import**
+ * （判据：本文件里不许出现那条指向 build 的 import 语句，测试与提交前各扫一遍）。
+ * 撤回的「算」（读盘、渲染剥键后的正文）住在 build 的 `withdrawKnowledgeGraphKeys`，由 build
+ * **以闭包注入计划面**（`planMergedMapLanding({ withdraw })`）；「写」只在下面的写面。
+ * ⛔ 不许为了「少一个参数」把撤回的算法抄进本模块，也⛔ 不许写面回头调 build。
  *
  * ## `steps` 是自陈读数，**不承重**
  *
@@ -77,13 +75,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-// 票 `quality-review-2026-10-29/07`：`isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
+// `isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
 // 逐字抄件的第 7 份；判据＝`test-book-shape.mjs` 的「单点 · 对象判据」那一格）。
 import { isPlainObject } from '../plain-object.js'
 import { renderKnowledgeMap } from './knowledge-map-assembly.js'
 import { knowledgeMapGateProblems } from './knowledge-map-gate.js'
-// ⚠️ 见文件头「它与 knowledge-graph-build.js 的互相 import」：这两个是**唯一实现**，⛔ 不抄第二份。
-import { reduceTransitivePrereqEdges, withdrawKnowledgeGraphKeys } from './knowledge-graph-build.js'
+// 约简的唯一实现在纯图叶子（零 I/O）；⛔ 不抄第二份，也⛔ 不从这里反向 import build。
+import { reduceTransitivePrereqEdges } from './knowledge-graph.js'
 
 /**
  * 封闭的七档结局。⛔ **不许再长**：加第八档要先改 spec 决策 2 并重新论证「它与前七档不是同一条策略」。
@@ -98,7 +96,7 @@ export const MERGED_MAP_OUTCOMES = Object.freeze({
   reconciledFromDisk: 'reconciled-from-disk',
 })
 
-/** 「闸没跑」的哨兵值（票 `graph-write-order/04` 的 `gate: 'not-run'`；⛔ 别在调用点另写一份字面量）。 */
+/** 「闸没跑」的哨兵值（当时的 `gate: 'not-run'`；⛔ 别在调用点另写一份字面量）。 */
 export const MERGED_MAP_GATE_NOT_RUN = 'not-run'
 
 /**
@@ -343,6 +341,7 @@ export function planMergedMapLanding(input = {}) {
 
   const writes = []
   let text = null
+  let withdrawal = null
   if (outcome === MERGED_MAP_OUTCOMES.landed) {
     text = finalWrite.text
     for (const shardWrite of writtenLayout.shardWrites ?? []) {
@@ -356,6 +355,35 @@ export function planMergedMapLanding(input = {}) {
     writes.push({ path, text })
     steps.push('write')
   } else if (isWithdrawalOutcome(outcome)) {
+    // 「算」由调用方以**闭包**注入（决定 5）：计划面自己不写盘、
+    // 也⛔ 不 import build。撤回档缺闭包 ⇒ 抛（⛔ 不许静默写零字节）。
+    if (typeof input.withdraw !== 'function') {
+      throw new Error(`落一件合并件：撤回档（${outcome}）需要注入 withdraw 闭包（撤回的字节由调用方算，写面照写）`)
+    }
+    const computed = input.withdraw({ projectId, reason: withdrawReason })
+    if (!isPlainObject(computed)) {
+      throw new Error('落一件合并件：withdraw 闭包要回一份对象（{writes, files, untouched, metaHasRecord}）')
+    }
+    const plannedWrites = Array.isArray(computed.writes) ? computed.writes : []
+    for (const write of plannedWrites) {
+      if (!isPlainObject(write) || typeof write.path !== 'string' || typeof write.text !== 'string') {
+        throw new Error('落一件合并件：withdraw 闭包的 writes 每份要是 {path, text}（两个字符串）')
+      }
+      writes.push({ path: write.path, text: write.text })
+    }
+    withdrawal = {
+      // `reason` 是**机器理由**（写面落 meta 的 `withdrawnReason` 吃它，与今天逐字相同）；
+      // `message` 是给人看的那句（写面在返回值里把它换回 `reason`，CLI 的呈现不变）。
+      reason: withdrawReason,
+      message: typeof computed.reason === 'string' ? computed.reason : null,
+      mode: computed.mode ?? null,
+      files: Array.isArray(computed.files) ? computed.files : [],
+      untouched: Array.isArray(computed.untouched) ? computed.untouched : [],
+      withdrawn: computed.withdrawn === true || (Array.isArray(computed.files) && computed.files.length > 0),
+      metaHasRecord: computed.metaHasRecord === true,
+      // 撤回记录落在哪个 meta 键（由 build 的闭包给出；写面不 import build，所以只能随计划带过来）。
+      metaKey: typeof computed.metaKey === 'string' && computed.metaKey !== '' ? computed.metaKey : null,
+    }
     steps.push('withdraw')
   }
 
@@ -376,45 +404,72 @@ export function planMergedMapLanding(input = {}) {
     layout: writtenLayout,
     writes,
     withdrawReason,
-    withdrawal: isWithdrawalOutcome(outcome)
-      ? { reason: withdrawReason, ledger: null, now: null }
-      : null,
+    withdrawal,
   }
 }
 
 /**
- * 写面：**只**按 {@link planMergedMapLanding} 已经定下的结局写——caller 拿不到「只写一半」的口子。
+ * 写面：**只**按 {@link planMergedMapLanding} 已经算好的 `writes` 写——caller 拿不到「只写一半」的口子。
  *
  * - `landed`／`payload-only`／`fixture`／`reconciled-from-disk`：按计划里的 `writes` 逐份写；
- * - `withdrawn`／`withdrawn-on-plan`：调**唯一**的撤回实现（`withdrawKnowledgeGraphKeys`），
- *   它自己决定哪几份件带图键；
- * - `unchanged`：一个字节都不写（写面不再读盘、不再改结局）。
+ * - `withdrawn`／`withdrawn-on-plan`：同样只按 `writes` 写（计划面已把「算」过的字节放进去）；
+ *   写面⛔ 不再读盘、⛔ 不再调撤回的算法（闭包计数为零），只在 `options.ledger` 可用且
+ *   `plan.withdrawal.metaHasRecord` 时落一笔 meta 撤回记录（`withdrawnAt`／`withdrawnReason`／
+ *   `withdrawnFiles` 三格与今天逐字相同）；
+ * - `unchanged`：一个字节都不写（写面不再读盘、不再改结局）；
+ * - 七档之外：抛（集合封闭；三个调用点另各有一句「认不出的结局」防御，见决定 6）。
  *
  * @param {object} plan {@link planMergedMapLanding} 的返回值
- * @param {{ledger?: object|null, now?: number}} [options] 撤回要用的 ledger（补图那一档）
- * @returns {object} 计划 ＋ `written`（**实际**写了哪些路径）＋ `withdrawal`（撤回那一档）
+ * @param {{ledger?: object|null, now?: number}} [options] 撤回档落 meta 要用的 ledger（补图那一档）
+ * @returns {object} 计划 ＋ `written`（**实际**写了哪些路径）＋ `withdrawal`（撤回那一档的读数）
  */
 export function applyMergedMapLanding(plan, options = {}) {
   if (!isPlainObject(plan)) throw new Error('落一件合并件的写面需要计划面返回的那一份结果')
+  if (!Object.values(MERGED_MAP_OUTCOMES).includes(plan.outcome)) {
+    throw new Error(`落一件合并件的写面认不出的结局：${JSON.stringify(plan.outcome)}（只认 ${Object.values(MERGED_MAP_OUTCOMES).join('／')}）`)
+  }
   const result = { ...plan, written: [] }
   // `unchanged` 是**真的零字节**：⛔ 写面不再读盘、不再改结局（计划面说 unchanged，写面就什么都不做）。
   if (plan.outcome === MERGED_MAP_OUTCOMES.unchanged) return result
+  const withdrawal = isWithdrawalOutcome(plan.outcome) ? plan.withdrawal : null
   if (isWithdrawalOutcome(plan.outcome)) {
     if (typeof plan.projectId !== 'string' || plan.projectId === '') {
       throw new Error('撤回那一档需要 projectId（哪本书的图键要撤）')
     }
-    // 撤回的字节写仍走**唯一实现** `withdrawKnowledgeGraphKeys`；但「撤不撤」已由计划面定死。
-    const withdrawal = withdrawKnowledgeGraphKeys(plan.projectId, {
-      ledger: options.ledger ?? plan.withdrawal?.ledger ?? null,
-      reason: plan.withdrawal?.reason ?? '落盘失败',
-      now: options.now ?? plan.withdrawal?.now ?? Date.now(),
-    })
-    return { ...result, withdrawal, written: withdrawal.files.map((file) => file.path) }
+    if (!isPlainObject(withdrawal)) throw new Error('撤回那一档的计划面缺少 withdrawal 读数')
   }
-  for (const write of plan.writes) {
+  for (const write of plan.writes ?? []) {
     mkdirSync(dirname(write.path), { recursive: true })
     writeFileSync(write.path, write.text, 'utf8')
     result.written.push(write.path)
+  }
+  if (withdrawal !== null) {
+    const ledger = options.ledger ?? null
+    const ledgerOk = ledger !== null && typeof ledger === 'object' && typeof ledger.updateMeta === 'function'
+    if (ledgerOk && withdrawal.metaHasRecord === true) {
+      if (typeof withdrawal.metaKey !== 'string' || withdrawal.metaKey === '') {
+        throw new Error('撤回那一档要落 meta 记录，但计划面没有给出 metaKey')
+      }
+      const now = options.now ?? Date.now()
+      ledger.updateMeta(plan.projectId, (state) => {
+        const previous = state[withdrawal.metaKey]
+        if (previous === null || previous === undefined) return
+        state[withdrawal.metaKey] = {
+          ...previous,
+          withdrawnAt: now,
+          withdrawnReason: withdrawal.reason,
+          withdrawnFiles: Array.isArray(withdrawal.files) ? withdrawal.files.length : 0,
+        }
+      })
+    }
+    // 返回值保持今天的形状（CLI 读 `.reason`／`.files`／`.untouched`；测试读 `.withdrawn`）。
+    result.withdrawal = {
+      withdrawn: withdrawal.withdrawn === true,
+      reason: withdrawal.message ?? withdrawal.reason,
+      mode: withdrawal.mode ?? null,
+      files: Array.isArray(withdrawal.files) ? withdrawal.files : [],
+      untouched: Array.isArray(withdrawal.untouched) ? withdrawal.untouched : [],
+    }
   }
   return result
 }
@@ -434,7 +489,11 @@ export function applyMergedMapLanding(plan, options = {}) {
  *     非空且本来没有图键 ⇒ `unchanged`／零字节）；闸之后的约简出硬问题走同一档判定；
  *   - `hasGraphKeys`：这一跳之前盘上有没有图键（补图闸红或写之前就拒且 true ⇒
  *     `withdrawn`／`withdrawn-on-plan`；false ⇒ `unchanged`；交工那一档闸红固定 `payload-only`）；
- *   - `write`：`false` ⇒ 只出读数不写盘（重拼无分片那一档）。
+ *   - `write`：`false` ⇒ 只出读数不写盘（重拼无分片那一档）；
+ *   - `withdraw`：**撤回档**的「算」闭包 `({projectId, reason}) => {writes, files, untouched, metaHasRecord, metaKey?, withdrawn?, mode?, reason?}`，
+ *     缺省 `null`；`withdrawn`／`withdrawn-on-plan` 两档**必须**给（缺 ⇒ 抛，⛔ 不许静默写零字节）。
+ *     它由 `knowledge-graph-build.js` 注入（本模块⛔ 不 import build），计划面只把 `writes` 并进
+ *     `plan.writes`、把 `files`／`untouched`／`metaHasRecord`／`reason` 放进 `plan.withdrawal`。
  * @returns {object} `{outcome, written, text, problems, gate, gateNote, steps, reduced, removed, candidate, layout, writes, withdrawal, withdrawReason}`
  */
 export function landMergedMap(input = {}) {

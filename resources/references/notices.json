@@ -1,0 +1,24 @@
+{
+  "_note": "按键与叫醒注入的那一句话（票 prompt-surface/02 起是真源）。形状契约住在 src/workflow/notice-text.js 的 injectionShapeProblems()：一行、≤120 code point、恰一个「→」、右侧落在白名单指针里。⚠️ 不并进 fragments.json——那个登记表的行是按路径索引的文档切片（path/disclose/manages），这里是按动作 id 索引的一句话，两种行、两个时钟（ADR-0057 决策 1）。改文案不用碰 JS；加一个键必须是清单里可点的动作，由 test/test-contract-action-catalog.mjs 守着。",
+  "_wakeNote": "六条模板：{book} 换书名（12 code point 截断，空书名回落「这本书」），{label} 换成界面阶段词（或路由行的单元标签，如「写第 2 章」），{minutes} 换成数字，{skill} 换成语料 skill 名，{kind} 换成 dispatchKind，{more} 为空或「· 还要写 N 章 」这类报数。⛔ 不要在模板里写步骤清单——正文归 stage-brief。",
+  "wake": {
+    "task": "【工作台派任务 · 《{book}》· {label}】→ workbench_act(action=stage-brief)",
+    "resume": "【工作台继续 · 《{book}》· {label}】→ workbench_act(action=stage-brief)",
+    "restart": "【工作台重启续跑 · 《{book}》· {label}】→ workbench_act(action=stage-brief)",
+    "resumeFallbackLabel": "当前环节",
+    "afk": "【工作台催办 · 《{book}》】自动跑卡住了（{minutes} 分钟没动静）→ workbench_status",
+    "route": "【工作台 · 《{book}》· {label}】{skill}（{kind}）{more}→ workbench_act(action=agent-assign)",
+    "afkStop": "【工作台停手 · 《{book}》】不再替你拍板，先按 §十二 处置在跑的小助手 → workbench_status"
+  },
+  "keys": {
+    "book-delete": "【工作台】《{book}》已移入回收站，立即停手 → workbench_status",
+    "gold-opinion-revoke": "【工作台】一条意见已撤回，别再照它改 → workbench_status",
+    "gold-target-words-set": "【工作台】逐章目标字数已写回，初稿按新目标 → 工作区/outline.md",
+    "deep-undo": "【工作台】最近一次定点修改已撤销，回读盘上产物 → workbench_status",
+    "waive-revoke": "【工作台】一条豁免已收回，机器恢复拦截 → workbench_status",
+    "review-revoke": "【工作台】一条抽查意见已翻回未处置，交章前先处理 → workbench_status",
+    "graph-opinion": "【工作台】作者改了知识点剔除项，取图按这份 → 工作区/knowledge-map-exclusions.json",
+    "reader-questionnaire-issue": "【工作台】读者问卷已发出，回卷再处理 → 工作区/读者情况问卷.md",
+    "reader-questionnaire-submit": "【工作台】读者问卷回卷到了，派读卷那一路 → workbench_act(action=reader-questionnaire-analyze)"
+  }
+}

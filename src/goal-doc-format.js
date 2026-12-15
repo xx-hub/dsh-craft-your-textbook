@@ -1,5 +1,5 @@
 /**
- * 站 3 那份正文（`工作区/目标-vM.md`）的**纯形状层**（票 `confirm-points-redesign-build/05`）。
+ * 站 3 那份正文（`工作区/目标-vM.md`）的**纯形状层**。
  *
  * ⚠️ **为什么它单独一层、不带任何 `node:fs`**：这份文档的**写侧**（机器在交工那一刻落盘）
  * 与**读侧的人眼那一面**（界面上那 3–5 条逐条可改／删／加的一张卡）必须说同一种形状，
@@ -7,7 +7,7 @@
  * ⇒ 名字、版本规则、渲染与读回住在这里；盘上读写留在 `workflow/goal-doc.js`（它再导出这一层）。
  * 「一处真相」因此仍然成立：**渲染只有一份**，界面不手抄第二份版式。
  *
- * 形状的权威源＝`.scratch/confirm-points-redesign/issues/05-每个确认点吃什么.md` 的 `## Answer`
+ * 形状的权威源＝git 历史里那一轮的收口记录 的 `## Answer`
  * （Q7′ 乙／Q9 甲／Q10 甲）＋ spec §3.2 站 3：独立正文、**带版本号**（照 `关卡N-vM.md` 的先例）、
  * 内容就是那 **3–5 条**「学完要能做到什么」。
  */
@@ -41,7 +41,7 @@ export function goalDocRel(version) {
  * 「这条**书夹相对路径**是不是站 3 那一份正文」——`工作区/目标-vM.md` 那一族的**唯一判据**。
  *
  * 谁要这个判据：`domain-rules.productOpenMode`（预览准入 ＝ `/textbook/file` 的白名单，
- * 票 `goals-handoff-missing/01`）与任何按路径族认它的地方。⛔ 别在别处再拼一份
+ * 那一轮）与任何按路径族认它的地方。⛔ 别在别处再拼一份
  * `工作区/目标-v\d+.md`：目录名与文件名形状都在本文件里，抄第二份就多一处会与写侧漂的枚举
  * （`GOAL_DOC_RE` 的 `u` 标志与「版本号从 1 起」也在那一份里）。
  *
@@ -50,7 +50,8 @@ export function goalDocRel(version) {
  * `readGoalDocOnDisk` 那侧同样看不见它们（窄处登记在 `workflow/goal-doc.js` 文件头）。
  *
  * ⚠️ 斜杠与 `./` 前缀的归一**调调用方那一份**（`domain-rules.posixBookRel`），⛔ 不在这里另写一遍
- * ——同一条正则在本仓已经有两处（`posixBookRel`、`ui/view-rules.relPath`），第三处只会多一个漂的点。
+ * ——那两步在 `src/**` 里**只剩它一处**（判据 `test-book-shape.mjs` §6j；`ui/view-rules.relPath` 那第二份
+ * 已经并在它身上），再抄一份就是又一个会漂的点。
  * 调用方（`productOpenMode` 与 `view-rules.nameForRel`）传进来的**已经是归一过的路径**，所以这里
  * 只需要判「是不是那一族」。
  *

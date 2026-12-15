@@ -7,11 +7,11 @@
  * 拍板那一刻机器把这一站**结构化**的那几个值写进 `values`（如站 6 的 `{"chapters": 10}`）。
  * 本模块只做一件事：**把它读出来**——不认识账本、不写盘、不判合法性。
  *
- * ⚠️ **写侧归票 `confirm-points-redesign-build/07`**（本票 `03` 只读）：07 落地前盘上没有这些件，
+ * ⚠️ **写侧归后续那一轮**（本模块只读）：07 落地前盘上没有这些件，
  * 读侧必须**当「这一格没写」处理**（`null`），⛔ 不许回落任何默认值——那正是
  * 「不许静默回落默认值」那条先例要防的形状（先例的靶子由本票改挂**章数**）。
  *
- * ## ⚠️ 枚举面比现实窄在哪里（本仓纪律，`AGENTS.md` 票 `dev-gate-scan/17`）
+ * ## ⚠️ 枚举面比现实窄在哪里（本仓纪律，见 `AGENTS.md` 的窄处一节）
  *
  * 本模块看得见的只有**这一条路径下、这个形状**的件：`工作区/决策/NN.json` 里
  * `values` 是一个对象。它**看不见**：别处另存的章数（书里别的地方若也记了一个章数，本模块
@@ -28,7 +28,7 @@ import { readStationDecision } from './decision-record.js'
  * @returns {object|null} `values` 对象；件不在／读不动／`values` 不是对象 ⇒ `null`
  */
 export function readDecisionValues(projectId, station) {
-  // ⚠️ 读侧**只有一处实现**：`decision-record.js` 的 `readStationDecision()`（票 01 落的读侧）。
+  // ⚠️ 读侧**只有一处实现**：`decision-record.js` 的 `readStationDecision()`（那一轮落的读侧）。
   // 本层只做「取 `values` 那一格」的投影——⛔ 不自己拼路径、不自己 `JSON.parse`（两处真相要付代价）。
   const record = readStationDecision(projectId, station)
   if (record === null) return null
@@ -39,12 +39,12 @@ export function readDecisionValues(projectId, station) {
 }
 
 /**
- * 站 6（第 3 关）拍板的**章数**——章数**非阻断对账读数**唯一该读的数（2026-10-27 起不再是硬闸）。
+ * 站 6（第 3 关）拍板的**章数**——**硬对账**唯一该读的数（`ADR-0067`；2026-10-27 的上下限取消照旧）。
  *
  * 两种出口分得开：
  *   · `null` —— 这一格**没写**（07 还没落地 / 用户没拍过）⇒ 调用方**不判**（⛔ 不设上下限，
  *     也⛔ 不回落任何默认章数）；
- *   · 正整数 —— 拿它与实际章数对账，不一致只记一条读数、⛔ 不拒收。
+ *   · 正整数 —— 拿它与实际章数对账，不一致 ⇒ 大纲那一跳 400（⛔ 不再只记读数）。
  *
  * ⚠️ `values.chapters` 写了但**不是正整数**（字符串、0、负数、小数）时也回 `null`：
  * 今天只有一个写侧（07 的机器代填），本模块不替它猜。这一句是自陈的窄处——判据那一侧

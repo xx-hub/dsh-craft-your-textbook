@@ -1,5 +1,5 @@
 /**
- * 书夹形状 · 两份表（票 `context-budget/10` · ADR-0031 决策 2–3）
+ * 书夹形状 · 两份表（那一轮 · ADR-0031 决策 2–3）
  *
  * ## 这一份是什么
  *
@@ -19,23 +19,31 @@
  * ## 边界（本票只断「形状与在不在」）
  *
  * · **缺件**（清单 ∖ 登记）在建书当天本来就是红的——「还没写」是实话，不是缺陷。
- *   「什么时候缺件该拦住」归票 `11`／`12` 的接线。
+ *   「什么时候缺件该拦住」归那几轮的接线。
  * · **多件**（登记 ∖ 清单）**任何时候都是红的**：盘上多了一件清单没声明的产物，
  *   要么是有人加了产物没登记，要么是改名改漏了。这半边今天就能当门禁用。
- * · 「AI 有没有照这些行去读」**不在这里**（真机层，票 `10`／落序 07）。
+ * · 「AI 有没有照这些行去读」**不在这里**（真机层，那一轮／落序 07）。
  *
  * @module workflow/book-shape
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
+// 路线默认出口只有一处（ADR-0066）：缺 `meta.route` 时落到 `DEFAULT_ROUTE`（人读）。
+import { routeOf } from './route-default.js'
 import {
 	artifactManifestPath,
 	artifactRegistryPath,
+	bookContractReport,
+	contract,
+	deliverableDir,
 	projectDir,
+	scanBookTree,
 	workDir,
 } from './engine/paths.js'
 import {
+	bookLayerAdmissionProblems,
+	deliverableCollisionGate,
 	isSweepExcluded,
 	manifestRowsFor,
 	normalizeBookRel,
@@ -47,7 +55,7 @@ import {
  * 建档时的形状探针 —— **三个事实**（handoff §4.2）。
  *
  * ⚠️ `route`／`science` **今天只进清单头部**、不改变行集合：这两个探针改变的是
- * **产物内容与注入时机**，不是「盘上多一件」（理由与裁决留给票 `02`，见 ADR-0031 决策 2）。
+ * **产物内容与注入时机**，不是「盘上多一件」（理由与裁决留给那一轮，见 ADR-0031 决策 2）。
  * `hasSources` 是今天唯一真的改变行集合的那个：**无源的书不探查**，也就没有探查那一族。
  *
  * @param {object} meta `project.json`
@@ -55,7 +63,7 @@ import {
  */
 export function probeBookShape(meta) {
 	return {
-		route: meta?.route === 'human' ? 'human' : 'blueprint',
+		route: routeOf(meta),
 		science: meta?.science === true,
 		hasSources: Array.isArray(meta?.sources) && meta.sources.length > 0,
 	}
@@ -73,7 +81,9 @@ export function probeBookShape(meta) {
  */
 export function writeArtifactManifest(projectId, meta) {
 	const shape = probeBookShape(meta)
-	const rows = manifestRowsFor(shape)
+	// 清单行按**这本书的签名**投影（新契约四族落 `书稿/`）；
+	// 老书没有清单（书内只读，不回头重写），这条只在新建／改名重生成那一刻跑。
+	const rows = manifestRowsFor(shape, { contract: contract(projectId) === 'new' ? 'new' : 'legacy', bookName: meta?.name ?? null })
 	const document = {
 		version: 1,
 		// 书内只读的两个理由（ADR-0031 决策 2）：书内生成 ⇒ 没有任何一端能改它；
@@ -144,8 +154,7 @@ function listFilesUnder(root, dir) {
  * ⚠️ **行里的路径是书夹相对（带 `工作区/` 前缀）**，不是工作区相对——那是 `productOpenMode`
  * 与清单两边的共同口径。写成工作区相对的话清单会一条都对不上。
  *
- * ⚠️ **行里的路径是「规范形状」，不是「盘上原样」**（老书读侧兜底；票 `context-budget/13`
- * 那一节的取舍已被维护者推翻）：老书扫出来的行带的是老名前缀，登记里逐行过
+ * ⚠️ **行里的路径是「规范形状」，不是「盘上原样」**（老书读侧兜底；那一节的取舍已被维护者推翻）：老书扫出来的行带的是老名前缀，登记里逐行过
  * {@link normalizeBookRel} 映成新名，于是**清单（永远是新名）与登记对得上**，
  * 界面那些按路径形状取词的地方（`view-rules` 那一族 `^工作区/…` 正则）一份都不用改。
  * ⚠️ **`stat` 走的是盘上原路径**（`onDisk`）：登记要记的 `bytes`／`modifiedAt` 是**那一份文件**的事实，
@@ -158,25 +167,34 @@ export function scanArtifactRegistry(projectId) {
 	const root = workDir(projectId)
 	if (!existsSync(root)) return []
 	const bookRoot = projectDir(projectId)
+	// **交付物那一层也要扫**（新契约书落 `书稿/`）——不扫它，
+	// 新书写到合并／终检时登记里一件成品都没有，对账会把「已经写出来的成品」判成缺件。
+	// 老契约的 `deliverableDir` 就是工作区本身（同一份，不重复扫）。
+	const deliverable = deliverableDir(projectId)
+	const scanRoots = deliverable === root ? [root] : [root, deliverable]
 	const rows = []
-	for (const onDisk of listFilesUnder(bookRoot, root)) {
-		if (isSweepExcluded(onDisk)) continue
-		// ⚠️ 归一发生在「判形状之后、记进行之前」这一步：排除表与预览档位要规范形状，
-		// 而 `stat` 要盘上那一条——两件事，一个都不能省（省了哪一个都会静默少一半）。
-		const path = normalizeBookRel(onDisk)
-		const open = productOpenMode(path)
-		let bytes = null
-		let modifiedAt = null
-		try {
-			const stat = statSync(join(bookRoot, ...onDisk.split('/')))
-			bytes = stat.size
-			modifiedAt = stat.mtimeMs
-		} catch {
-			// 读不出 stat 就只记「它在」——登记答的是「实际有什么」，不是「多大」。
+	for (const scanRoot of scanRoots) {
+		if (!existsSync(scanRoot)) continue
+		for (const onDisk of listFilesUnder(bookRoot, scanRoot)) {
+			if (isSweepExcluded(onDisk)) continue
+			// ⚠️ 归一发生在「判形状之后、记进行之前」这一步：排除表与预览档位要规范形状，
+			// 而 `stat` 要盘上那一条——两件事，一个都不能省（省了哪一个都会静默少一半）。
+			const path = normalizeBookRel(onDisk)
+			const open = productOpenMode(path)
+			let bytes = null
+			let modifiedAt = null
+			try {
+				const stat = statSync(join(bookRoot, ...onDisk.split('/')))
+				bytes = stat.size
+				modifiedAt = stat.mtimeMs
+			} catch {
+				// 读不出 stat 就只记「它在」——登记答的是「实际有什么」，不是「多大」。
+			}
+			rows.push({ path, open, bytes, modifiedAt })
 		}
-		rows.push({ path, open, bytes, modifiedAt })
 	}
-	return rows.sort((left, right) => left.path.localeCompare(right.path))
+	const unique = [...new Map(rows.map((row) => [row.path, row])).values()]
+	return unique.sort((left, right) => left.path.localeCompare(right.path))
 }
 
 /**
@@ -206,30 +224,118 @@ export function refreshArtifactRegistry(projectId) {
 	}
 }
 
+/** 书夹形状的**分开报错**（ADR-0056 决策 5 末句：新契约缺清单或清单不可读单独报错）。 */
+export const BOOK_SHAPE_ERRORS = Object.freeze({
+	manifestMissing: 'BOOK_MANIFEST_MISSING',
+	manifestUnreadable: 'BOOK_MANIFEST_UNREADABLE',
+})
+
+/** 带 `code` 的形状错误（与 `paths.js` 的 `REGISTRY_UNREADABLE` 同一习惯：错误码机器认，message 人读）。 */
+function bookShapeError(code, message) {
+	const error = new Error(message)
+	error.code = code
+	return error
+}
+
+/**
+ * **四层准入报告**（ADR-0056 决策 1／5 · 那一轮）。
+ *
+ * 老书按根身份签名**跳过闭集**（决策 5 末句）：`contract` 不是 `new` 时直接交空问题表——
+ * 它们的旧段名／旧文件是合法形状，不许被新表判红。
+ *
+ * ⚠️ `entries` 一并交出（扫盘面）——判据要能断言「隐藏项／嵌套链接没有被折成空」，
+ * ⚠️ 这也是「不可读目录不当空跳过」那一半的证据：读不出的目录在 `entries` 里带 `unreadable`。
+ *
+ * @param {string} projectId
+ * @returns {{contract: 'new'|'legacy'|null, problems: object[], entries: object[]}}
+ */
+export function bookAdmissionReport(projectId) {
+	const state = contract(projectId)
+	if (state !== 'new') return { contract: state, problems: [], entries: [] }
+	const entries = scanBookTree(projectId)
+	const manifest = readArtifactManifest(projectId)
+	return {
+		contract: state,
+		problems: bookLayerAdmissionProblems(entries, { manifestRows: Array.isArray(manifest?.rows) ? manifest.rows : [] }),
+		entries,
+	}
+}
+
+/**
+ * 撞名阻断闸：merge 写入成品前／final 交付前阻断，其余阶段不阻断（ADR-0056 决策 3）。
+ *
+ * 清单读不出（老书或坏件）＝没有声明面，谈不上撞名 ⇒ 不阻断；阻断发生在树已能对账的时候。
+ *
+ * @param {string} projectId
+ * @param {string} stage
+ * @returns {{blocked: boolean, collisions: object[]}}
+ */
+export function deliverableCollisionBlock(projectId, stage) {
+	const manifest = readArtifactManifest(projectId)
+	if (manifest === null) return deliverableCollisionGate(stage, [])
+	const registry = readArtifactRegistry(projectId)
+	const { collisions } = reconcileManifestRows(manifest.rows, registry?.rows ?? [])
+	return deliverableCollisionGate(stage, collisions)
+}
+
 /**
  * 两份表对账（读侧用的派生视图）。
  *
  * ⚠️ **老书兼容**：没有清单（或清单没有行）时返回 `null` **而不是**一份全红的差集——
  * 「缺这些字段的老书不拦人」（spec 决策 4 / 用户故事 12）。调用方据此不拦、不显示。
  *
- * ⚠️ **老名书夹的 `shape` 恒为 `null`**（票 `context-budget/13` 读侧兜底的**边界**）：
- * 老书是票 `10` 之前建的，没有 `工作区/产物清单.json`（老名那一份盘上也没有）⇒ 读不出 ⇒ `null`。
+ * ⚠️ **老名书夹的 `shape` 恒为 `null`**（那一轮读侧兜底的**边界**）：
+ * 老书是此前建的，没有 `工作区/产物清单.json`（老名那一份盘上也没有）⇒ 读不出 ⇒ `null`。
  * ⚠️ **兼容层不许把它变成一份全红的差集**：读侧兜底只该让老书**看得见自己已有的产物**
  * （扫盘登记那一半照常有行），**不该凭空造出一份「应当有什么」**去对账——造出来的话老书
  * 会第一次见到一份满屏红色的缺件清单，那比「什么都不显示」坏得多（用户故事 4：我的旧书还能照常打开）。
  *
+ * ⚠️ **新契约缺清单／清单不可读单独报错**（决策 5 末句）——
+ * 不再是「读不出就返回 null」：`书.json` 在而清单不在／坏掉，是**新契约书夹坏了**，不许被
+ * 「老书豁免」那一支吞掉（吞掉的表现是右栏安静地什么都不显示，与「这本书没有形状问题」不可分）。
+ *
  * @param {string} projectId
- * @returns {{manifestRows: number, registryRows: number, missing: object[], extra: object[]}|null}
+ * @returns {{manifestRows: number, registryRows: number, missing: object[], extra: object[],
+ *   collisions: object[], problems: object[], contract: 'new'|'legacy'|null, signature: string|null,
+ *   conflicts: object[]}|null}
  */
 export function bookShapeReport(projectId) {
+	// ⚠️ 签名判定要能容下「这本书根本不在盘上」：`contract()` 走 `projectDir()`，未登记的 id 会抛
+	// `BOOK_ENTRY_MISSING`。读侧那一档的既有契约是「没有清单 ⇒ 返回 null（不谈）」，不是抛错
+	// （根不可用由 06 的根闸在动作漏斗那一层报）——所以这里判不出签名就按 `null` 走老书兼容支。
+	let state = null
+	try { state = contract(projectId) } catch { state = null }
 	const manifest = readArtifactManifest(projectId)
-	if (manifest === null) return null
+	if (manifest === null) {
+		if (state === 'new') {
+			const path = artifactManifestPath(projectId)
+			if (!existsSync(path)) {
+				throw bookShapeError(BOOK_SHAPE_ERRORS.manifestMissing, `新契约书夹缺 工作区/产物清单.json：${path}`)
+			}
+			throw bookShapeError(BOOK_SHAPE_ERRORS.manifestUnreadable, `新契约书夹的 工作区/产物清单.json 读不出（不是老书）：${path}`)
+		}
+		return null
+	}
 	const registry = readArtifactRegistry(projectId)
-	const { missing, extra } = reconcileManifestRows(manifest.rows, registry?.rows ?? [])
+	const { missing, extra, collisions } = reconcileManifestRows(manifest.rows, registry?.rows ?? [])
+	// 契约签名与四类冲突**并进同一份报告**（消费者不改调用面）。
+	// ⚠️ 老书没有清单时本函数仍返回 `null`（兼容格）；那一档的契约事实由 `bookContractReport` 直接给。
+	const contractReport = bookContractReport(projectId)
+	// 四层准入问题随报告一起交出（「持续准入闸」——
+	// 每次读形状都重新扫盘，而不是建档那一刻断一次快照）。
+	const entries = state === 'new' ? scanBookTree(projectId) : []
+	const problems = state === 'new'
+		? bookLayerAdmissionProblems(entries, { manifestRows: manifest.rows })
+		: []
 	return {
 		manifestRows: manifest.rows.length,
 		registryRows: registry?.rows?.length ?? 0,
 		missing,
 		extra,
+		collisions,
+		problems,
+		contract: contractReport.contract,
+		signature: contractReport.signature,
+		conflicts: contractReport.conflicts,
 	}
 }

@@ -1,6 +1,6 @@
 /**
  * 读者边界回填那一笔账的**根级读侧窄门**：`readerBoundaryBackfillActive(meta)`
- * （票 `ui-workflow-seam/03`）。
+ *。
  *
  * ## 为什么只给这一个名字（⛔ 不是整份文件、⛔ 不是 `export *`）
  *

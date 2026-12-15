@@ -6,41 +6,72 @@
  *  - workbench_act：
  *       · stage-brief   —— 领取机器派给主 AI 的阶段任务（说明 + 方法论 + 产物要求）
  *       · stage-submit  —— 交工（机器逐项验货，合格才放行）
- *       · progress      —— 上报进度（工作台状态卡实时显示）
+ *       · progress      —— 只为对账（进度已由机器自动派生，不是上报通道）
  *       · 其余为用户代操作（改名/改目标/建书/拍板/回退/重试/删除），
  *         人设要求"用户明确同意后才调用"。
  *
- * 通过本地 webServer 的 /textbook/* 接口与宿主交互（与前端同一通道）。
+ * 与宿主交互走**两个载体、同一份行为**（0.3.0 起；见下面 `resolveLink` 那段前因）：
+ *   - 0.3.0 起优先走 `ctx.get('textbookApi').transport`——进程内直连 `/textbook/*` 那 10 个 handler，
+ *     不出进程、不经过宿主从 0.2.2 起默认 `required` 的 HTTP 认证围栏；
+ *   - 拿不到那个可选服务（0.2.2、或服务还没提供）就回落到本地 `fetch` 打 webServer 的
+ *     `/textbook/*`（与前端同一通道，老路逐字保留）。
+ * 两条路走的是**同一批 handler**，所以行为没有第二份。
  * 不 import @deepseek-ai/dsh-tools：agent 上下文可能解析不到，这里自带
  * 参数简写 → JSON Schema 的转换（与 defineTool 等价的最小实现）。
  */
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CHAPTER_PROGRESS_STAGES, ACT_STAGES, convertedState, progressFieldProblem, CHAPTER_COUNT_POLICY_TEXT } from './domain-rules.js'
+import { CHAPTER_PROGRESS_STAGES, ACT_STAGES, convertedState, progressFieldProblem, CHAPTER_COUNT_POLICY_TEXT, posixSlashes } from './domain-rules.js'
 import { resolveAgentAction, listAgentActionInputs } from './contract-actions.js'
 import { artifactDataForGate } from './workflow/artifact-fields.js'
-// 票 `context-budget/18`：`agent-assign` 的档位枚举**逐字从拼装器的数据表派生**——
+// 站内读盘动作（列／按锚点读／验形状）收进**只读**工具。
+// ⚠️ 工具只调这三个读函数；写侧仍归 `workbench_act` 的既有动作。
+import {
+  ARTIFACT_PATH_ERROR,
+  CHECK_KINDS,
+  STAGE_ARTIFACT_FAMILIES,
+  checkArtifact,
+  contractOfBookDir,
+  listArtifacts,
+  normalizeBookRel,
+  readArtifactSection,
+} from './workflow/artifact-read.js'
+// `agent-assign` 的档位枚举**逐字从拼装器的数据表派生**——
 // 在这里手抄一份「十档」就是第二份会漂的清单（与下面动作名枚举同一条纪律）。
-// ⚠️ 2026-10-14 两条 effort 合并：`main` 票 `pre-gold-build/01` 的 `material-survey` 与本 effort
-// 票 `knowledge-graph-build/06` 的 `alignment`、票 13 的 `graph-review` **三档都在**（十档）。
+// ⚠️ 2026-10-14 两条 effort 合并：`main` 当时的 `material-survey` 与本 effort
+// 当时的 `alignment`、当时的 `graph-review` **三档都在**（十档）。
 import { dispatchKinds } from './workflow/dispatch-assembly.js'
+// `values.boards` 那一格的形状判据**只有一份**（新叶子，
+// 零 I/O 零 import）。工具面、服务端写点、读侧的历史坏值点名都读它——⛔ 别在这里再拼一半。
+import { valuesBoardsProblems } from './board-values-contract.js'
+// 期二实施：`values.form`（选中的体式）这一格的**形状**那一半也只有一份
+// （纯叶子 `src/form-asset.js`）。⚠️ 这里只判形状：工具面读不到 `resources/` 那几份体式文件，
+// 「查得到那份文件／`supports` 覆不覆盖这本书」是**服务端写点**的活（`formSelectionProblems`）。
+import { formCellProblems, packValueProblems } from './form-asset.js'
+import { isNonEmptyText } from './plain-text.js'
+import { isPlainObject } from './plain-object.js'
+// 书里 `meta.route` 的默认出口只有一处（ADR-0066）：缺这一格时落 `human`。
+import { routeOf } from './workflow/route-default.js'
 
-// ── `action` 取值的**枚举骨架从契约面动作目录派生**（票 `deep-module-scan/14`）───────────────
+// ── `action` 取值的**枚举骨架从契约面动作目录派生**───────────────
 //
 // 病：一个工具里并存两份动作清单。顶层 `description` 是提到 28 项的**散文**，而 `action`
 // 参数那一格（**模型选值时真正读的那一格**）曾是一份**手写的 16 项**枚举——目录有 28 个
 // `agentInput`，两份清单之间**零闭包检查**，目录加一个动作它不会自己长出来。
 //
 // 「**派生骨架 + 手写散文注解**」两段，注解**留在原处、不在这里重抄**：
-//   · 骨架 = 下面这个 join（今天 **36** 项，逐字来自 `agentCallable` 全集）；
-//     ⚠️ 这一行的数**曾经漂过**：`gold-draft-approve`（cprb/08）进闭包时它没跟着改，一直写着 33；
-//     `rcb-build/06` 把 `graph-opinion` 放进闭包时一并订正（33→35：+`gold-draft-approve`、+`graph-opinion`）；
-//     票 `walkthrough-fixes/37` 再加 `final-redo-items`（驳回意见拆条落账）⇒ 36。
+//   · 骨架 = 下面这个 join（逐字来自 `agentCallable` 全集，**不写死条数**：
+//     那格数字后来已经漂过一次——`final-approve` 退出闭包）；
+//     ⚠️ 这一行的数**曾经漂过**：`gold-draft-approve` 进闭包时它没跟着改，一直写着 33；
+//     当时把 `graph-opinion` 放进闭包时一并订正（33→35：+`gold-draft-approve`、+`graph-opinion`）；
+//     那一轮再加 `final-redo-items`（驳回意见拆条落账）⇒ 36；commit d13612df 加
+//     `reader-questionnaire-analyze` ⇒ 37；commit 24437c90 加 `map`
+//     （只读操作地图）⇒ 38。
 //   · 注解 = 工具顶层 `description` 里的两类用法与各动作语义 ＋ 下面各字段自己的说明。
 // ⚠️ **不要把它改成别的东西**：派生让「漏抄」不可能，但那**不替代**闸门——
 //   `test-agent-tool.mjs` 读**注册后的 def**（不是源码文本）断闭包项数，
 //   有人把手写的换回去、或目录加了动作，那道闸当场红。派生与闸门**两道都要**。
-// ⚠️ 走查票 09（2026-10-06）另补了**反方向**那一道：描述里**点名的**动作，要么在闭包里、
+// ⚠️ 走查那一轮（2026-10-06）另补了**反方向**那一道：描述里**点名的**动作，要么在闭包里、
 //   要么在同一处明写「需用户操作，AI 不可调用」——「gold 定稿类」那种含糊点名就是漏过
 //   它的形状（同一份判据也在 `test-agent-tool.mjs`）。
 const AGENT_ACTION_NAMES = Object.freeze([...listAgentActionInputs()])
@@ -54,7 +85,7 @@ const DISPATCH_KIND_ENUM = dispatchKinds().join('|')
  * 它此前在本文件里**逐字写了两遍**（`:275` 的参数描述与 `:394` 的早退文案各一份），
  * 改一处忘另一处、模型看到的两句话就会对不上——那次只做了**纯去重**。
  *
- * ⚠️ **权威源今天在 `domain-rules.js`**（票 `depth-review-2026-10/13`）：7 项的唯一手写处是
+ * ⚠️ **权威源今天在 `domain-rules.js`**：7 项的唯一手写处是
  *   那边导出的 `ACT_STAGES`，本文件的 `ACT_STAGES`／`ACT_STAGE_ENUM` 都从它派生。
  *   ⚠️ 这里原来那句「**它还不是权威源**」已删——它描述的成因（`domain-rules.js` 里没有可共享
  *   声明、`gate` 归属未定）**今天不成立**；留着会字面变真但仍在说谎。
@@ -64,7 +95,7 @@ const DISPATCH_KIND_ENUM = dispatchKinds().join('|')
 const ACT_STAGE_ENUM = ACT_STAGES.join('|')
 
 export const name = 'textbook-agent-tool'
-// ⚠️ 宿主地址那一格读的是**可选**服务 `ctx.get('webApp')`（票 `dsh-contract-drift/14`），
+// ⚠️ 宿主地址那一格读的是**可选**服务 `ctx.get('webApp')`，
 // **不**写进 inject：纯 CLI／headless 面没有它，进了 inject 会让整行工具等一个永远不来的服务、
 // 工具直接从模型目录里消失（同一平面纪律见 `src/workflow/actions/books.js` 的 `sessionTitle`）。
 export const inject = ['tools']
@@ -116,24 +147,24 @@ function defineToolLocal(options) {
 }
 /**
  * 工作台 base 从哪来：`DSH_WEB_URL`（**只在它与本宿主广告地址同源、或本宿主没有广告地址时**）
- * > 预设行 `config.baseUrl` > 宿主 `webApp` 服务的 `getAdvertisedUrl()`（票 `dsh-contract-drift/14`）
+ * > 预设行 `config.baseUrl` > 宿主 `webApp` 服务的 `getAdvertisedUrl()`
  * > **不知道**。
  *
- * ⚠️ **票 `real-machine-walkthrough-20261114/03`（2026-11-14 真机改）**：`DSH_WEB_URL` 原来是**无条件**
+ * ⚠️ **那一轮（2026-11-14 真机改）**：`DSH_WEB_URL` 原来是**无条件**
  * 第一优先，而它是**受管 shell 的变量**、会被**子进程继承**。在「dsh 会话里再起一台 dsh 宿主」时，
  * 新宿主的 env 里带的是**上一台**的地址（实测：3090 那台宿主 env 里逐字 `http://127.0.0.1:44893`），
  * 于是插件把本宿主的 session id 发给另一台宿主 ⇒ 工具恒 `hasBook:false`。
  * ⇒ 今天 env 只在**与本宿主 `getAdvertisedUrl()` 同源**时才用；不同源一律用本宿主的。
- * 判据：`test-agent-tool.mjs`「票 walkthrough/03」那一节（三种组合各一格 ＋ 不同源时不用 env）。
+ * 判据：`test-agent-tool.mjs`「那一轮」那一节（三种组合各一格 ＋ 不同源时不用 env）。
  *
- * ⚠️ **票 `dsh-contract-drift/08`（2026-10-29 改）**：第三段原来是**写死的
+ * ⚠️ **那一轮（2026-10-29 改）**：第三段原来是**写死的
  * `http://127.0.0.1:3080`**。在 `dsh web` 默认端口那台宿主上它恰好是对的（所以一路活着），
  * 在**非 3080** 的宿主上它会把请求静默发给**另一个宿主或死端口**。桌面版的宿主端口是系统
  * 随机分配的（`--port 0`），2026-10-29 一条造书会话里 `workbench_status` 回的就是
  * `Error: fetch failed`（`fetch` 打到死端口 3080）。
  *
- * ⚠️ **票 `dsh-contract-drift/14`（2026-10-31）**：08 之后桌面版不再静默发错，但**工具整条不可用**——
- * 因为 `process.env.DSH_WEB_URL` 在宿主进程里**从来没有值**（票 08 的根因表：它是 web-app 行
+ * ⚠️ **那一轮（2026-10-31）**：08 之后桌面版不再静默发错，但**工具整条不可用**——
+ * 因为 `process.env.DSH_WEB_URL` 在宿主进程里**从来没有值**（当时的根因表：它是 web-app 行
  * 注册进 `shellEnv` 的受管 shell 变量，每次 shell 调用才解析），而预设行也没有 `baseUrl`。
  * 宿主其实**知道自己的地址**：Web 面由 `web-runtime` 行
  * `ctx.provide('webApp', { getAdvertisedUrl })`（dsh `0.2.1-rc.5`，
@@ -151,7 +182,7 @@ function defineToolLocal(options) {
 function resolveBaseUrl(config, ctx) {
   const advertised = advertisedBaseUrl(ctx)
   const env = envBaseUrl()
-  // ⚠️ **票 `real-machine-walkthrough-20261114/03`（2026-11-14 真机）**：`DSH_WEB_URL` 是**受管 shell
+  // ⚠️ **那一轮（2026-11-14 真机）**：`DSH_WEB_URL` 是**受管 shell
   // 的变量**，会被**子进程继承**——在「dsh 会话里再起一台 dsh 宿主」时，新宿主的 env 里带的是
   // **上一台**的地址（实测：3090 那台宿主的 env 里逐字是 `http://127.0.0.1:44893`）。于是插件把
   // **本宿主**的 session id 发给**另一台宿主**，那台不认识 ⇒ 工具恒 `hasBook:false`，AI 花了 50+ 步
@@ -187,7 +218,7 @@ function sameOrigin(a, b) {
 }
 
 /**
- * 宿主自己报出的地址：`webApp.getAdvertisedUrl()`（票 `dsh-contract-drift/14`）。
+ * 宿主自己报出的地址：`webApp.getAdvertisedUrl()`。
  *
  * ⚠️ `webApp` 是**可选**宿主服务（Web／桌面面有，纯 CLI／headless 面没有）：⛔ 不进插件的
  * `inject` 声明——与 `sessionTitle`（`src/workflow/actions/books.js:83`）同一条纪律：
@@ -228,7 +259,51 @@ function requireBaseUrl(base) {
   return base
 }
 
-// ── 协作动作的参数规则：**一张表 ＋ 一组取值函数**（票 `depth-review-2026-10/06`）──────────────
+/**
+ * 一次工具调用的**连接方式**：进程内通道优先，取不到才回落到 HTTP。
+ *
+ * ## 为什么不再默认走 HTTP（2026-12-13）
+ *
+ * 0.2.2 起宿主的 WebServer 路由默认 `auth: 'required'`（升级指南
+ * `docs/upgrade-guide/v0.2.2-rc.2/connection-page-peer/guide.zh.md` §变更／§迁移 2）：`/`、`/api/*`
+ * 与我们的 `/textbook/*` 不带 `dsh-auth-*` cookie 一律 401。浏览器的请求带，进程内的 `fetch` 不带
+ * ⇒ 0.3.0 上「面板正常、工具全线 401」。上游的方向是「免凭据资源显式 `anonymous`，可信的
+ * **进程内**读取走进程内通道」；本仓不声明匿名、不自造凭据，而是让工具的请求**不出进程**：
+ * `src/workflow.js` 把同一批 handler 挂到 `ctx.provide('textbookApi', { transport })` 上，
+ * 这里拿它直连。
+ *
+ * ## 三段优先级，逐段有理由
+ *
+ * 1. **`ctx.get('textbookApi')?.transport`**——0.3.0 的正常路。它是**可选**服务：
+ *    ⛔ 不进 `inject`（同 `webApp`），否则 0.2.2 或服务没就绪时整行工具会消失。
+ * 2. **`deps.fetchImpl`**——internal seam（测试把自己那张传输递进来）。⚠️ 它排在服务之后，
+ *    因为「有没有进程内通道」是**宿主的形状**，测试接缝不该反过来把它盖住；而服务缺席时
+ *    （0.2.2、单测里的假 ctx）它照旧是唯一那条路——所有既有 fetchImpl 判据一个字不改。
+ * 3. **`globalThis.fetch`**——两条都没有时的最后一段。
+ *
+ * ⚠️ **有进程内通道时不再解析 baseUrl**（`base` 给空串）：URL 只借它拼 pathname，主机名没有
+ * 意义。`resolveBaseUrl` 与它那条「env（同源才信）> config.baseUrl > 宿主 webApp」的回落故事
+ * **一个字节都没删**——2／3 两段仍然走它，拿不到照样**零请求 ＋ 响亮失败**。
+ * 判据：`test-agent-tool.mjs` 里「有通道时不走 fetch、没有时回落」那一节。
+ *
+ * @returns {{transport: Function, base: string, inProcess: boolean}}
+ */
+function resolveLink(ctx, config, baseUrlAtApply, deps) {
+  let service
+  try {
+    service = typeof ctx?.get === 'function' ? ctx.get('textbookApi') : undefined
+  } catch {
+    // 宿主服务读失败不算「有通道」：交给下面两段，与 `advertisedBaseUrl` 同一条兜底口径。
+    service = undefined
+  }
+  if (service !== null && typeof service === 'object' && typeof service.transport === 'function') {
+    return { transport: service.transport, base: '', inProcess: true }
+  }
+  const fetchImpl = deps?.fetchImpl ?? ((url, options) => globalThis.fetch(url, options))
+  return { transport: fetchImpl, base: requireBaseUrl(baseUrlAtApply ?? resolveBaseUrl(config, ctx)), inProcess: false }
+}
+
+// ── 协作动作的参数规则：**一张表 ＋ 一组取值函数**──────────────
 //
 // 病（票面）：下面那个 `preValidate` 自称「协作动作参数的**单一校验落点**」，而 `stage-submit`
 // 六个分支与建书／改名／改目标／拍板／回退五个动作仍把参数校验内联写在 `execute` 的 switch 里。
@@ -245,13 +320,13 @@ function requireBaseUrl(base) {
 // ⚠️ **报错文案逐字保留**（本票一句都没改）：文案住在各格的 `msg` 里，是从 switch 里搬过来的原文。
 // ⚠️ **本表的枚举面比现实窄**，写在这里免得下一个人把它当成全量参数契约：
 //   · 只登记**本票从 switch 收上来的**那一族：`stage-submit` 的各分支 ＋ 建书／改名／改目标／
-//     拍板／回退。其余动作的校验**早已**住在下面 `preValidate` 的 switch 里（含 `final-approve`
-//     那条「approved=false 才要 note」的**条件必填**——它不是一张字段清单能表达的形状），本票不动。
+//     拍板／回退。其余动作的校验**早已**住在下面 `preValidate` 的 switch 里
+//     （条件必填那种「一张字段清单表达不了的形状」也在那半），本票不动。
 //   · `stage-submit` 的 stage 键**就是 switch 今天那几个分支**（`goal` 那一格由票
-//     `goals-handoff-missing/01` 补进来；加它之前 `goals` 在工具这一层根本不存在，见 `fields.goals`
-//     那段注记）。`ACT_STAGES` 有 7 项（多一个 `gold`），但 `gold` **没有** stage-submit 分支
-//     ⇒ 给它补一条校验＝**新增行为**，不在本票射程。
-//     所以未登记的 stage（含 `gold`）照旧**不拦**、原样转发给服务端判——这一格是**故意窄的**。
+//     后来补进来；加它之前 `goals` 在工具这一层根本不存在，见 `fields.goals`
+//     那段注记）。`ACT_STAGES` 有 7 项，服务端 `gold` 那一支也是 stage-submit 分支（它不收章节号，
+//     只收 `uses`）——评审修补补上 `byStage.gold` 之后，**七个 stage 都登记了**。
+//     未登记的 stage 仍照旧**不拦**、原样转发给服务端判（表故意比现实窄的那一半保留）。
 //   · 表只管**必填／可选与归一**，不管 JSON Schema 的型别声明：那在 `parameters` 那一格，是另一个面。
 //   · 服务端那份校验**不删**：离线早退是给 AI 的延迟与引导特性，服务端才是唯一权威（已定案的分层）。
 //
@@ -259,7 +334,7 @@ function requireBaseUrl(base) {
 //   · `write` **合法**时把要转发的值写进 `body`；可选字段缺席时**什么都不写**（＝不进 body）；
 //   · 必填那一格缺席／不合法**由运行器按 `msg` 抛**——于是「哪些字段必填」只在 `required` 里说一次，
 //     那句原文只在这格的 `msg` 里说一次；
-//   · ⚠️ 少数格子**在写但型别不对**要当场抛（`handledReviews`／`styleCheck`）：那是型别错、不是缺席，
+//   · ⚠️ 少数格子**在写但型别不对**要当场抛（`handledReviews`／`styleCheck`／`uses`）：那是型别错、不是缺席，
 //     运行器分不出来，所以它们自己抛。
 /**
  * 「一段文本参数」这一格的**同一段判据**（收口 review 规范轴 #6）：谓词 `typeof x === 'string'`
@@ -275,15 +350,9 @@ function requireBaseUrl(base) {
  */
 function trimmedText(body, args, key) {
   const value = args[key]
-  // 谓词就一次：复用 {@link hasTrimmedText}，所以「什么算一段文本」在这里与 `preValidate` 同源。
-  if (!hasTrimmedText(value)) return
+  // 谓词就一次：复用 {@link isNonEmptyText}，所以「什么算一段文本」在这里与 `preValidate` 同源。
+  if (!isNonEmptyText(value)) return
   body[key] = value.trim()
-}
-
-/** 「这是不是一段非空文本」——{@link trimmedText} 的谓词那一半。单独取名字是为了让 `preValidate`
- *  里那几处 `need(…)` 复用**同一段判据**（原先手抄 10+ 遍）。两者永远同源：改这里两处一起变。 */
-function hasTrimmedText(value) {
-  return typeof value === 'string' && value.trim() !== ''
 }
 
 /**
@@ -307,7 +376,7 @@ const ACTION_PARAM_RULES = Object.freeze({
           if (stage !== '') body.stage = stage
         },
       },
-      // ── 票 `goals-handoff-missing/01`：站 3 那 3–5 条「学完能做到什么」──────────────────────
+      // ──：站 3 那 3–5 条「学完能做到什么」──────────────────────
       // 病（真宿主 2026-10-26 实测）：服务端 `actions/chapters.js` 的 `case 'goal'` 从
       // `body.goals` 收内容，而**这一张表**（`byStage`）与 `parameters` 里都没有 `goals`
       // ⇒ 工具把它从请求体里丢干净 ⇒ 服务端只看到「没拿到 goals」而 400。主笔在同一格上
@@ -330,7 +399,7 @@ const ACTION_PARAM_RULES = Object.freeze({
           if (Array.isArray(args.teachingFocus) && args.teachingFocus.length > 0) body.teachingFocus = args.teachingFocus
         },
       },
-      // 票 `context-budget/17`：主笔只交**书级键**（合并件由机器按各分片拼装，它不是交工输入）。
+      // 主笔只交**书级键**（合并件由机器按各分片拼装，它不是交工输入）。
       // 两件都要非空：本地先拦一次、省一轮往返，并把「该交什么」当场说清（服务端同样 400）。
       chapterSuggestion: {
         msg: `交工 explore 需要 chapterSuggestion（书级章节建议 [{title, source, points}]，${CHAPTER_COUNT_POLICY_TEXT}）`,
@@ -338,7 +407,7 @@ const ACTION_PARAM_RULES = Object.freeze({
           if (Array.isArray(args.chapterSuggestion) && args.chapterSuggestion.length > 0) body.chapterSuggestion = args.chapterSuggestion
         },
       },
-      // 票 `reader-cognition-boundary-build/01`：第 4 个书级键「片」（拼接族）。**可选**——
+      // 第 4 个书级键「片」（拼接族）。**可选**——
       // 主笔没产也合法（老书／没产那一档 ⇒ 消费侧退化成整书一片，⛔ 不在这里 400）；
       // 但**写了的型别错当场抛**（同 `handledReviews`／`styleCheck` 的先例）：静默不带会让 AI
       // 以为自己交成功了，而片上那条「读者情况」问卷就永远拿不到输入。
@@ -351,7 +420,7 @@ const ACTION_PARAM_RULES = Object.freeze({
           body.readerSlices = args.readerSlices
         },
       },
-      // 票 `reader-questionnaire-ai-authoring/02`：读者问卷的**题面**（AI 写的那一份）。
+      // 读者问卷的**题面**（AI 写的那一份）。
       // **可选**——不交也合法（卷子退回今天的确定性版）；但**写了的型别错当场抛**（同上面那几格）：
       // 静默不带会让 AI 以为自己交成功了，而卷上那一问就永远还是机器印的干清单。
       // ⚠️ 这里**只判「是不是对象」**；片名／成员／字数／纸面暗示／禁问项那七条判据住服务端那份
@@ -365,6 +434,78 @@ const ACTION_PARAM_RULES = Object.freeze({
             throw new Error('readerQuestionnaire（问卷题面）需要对象 {estimate?, slices:[{slice, lead?, items:[{title, ask, why, hint?}]}]}（⛔ 不是字符串、不是数组；不写就整格别带）')
           }
           body.readerQuestionnaire = value
+        },
+      },
+      // ── 书级边与对齐结论：对齐小助手带回来的两格 ────────────────────────────
+      // 病（真机 book-mxle087e，2026-12-13）：服务端 `actions/chapters.js` 的 `case 'explore'`
+      // 从 `body.edges`／`body.alignment` 收这两样（后者经 `applyKnowledgeMapMerge` 那道闸：
+      // 合并件里有 cards 就**必须**交对齐结论），而**这一张表**（`fields`／`byStage`）与
+      // `parameters` 里都没有它们 ⇒ 工具按白名单组 body 时整格丢掉 ⇒ 主笔两次交工都被 400
+      // 「主笔没交对齐结论（body.alignment）」打回，而 `engine.js` 的 explore 交办里写着
+      // 「交工时把它的 `edges` 与 `alignment` 两个参数**原样**带上」——工具面根本没有这条通道。
+      // 强度＝**只验形状**（同 `goals`／`uses`／`values`）：写了的型别错当场抛，缺席什么都不写
+      // （老书合并件里没有图键，缺席合法——那一条由服务端按合并件现判）。
+      // 「边的两端在不在、有没有环、该并的漏并了没有」归服务端（`knowledge-map-merge.js` 的
+      // `alignmentProblems()` 是**唯一出处**），⛔ 这里不另写一半。
+      edges: {
+        write(body, args) {
+          if (args.edges === undefined) return
+          if (!Array.isArray(args.edges)) {
+            throw new Error('edges（跨材料边）需要数组 [{from, to, …}]（⛔ 不是字符串、不是对象；不写就整格别带）')
+          }
+          body.edges = args.edges
+        },
+      },
+      alignment: {
+        write(body, args) {
+          if (args.alignment === undefined) return
+          const value = args.alignment
+          if (!isPlainObject(value)) {
+            throw new Error('alignment（对齐结论）需要对象 {merges:[{survivor, absorbed, reason?}], noMerges:[{a, b, reason}]}（⛔ 不是字符串、不是数组；不写就整格别带）')
+          }
+          body.alignment = value
+        },
+      },
+      // ──：第 2 关交工时那一格**可选**的结构化值 ────────────
+      // 病（本票面第 1 条）：服务端 `actions/chapters.js` 的 `case 'gate'` 从 `body.values` 收内容
+      // （`actions/chapters.js` 的 `case 'gate'` 读 `isPlainObject(body.values)` 那一处），而**这一张表**
+      // 与 `parameters` 里都没有 `values`
+      // ⇒ 工具把它从请求体里丢干净 ⇒ 主笔交不出这一格，`决策/05.json` 的 `values.boards` 永远空着，
+      // 期一那条上线判据（「第 2 关拍板后基线里至少一块来自结构化值」）也永远不成立。
+      // 强度＝**只验形状**，而且形状判断**只有一份**（`src/board-values-contract.js`，
+      // `valuesBoardsProblems()`）：服务端写点读的是同一份 ⇒ ⛔ 这里不另拼一半。
+      // ⚠️ **不写就整格别带**（那一轮决定 2／11）：`args.values === undefined`
+      // 时**一个键都不写**——⛔ 不许填空数组／`null` 占位（`[]` 会被读成「这本书一块都不要」）。
+      // ⚠️ 「内容对不对」不在这里判：编号查不到名字是交付期那一项 `fail`（翻译点），不是入参闸。
+      values: {
+        write(body, args) {
+          if (args.values === undefined) return
+          const value = args.values
+          if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+            throw new Error('values（这一站的结构化值）需要对象 {boards?: [板块编号…], form?: "<体式 slug>", style?: "<风格 slug>", size?: "<体量 slug>"}（⛔ 不是字符串、不是数组；不写就整格别带）')
+          }
+          const problems = valuesBoardsProblems(value)
+          if (problems.length > 0) throw new Error(`values 写坏了：${problems.join('；')}`)
+          // 期二实施：`values.form` 的**形状**也在这道闸上说清（存在性与支持矩阵归服务端写点）。
+          const formProblems = formCellProblems(value)
+          if (formProblems.length > 0) throw new Error(`values 写坏了：${formProblems.join('；')}`)
+          // `values.style`／`values.size` 的**形状**也在这道闸上说清。
+          // 工具面看不到包登记表，所以只判 slug 形状；「未知值 400 并点名可选值」归服务端写点。
+          const packProblems = packValueProblems(value)
+          if (packProblems.length > 0) throw new Error(`values 写坏了：${packProblems.join('；')}`)
+          // ADR-0067：第 3 关的教学点预算也走 `values` 这一格进工具，落到服务端的 `body.budget`
+          // （服务端 `case 'gate'` 读的是 `body.budget`，不是 `values.budget`）。
+          if (value.budget !== undefined) {
+            const budget = value.budget
+            if (budget === null || typeof budget !== 'object' || Array.isArray(budget)) {
+              throw new Error('values.budget（教学点预算）需要对象 {version:1, chapters, perChapterMax:20, budget, required, reference, cut}（⛔ 不是字符串、不是数组）')
+            }
+            body.budget = budget
+            const { budget: _dropped, ...rest } = value
+            body.values = rest
+            return
+          }
+          body.values = value
         },
       },
       // gate 三段共用一句文案（今天就是一句：缺哪一段报的都是它）。
@@ -393,7 +534,7 @@ const ACTION_PARAM_RULES = Object.freeze({
         },
       },
       handledReviews: {
-        // 票 09：交工点名销号——把 handledReviews **原样**透传给服务端（机器只给点名的置为已处置）。
+        // 交工点名销号——把 handledReviews **原样**透传给服务端（机器只给点名的置为已处置）。
         // 必须是真数组：服务端按 `Array.isArray` 判真假，字符串会被当成「一条都没点名」⇒
         // 这一格**在写但型别不对当场抛**，不是静默不带（缺席才是「不点名」，那是合法的）。
         write(body, args) {
@@ -413,7 +554,7 @@ const ACTION_PARAM_RULES = Object.freeze({
         ...textField('report'),
       },
       styleCheck: {
-        // 票 08：终检交工转发 styleCheck——这是这条契约的**产品侧唯一发送点**（此前只有测试会写它）。
+        // 终检交工转发 styleCheck——这是这条契约的**产品侧唯一发送点**（此前只有测试会写它）。
         // 判据一个字不放宽：漏一条 active 风格线照样由服务端 400 打回；型别不对当场抛（同 handledReviews）。
         write(body, args) {
           if (args.styleCheck === undefined) return
@@ -424,7 +565,7 @@ const ACTION_PARAM_RULES = Object.freeze({
         },
       },
       redoCheck: {
-        // 票 `walkthrough-fixes/37`：驳回意见的**逐条交代**（与 `styleCheck` 同一形状、同一强度）。
+        // 驳回意见的**逐条交代**（与 `styleCheck` 同一形状、同一强度）。
         // 与 styleCheck 一样：缺席不在这里判（拆条没落账时由服务端点名拒收），但**写了的型别错当场抛**
         // ——静默不带会让 AI 以为自己交代过了，而服务端报的是另一件事。
         write(body, args) {
@@ -435,23 +576,59 @@ const ACTION_PARAM_RULES = Object.freeze({
           body.redoCheck = args.redoCheck
         },
       },
+      // ── 评审修补 · 那一轮收口：`stage-submit` 的 must 包依据 ────────────────
+      // 病（只读评审）：服务端 `actions/chapters.js` 的 `case 'gold'`／`case 'chapters'` 从
+      // `body.uses` 收「本阶段 must 包各报一行原文」，而**这一张表**（fields／byStage）与
+      // `parameters` 里都没有 `uses` ⇒ 工具按白名单组 body 时整格丢掉：小说书在 gold／chapters
+      // 缺 uses **必然** 400（「本阶段有 must 包没报依据」），AI 连补报都传不上去。
+      // 强度＝**只验形状**（同 `handledReviews`／`styleCheck`）：写了的型别错当场抛；缺席合法
+      // （服务端按 manifest 判要不要报）。quote 是否真是包里的整行、id 在不在本阶段 manifest，
+      // 归服务端 `submitUsesProblem()`（唯一语义出处），⛔ 这里不另读包、不另判一遍。
+      uses: {
+        write(body, args) {
+          if (args.uses === undefined) return
+          const value = args.uses
+          if (!Array.isArray(value)) {
+            throw new Error('uses 需要数组 [{id, quote}]（一包一行；不写就整格别带）')
+          }
+          for (let index = 0; index < value.length; index += 1) {
+            const row = value[index]
+            if (!isPlainObject(row)) throw new Error(`uses 第 ${index + 1} 条不是对象（要 {id, quote}）`)
+            if (!isNonEmptyText(row.id)) {
+              throw new Error(`uses 第 ${index + 1} 条的 id 不是非空字符串（要包 \`## 机器面.id\`）`)
+            }
+            if (!isNonEmptyText(row.quote)) {
+              throw new Error(`uses 第 ${index + 1} 条（${row.id}）的 quote 不是非空字符串（要从包文件里逐字抄一整行）`)
+            }
+          }
+          body.uses = value
+        },
+      },
     },
     // `stage → { required, optional }`：**这一张表**同时决定校验哪几格与组 body 时取哪几格。
     byStage: {
-      // 票 `reader-cognition-boundary-build/01`：`readerSlices`（片）是**可选**书级键——
+      // `readerSlices`（片）是**可选**书级键——
       // 「主笔没产」合法（退化归消费侧现算），所以不进 `required`；交了的形状由服务端 400。
-      // 票 `reader-questionnaire-ai-authoring/02`：`readerQuestionnaire`（题面）同一条口径——
+      // `readerQuestionnaire`（题面）同一条口径——
       // **可选**（不交就发今天的确定性卷），交了的形状由服务端那一道闸 400 点名。
-      explore: { required: ['teachingFocus', 'chapterSuggestion'], optional: ['readerSlices', 'readerQuestionnaire'] },
-      gate: { required: ['title', 'summary', 'detail'] },
-      outline: { required: ['chaptersJson'], optional: ['goldChapter', 'goldChapterReason'] },
-      // 票 `goals-handoff-missing/01`：**站 3 这一格此前整行缺席**（`byStage` 里没有 `goal`）
+      // `edges`／`alignment`（对齐小助手带回的两件）也是**可选**——老书合并件里没有图键时缺席合法；
+      // 交了的语义由服务端 `knowledge-map-merge.js` 判（见 `fields.alignment` 那段注记）。
+      explore: { required: ['teachingFocus', 'chapterSuggestion'], optional: ['readerSlices', 'readerQuestionnaire', 'edges', 'alignment'] },
+      gate: { required: ['title', 'summary', 'detail'], optional: ['values'] },
+      // 站 7 交工那一格**可选**的结构化值（组合：boards／perChapter／rejected／
+      // cardHash）。⛔ 不交也合法（老书／没有组合的书走老路）；交了就必须是好形状（服务端 400 点名）。
+      outline: { required: ['chaptersJson'], optional: ['goldChapter', 'goldChapterReason', 'values'] },
+      // **站 3 这一格此前整行缺席**（`byStage` 里没有 `goal`）
       // ⇒ `body.goals` 既不校验也不转发，服务端永远收不到。它与 `explore` 同一条形状：
       // 内容是主笔唯一的产物，缺了就是「没得可落盘」，必须本地先拦、并把该交什么说清。
       goal: { required: ['goals'] },
-      chapters: { required: ['chapter'], optional: ['handledReviews'] },
+      chapters: { required: ['chapter'], optional: ['handledReviews', 'uses'] },
       merge: { required: ['preface'] },
       final: { required: ['report'], optional: ['styleCheck', 'redoCheck'] },
+      // 评审修补：gold 站**有** stage-submit 分支（`actions/chapters.js` 的 `case 'gold'`），它同样
+      // 收 `uses`。此前这里整行缺席 ⇒ `stageSubmitBody()` 只转发 `stage`，gold 站的 must 包依据
+      // 永远交不上去。gold 站没有章节号参数（`goldN(subMeta)` 自己算），所以这一行只有可选 uses。
+      gold: { required: [], optional: ['uses'] },
     },
   },
   // ── 代用户操作：本票从 switch 收上来的五条 ──────────────────────────────────────────────
@@ -508,7 +685,7 @@ const ACTION_PARAM_RULES = Object.freeze({
       },
     },
   },
-  // ── 票 `walkthrough-fixes/37`：驳回意见的拆条落账 ──────────────────────────────────────
+  // ──：驳回意见的拆条落账 ──────────────────────────────────────
   // 只做**参数形状**（`redoItems` 必须是数组）；「每段是不是意见原文的连续一段」「顺序对不对」
   // 由服务端那一处判（`src/workflow/final-redo.js`）——⛔ 不在这里手抄第二份判据。
   'final-redo-items': {
@@ -526,11 +703,11 @@ const ACTION_PARAM_RULES = Object.freeze({
       },
     },
   },
-  // ── 票 `reader-cognition-boundary-build/06`：图上「意见」通路进 AI 闭包的那一格 ────────────────
+  // ──：图上「意见」通路进 AI 闭包的那一格 ────────────────
   // 只做**参数形状**（必填 `key`／`verdict`）：取值域（`不讲`／`要讲`、两档理由）仍由服务端那
   // 唯一一处判（`actions/chapters.js` 的 `case 'graph-opinion'`）——⛔ 不在这里手抄第二份闭集。
   // ⚠️ 理由档那一格**叫 `verdictReason`**（映回载荷的 `reason`）：`reason` 今天归 `pause`，
-  //    复用会把「中断原因」与「排除理由」记成同一个词（`CONTEXT.md` 一号三用那条纪律）。
+  //    复用会把「中断原因」与「排除理由」记成同一个词（`GLOSSARY.md` 一号三用那条纪律）。
   'graph-opinion': {
     required: ['key', 'verdict'],
     fields: {
@@ -538,13 +715,13 @@ const ACTION_PARAM_RULES = Object.freeze({
       verdict: {
         msg: '图上意见需要 verdict（不讲／要讲）',
         write(body, args) {
-          if (hasTrimmedText(args.verdict)) body.verdict = args.verdict.trim()
+          if (isNonEmptyText(args.verdict)) body.verdict = args.verdict.trim()
         },
       },
       verdictReason: {
         // 可选：不写＝服务端按缺省那一档（`不需要`）记；代笔那一跳**必须**显式写 `已经会`。
         write(body, args) {
-          if (hasTrimmedText(args.verdictReason)) body.reason = args.verdictReason.trim()
+          if (isNonEmptyText(args.verdictReason)) body.reason = args.verdictReason.trim()
         },
       },
     },
@@ -575,7 +752,7 @@ function stageSubmitBody(args) {
   const rule = ACTION_PARAM_RULES['stage-submit']
   const body = runParamRow(rule.fields, rule, {}, args)
   const row = rule.byStage[body.stage]
-  // 未登记的 stage（含 `gold`）：**照今天**——不拦、原样转发给服务端判（表故意比现实窄）。
+  // 未登记的 stage：**照今天**——不拦、原样转发给服务端判（表故意比现实窄）。
   return row === undefined ? body : runParamRow(rule.fields, row, body, args)
 }
 
@@ -583,25 +760,25 @@ function stageSubmitBody(args) {
  * 协作动作的本地预校验：不联网即可拦下明显错参（也便于测试；错误信息要能指导 AI 下一步怎么引导用户）。
  * 这是协作动作参数的**单一校验落点**：execute switch 只负责组 body、不再重复校验——改参数规则只改这一处。
  *
- * ⚠️ 票 `depth-review-2026-10/06` **之前**这句话不成立：`stage-submit` 六个分支与建书／改名／
+ * ⚠️ 那一轮**之前**这句话不成立：`stage-submit` 六个分支与建书／改名／
  *   改目标／拍板／回退把参数校验内联写在 switch 里（跑在 `GET /textbook/projects` **之后**）。
  *   那几族现在收进上面那张 `ACTION_PARAM_RULES` 表——本函数跑的就是 switch 组 body 的**同一段**。
- * ⚠️ 仍住在本函数下面那个 switch 里的：`final-approve` 的**条件必填**（表表达不了的形状）等。
+ * ⚠️ 仍住在本函数下面那个 switch 里的：`gold-opinion` 的枚举、`waive` 的「其他」点名等条件必填。
  * ⚠️ **状态**错不在这里：`这个会话还没有书` 在 `execute` 里、projects 查询**之后**报出——
  *   它是状态错不是参数错，本票没动它（离线早退只覆盖参数错）。
  */
 function preValidate(actionName, args) {
-  // 表驱动的那一族（票 `depth-review-2026-10/06`）：跑的就是 execute 组 body 的**同一段代码**
+  // 表驱动的那一族：跑的就是 execute 组 body 的**同一段代码**
   // ——产物丢掉、校验留下。所以「校验过了但组包缺项」在这里没有第二处可漏。
   if (actionName === 'stage-submit') { stageSubmitBody(args); return }
   if (ACTION_PARAM_RULES[actionName] !== undefined) { actionParamsBody(actionName, args); return }
   const need = (cond, msg) => { if (!cond) throw new Error(msg) }
   switch (actionName) {
     case 'agent-assign': {
-      // 票 `context-budget/18`：派单的形状与本书实际值都由机器代填 ⇒ 缺档位／缺对应的号
+      // 派单的形状与本书实际值都由机器代填 ⇒ 缺档位／缺对应的号
       // 必须在**发出第一个请求之前**就被拦下（服务端同样会拒，但那一轮往返是白花的）。
       // ⚠️ 参数名是 `dispatchKind`（**不是** `kind`）：`kind` 已被 `gold-opinion` 占（意见类型），
-      // 一词两义正是本票 `(a)` 要治的病（code-review 规范轴 findings ⑦）。
+      // 一词两义正是这里要治的病（code-review 规范轴 findings ⑦）。
       const kinds = dispatchKinds()
       need(typeof args.dispatchKind === 'string' && kinds.includes(args.dispatchKind),
         `agent-assign 需要 dispatchKind（${kinds.join('|')}）`)
@@ -619,7 +796,7 @@ function preValidate(actionName, args) {
       break
     }
     case 'progress': {
-      // 票 `pre-gold-build/12` · 债-11：越界 `chapter`／枚举外 `stage` 以前**静默丢**
+      // 那一轮 · 债-11：越界 `chapter`／枚举外 `stage` 以前**静默丢**
       // （展开成 `{}` 不转发），AI 看不见自己写错了。今天**离线拒收并点名**——
       // 判据的单一出处是 `domain-rules.progressFieldProblem`（上限那一半要读书，这里读不到，
       // 所以工具面只判形状、上限由服务端在同一条判据上补）。一个请求都不发。
@@ -628,20 +805,26 @@ function preValidate(actionName, args) {
       break
     }
     case 'style-note':
-      need(hasTrimmedText(args.text), 'style-note 需要 text（风格意见内容）')
+      need(isNonEmptyText(args.text), 'style-note 需要 text（风格意见内容）')
       break
     case 'intervene':
-      need(hasTrimmedText(args.text), 'intervene 需要 text（留言内容）')
+      // `source` 有两档（commit d3446817）：缺省／`chat`＝用户自己在对话里说的；`ask_user_question`
+      // ＝AI 把提问卡上的选择代记进账（不算人开口、不停自动跑）。这里**只断形状不拦枚举**：
+      // 服务端按「不是 `ask_user_question` 就按用户那一档」收，老调用方一个字不改——⛔ 不新增 400。
+      need(isNonEmptyText(args.text), 'intervene 需要 text（留言内容）')
       break
     case 'waive':
+      // ⚠️ 工具面**只判形状**：这一格能不能建由服务端按 `decisionRightsOf()` 判（票
+      // `audit-convergence/05`）——AFK 关着时 agent 通道一律 400，撤销过的格也不许由 AI 重登记。
+      // ⛔ 别在这里再判一遍「AFK 开没开」：那是第二份口径，且工具面拿不到书账本。
       need(typeof args.item === 'string' && args.item !== '', 'waive 需要 item（豁免项）')
-      need(hasTrimmedText(args.userNote),
+      need(isNonEmptyText(args.userNote),
         '豁免必须由用户手输原因（userNote）才能放行；请用户在对话里直接说明，你转交后再调用')
-      // 票 `walkthrough-fixes/23`（2026-10-06 裁决）：豁免作用域＝**哪一条检查／哪本书／哪一章**。
+      // 2026-10-06 裁决：豁免作用域＝**哪一条检查／哪本书／哪一章**。
       // `item=other` 时机器不知道该放行哪一条 ⇒ 本地先拦（不联网、一个请求都不发），
       // 理由与 `explore-confirm` 那一格同：缺参的服务端行为要么静默、要么让人多跑一趟。
-      need(args.item !== 'other' || (typeof args.note === 'string' && args.note.trim() !== ''),
-        '豁免「其他」必须点名放行的是哪一条检查（note，如「无重复标题」）——一次只放行点名的那一条，不知道是哪一条就别用它')
+      need(args.item !== 'other' || isNonEmptyText(args.note),
+        '豁免「其他」必须点名放行的是哪一条检查（note，如「块组重复」）——一次只放行点名的那一条，不知道是哪一条就别用它')
       break
     case 'style-note-revoke':
     case 'waive-revoke':
@@ -651,7 +834,7 @@ function preValidate(actionName, args) {
       break
     case 'gold-opinion':
       need(['dislike', 'drop', 'change'].includes(args.kind), 'gold-opinion 需要 kind（dislike|drop|change）')
-      need(hasTrimmedText(args.wish), 'gold-opinion 需要 wish（一句话说明）')
+      need(isNonEmptyText(args.wish), 'gold-opinion 需要 wish（一句话说明）')
       break
     case 'gold-chapter-set':
       need(Number.isSafeInteger(Number(args.chapter)) && Number(args.chapter) >= 1, 'gold-chapter-set 需要 chapter（目标样例章章号，1 基）')
@@ -660,47 +843,51 @@ function preValidate(actionName, args) {
       need(typeof args.approved === 'boolean', 'outline-confirm 需要 approved（true/false）')
       break
     case 'explore-confirm':
-      // 走查票 09：探查结果确认（true=进设计；false=归档重做、可带一句哪里不满意）。
+      // 走查：探查结果确认（true=进设计；false=归档重做、可带一句哪里不满意）。
       // ⚠️ 这一格**必须**有：服务端 `gates.js` 那一支是 `body.approved === true`，
       // 缺参**静默按「驳回重做」**走——本地先拦，免得 AI 漏参把用户的探查结果归档掉。
       // ⚠️ code-review 规格轴 C1（2026-10-06）：这里**只断 `approved`**，`note` 是**可选**的
       // ——工作台那条路故意允许不填（`src/ui/confirm-cards.js` 逐字写着「不填也能重做」，
       // `client-entry.js` 也照旧发 `note: ""`）。所以**文案必须与这条实现等强**：
-      // 原先那句「必带一句哪里不满意」是**声称比实现强**（code-review 对票 `walkthrough-2026-10/09` 的 C1）。
+      // 原先那句「必带一句哪里不满意」是**声称比实现强**（code-review 的 C1）。
       // ⛔ 没有把它改成「真拦」：那要服务端也把 note 断成非空，等于**收掉一条界面已承诺的通路**。
       need(typeof args.approved === 'boolean', 'explore-confirm 需要 approved（true=满意继续，false=让 AI 重做；note 是可选的一句哪里不满意，不填也能重做）')
       break
     case 'gold-draft-approve':
-      // 票 `confirm-points-redesign-build/08`：站 8「这一稿行不行」的表态
-      // （true=「就用这一稿」；false=「不满意，重写这一章」）。两支都落 `工作区/决策/08.json`，
+      // 站 8「这一稿行不行」的表态
+      // （true=「这一稿行，下一步定字数」；false=「不满意，重写这一章」）。两支都落 `工作区/决策/08.json`，
       // ⛔ 都不推进阶段——定稿仍是 `gold-approve`（站 9 之后那一下）。
-      need(typeof args.approved === 'boolean', 'gold-draft-approve 需要 approved（true=就用这一稿，false=不满意，重写这一章）')
+      need(typeof args.approved === 'boolean', 'gold-draft-approve 需要 approved（true=这一稿行，false=不满意，重写这一章）')
       break
     case 'gold-approve':
-      // 走查票 09：范例章定稿确认（true=继续写全书；false=推翻重写）。
+      // 走查：范例章定稿确认（true=继续写全书；false=推翻重写）。
       need(typeof args.approved === 'boolean', 'gold-approve 需要 approved（true=定稿继续，false=推翻重写）')
       break
     case 'chapters-review-confirm':
       need(typeof args.approved === 'boolean', 'chapters-review-confirm 需要 approved（true=都过了，开始合并）')
       break
-    case 'final-approve':
-      need(typeof args.approved === 'boolean', 'final-approve 需要 approved（true=认可最后检查结果，交付；false=驳回，需 note）')
-      if (args.approved === false) need(hasTrimmedText(args.note), 'final-approve approved=false 需要 note（对整本书的改进意见）')
-      break
     case 'deep-modify':
       need(typeof args.segment === 'string' && args.segment !== '', 'deep-modify 需要 segment（历史段 key，如 outline/chapter-2）')
-      need(hasTrimmedText(args.note), 'deep-modify 需要 note（这次要改什么）')
+      need(isNonEmptyText(args.note), 'deep-modify 需要 note（这次要改什么）')
       break
     case 'audit-submit':
       // 不带 auditJson 就验书里那份 工作区/audit-NN.md；带了必须是 JSON 字符串（服务端按字符串判真假）。
       need(args.auditJson === undefined || typeof args.auditJson === 'string',
         'audit-submit 的 auditJson 必须是 JSON 字符串（或省略——机器直接验书里的 工作区/audit-NN.md）')
       break
-    case 'chapter-assemble':
-      // 票 `walkthrough-2026-10/02`：机器拼章正文。缺 chapter 本地就拦（一个请求都不发）。
-      need(Number.isSafeInteger(Number(args.chapter)) && Number(args.chapter) >= 1,
-        'chapter-assemble 需要 chapter（让机器拼第几章的正文，1 基）')
+    case 'chapter-assemble': {
+      // 机器拼章正文（commit 7821def2）：
+      // · 省略 chapter ⇒ 批量：把大纲内所有「分片比正文新」的章一次拼完（落一条汇总事件）；
+      // · 单个章号 ⇒ 单章显式拼（覆盖语义，原样不动）。
+      // ⚠️ 章号数组只在**服务端动作**那一层收（`actions/chapters.js`）：本工具的参数 schema 与
+      //   冻结基线逐项对齐（`test-agent-tool-baseline.mjs`），`chapter` 仍是 `number` —— 那一格
+      //   是冻结基线的契约面，这次不放宽它。AI 侧一次的入口就是「省略」。
+      const raw = args.chapter
+      need(raw === undefined || raw === null
+        || (Number.isSafeInteger(Number(raw)) && Number(raw) >= 1),
+        'chapter-assemble 的 chapter 可以省略（一次拼全书所有「分片比正文新」的章），也可以给一个章号（1 基）')
       break
+    }
     default:
       break
   }
@@ -732,7 +919,7 @@ function renderText(args, value) {
   return [{ type: 'text', text: JSON.stringify(value, null, 1) }]
 }
 
-// ── `workbench_status` 按工序切片（票 `context-budget/09` · spec 实现决策 15）──────────────
+// ── `workbench_status` 按工序切片（spec 实现决策 15）──────────────
 //
 // 病：这一份返回把整本书的快照每次都整份回给主笔 AI。15 次调用的回包**正文**合计 70,178 字符，
 // 而单次最大那一回里「整份关卡方案」与「整份自查报告」两件**一旦定下就不再变**的东西占了
@@ -781,22 +968,23 @@ function gateDetailPointer(gate, bookDir) {
   if (typeof bookDir !== 'string' || bookDir === '') return null
   const { path: rel } = artifactDataForGate(gate.gate, gate.version)
   if (rel === undefined) return null
-  return { path: join(bookDir, rel).replace(/\\/g, '/'), chars: text.length }
+  // 反斜杠归一只有一个出处（`domain-rules.posixSlashes`，判据 `test-book-shape.mjs` §6j）。
+  return { path: posixSlashes(join(bookDir, rel)), chars: text.length }
 }
 
 /**
- * 最后检查的自查报告改**指针** ＋ 摘要（票 `context-budget/12` · 承接票 `09` 让出的那一步）。
+ * 最后检查的自查报告改**指针** ＋ 摘要（那一轮 · 承接那一轮让出的那一步）。
  *
- * ⚠️ **顺序不能反**（票 09 的原话）：这份指针指向的是**机器拼出来的那份条目并集**，
+ * ⚠️ **顺序不能反**（当时的原话）：这份指针指向的是**机器拼出来的那份条目并集**，
  * 落盘发生在 `stage-submit final`／`stage-brief` 两个面（`final-audit-summary.js`）——
- * 票 09 若先改，它会指向一个还不存在的文件。
+ * 那一轮若先改，它会指向一个还不存在的文件。
  *
  * 三档形状，**逐档说清**（判据逐条点名，不合并成一句「形状不对」）：
  * · `null` —— 还没到最后检查这一步（`meta.finalReport` 是空的）。
  * · 指针 —— `{ path, chars, summary }`。`path` 是**书夹相对路径**（逐字取自
  *   `domain-rules.finalAuditSummaryRel`，本文件不手写文件名）；`chars` 是那份文件的字符数；
  *   `summary` 是人话摘要（**不含全文**）。
- * · 老书那一档 —— 票 12 之前 `meta.finalReport` 是**整份全文字符串**。那一份全文仍在账本事件
+ * · 老书那一档 —— 此前 `meta.finalReport` 是**整份全文字符串**。那一份全文仍在账本事件
  *   `textbook/ai-report` 里（那本来就是展示面的来源），所以这里给一个 `path: null` 的指针 ＋ 一句
  *   「全文在账本事件里」的摘要，**不把老书那份全文又内联回上下文**——那正是这一刀要砍掉的东西。
  *
@@ -826,54 +1014,90 @@ async function fetchProjectDetail(fetchImpl, base, sessionId, projectId) {
 }
 
 /**
+ * 取「本会话的那本书 ＋ 它的书夹绝对路径」——只读产物工具的唯一入口事实。
+ *
+ * `book` 参数是可选的**指认**（书号／书名／文件夹名），不是检索通道：一个会话只有一本书，
+ * 传了就必须对得上，对不上就报错（⛔ 不静默换成另一本）。
+ *
+ * @returns {Promise<{project: object, dir: string}|null>} 没有书时 `null`
+ */
+async function bookContextOf(fetchImpl, base, sessionId, book) {
+  const list = await fetchJson(fetchImpl, `${base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
+  const projects = Array.isArray(list.projects) ? list.projects : []
+  if (projects.length === 0) return null
+  // 2026-12-12 会话收口那一轮：default 取「当前书」（`current` 由服务端一处判定），⛔ 不再默认第一行。
+  let project = projects.find((candidate) => candidate.current === true) ?? projects[0]
+  if (isNonEmptyText(book)) {
+    const wanted = book.trim()
+    const matched = projects.find((candidate) => candidate.id === wanted
+      || candidate.name === wanted
+      || candidate.folder === wanted)
+    if (matched === undefined) {
+      throw new Error(`书号对不上：本会话当前的书是「${project.name ?? project.id}」，不是「${wanted}」`)
+    }
+    project = matched
+  }
+  const detail = await fetchProjectDetail(fetchImpl, base, sessionId, project.id)
+  if (typeof detail?.dir !== 'string' || detail.dir === '') {
+    throw new Error('拿不到这本书的书夹目录：没有目录就没法读产物（不是产物本身的问题）')
+  }
+  return { project, dir: detail.dir }
+}
+
+/**
  * 注册本插件的工具行。
  *
  * @param ctx 宿主 ctx（只读 `ctx.tools`；另读**可选**服务 `ctx.get('webApp')`，见 {@link advertisedBaseUrl}）。
  * @param config 宿主给的配置；`baseUrl` 是**回落链的一环**，不是唯一出处。
- * @param deps **internal seam**（票 `deep-module-scan/17`）：`deps.fetchImpl` 让测试把自己那张
+ * @param deps **internal seam**：`deps.fetchImpl` 让测试把自己那张
  *   传输递进来，而不是替换 `globalThis.fetch`。**不进任何 caller 要知道的 interface**——
  *   照 `src/ui/artifact-read.js:35-36` 的既有口径（`createArtifactReader({ fetchImpl })`）。
  *
  *   ⚠️ **`resolveBaseUrl` 的优先级链今天是 `DSH_WEB_URL`（**仅当它与本宿主广告地址同源，或本宿主
  *   没有广告地址时**）> `config.baseUrl` > 宿主 `webApp.getAdvertisedUrl()` > 响亮失败**
- *   （票 `dsh-contract-drift/08`，2026-10-29；第三段由票 `dsh-contract-drift/14` 补上；
- *   第一段那个「同源」条件是票 `real-machine-walkthrough-20261114/03` 2026-11-14 加的——
+ *   （2026-10-29；第三段由那一轮补上；
+ *   第一段那个「同源」条件是那一轮 2026-11-14 加的——
  *   env 会被子进程继承，不同源时它是**另一台宿主**的地址）：最后那句「回落到写死的 `3080`」不再有了——
  *   那在桌面版（随机端口）上是另一个宿主／死端口。拿不到 base 时**一次请求都不发**、回一句说清原因
- *   的错误。判据是 `test-agent-tool.mjs` 「票08／票14」两节（零请求 ＋ 原因句）与「票 walkthrough/03」那一节。
+ *   的错误。判据是 `test-agent-tool.mjs` 「票08／票14」两节（零请求 ＋ 原因句）与「那一轮」那一节。
  *
- *   ⚠️ **地址分两拍解析**（票 14）：`apply` 时先解析一次（探针／离线夹具靠这一刻的 env 把请求
+ *   ⚠️ **地址分两拍解析**：`apply` 时先解析一次（探针／离线夹具靠这一刻的 env 把请求
  *   钉在闭端口上）；**那一刻拿不到**才在每次 `execute` 重试——宿主 `webApp` 服务可能比 preset 行
  *   晚就绪，抓一次会把地址永久冻成 `null`。两拍都拿不到 ⇒ 零请求 ＋ 响亮失败。
  *
- *   ⚠️ **`workbench_act` 里目录认得的动作先跑本地入参校验、再取 base**（票 `dsh-contract-drift/13`）：
+ *   ⚠️ **`workbench_act` 里目录认得的动作先跑本地入参校验、再取 base**：
  *   地址缺失不许把「缺 userNote」这类本地错参遮住；反过来「入参合法 ＋ 地址缺失」仍是零请求的
  *   响亮失败。那一格同时钉在 `test-agent-tool.mjs`「票08」第 ⑦ 条与 `test-collab-backend.mjs` 的两条原判据上。
  *
- *   ⚠️ **每次调用时才解析 transport**，不是在 `apply` 里抓一次：那才是今天的行为
- *   （`fetch(...)` 读的是**调用那一刻**的全局）。若在这里抓一次引用，`apply` 之后才替换
- *   `globalThis.fetch` 的那批测试会全部失灵——而那正是本仓最常见的那种替换。
+ *   ⚠️ **每次调用时才解析连接方式**（`resolveLink`），不是在 `apply` 里抓一次：进程内服务可能
+ *   比 preset 行晚就绪，而 `fetch(...)` 读的也是**调用那一刻**的全局。若在这里抓一次引用，
+ *   `apply` 之后才提供 `textbookApi`／才替换 `globalThis.fetch` 的那批测试会全部失灵
+ *   ——那正是本仓最常见的那种替换（`test-agent-tool.mjs` 的 fetchImpl 族依赖它）。
  */
 function apply(ctx, config, deps) {
   // 地址先在这里解析一次：探针／离线夹具靠「apply 那一刻的 env」把请求钉在闭端口上
   //（`dev/host-contract-gate/web-target.js` 那一段就是读完立刻恢复 env 的）。apply 那一刻
   // 拿不到（null）才在每次 `execute` 重试——宿主 `webApp` 服务可能比 preset 行晚就绪。
   const baseUrlAtApply = resolveBaseUrl(config, ctx)
-  const transport = (url, options) => (deps?.fetchImpl ?? globalThis.fetch)(url, options)
 
   ctx.tools.register(defineToolLocal({
     name: 'workbench_status',
     description: '查看造书工作台当前的真实状态：有没有书、进行到第几步、机器在等谁、当前交给你 AI 的任务（pendingStage）、是否在等你拍板、抽查意见、各章进度、书文件夹在哪。回答用户关于"现在进行到哪一步/面板上是什么"的问题前必查（尤其交工前查一遍有没有新抽查意见），不要凭记忆猜。⚠️ 返回按**当前工序**切片：sources 只在材料准备／读材料挑重点给，pendingReviews 只在写完整本给，styleNotes 只在最后检查给——某个键缺席说明这一段用不到它，不是读取失败，也不要为了找它反复调本工具。gate.detail 是指针（{path, chars}），要方案全文自己 read 那个 path。',
-    parameters: {},
+    parameters: {
+      project: {
+        type: 'string',
+        description: '可选：书号或书名；不传用当前书',
+      },
+    },
     output: {
       schema: { type: 'object', additionalProperties: true },
       render: renderText,
     },
     async execute(args, exec) {
       const sessionId = sessionIdOf(exec)
-      const base = requireBaseUrl(baseUrlAtApply ?? resolveBaseUrl(config, ctx))
-      debugLog({ stage: 'status-start', base, sessionId, agent: exec?.agent?.id ?? exec?.agent?.session?.id })
-      const list = await fetchJson(transport, `${base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
+      const link = resolveLink(ctx, config, baseUrlAtApply, deps)
+      debugLog({ stage: 'status-start', base: link.base, inProcess: link.inProcess, sessionId, agent: exec?.agent?.id ?? exec?.agent?.session?.id })
+      const list = await fetchJson(link.transport, `${link.base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
       const projects = list.projects ?? []
       debugLog({ stage: 'status-projects', count: projects.length })
       if (projects.length === 0) {
@@ -881,8 +1105,17 @@ function apply(ctx, config, deps) {
         debugLog({ stage: 'status-return', out })
         return out
       }
-      const meta = projects[0]
-      const detail = await fetchProjectDetail(transport, base, sessionId, meta.id)
+      // 2026-12-12 会话收口那一轮：default 取「当前书」（同会话可以有多本）；`project` 入参可显式点名。
+      // 点名认不出来 ⇒ 响亮失败（⛔ 不静默换成另一本——那正是「A 的提示落进 B」的同一条病）。
+      const wanted = isNonEmptyText(args.project) ? String(args.project).trim() : null
+      const current = projects.find((candidate) => candidate.current === true) ?? projects[0]
+      const meta = wanted === null
+        ? current
+        : (projects.find((candidate) => candidate.id === wanted || candidate.name === wanted || candidate.folder === wanted) ?? null)
+      if (meta === null) {
+        throw new Error(`书号对不上：本会话当前的书是「${current.name ?? current.id}」，不是「${wanted}」`)
+      }
+      const detail = await fetchProjectDetail(link.transport, link.base, sessionId, meta.id)
       const events = detail.events ?? []
       const last = events.length > 0 ? events[events.length - 1] : null
       const gate = detail.gate ?? null
@@ -897,40 +1130,47 @@ function apply(ctx, config, deps) {
           goal: meta.goal ?? '',
           phase,
           status: meta.status ?? 'active',
-          route: meta.route ?? 'blueprint',
+          route: routeOf(meta),
           science: meta.science === true,
           folder: meta.folder ?? null,
           dir: bookDir,
         },
         // 切片 ①：材料清单只在材料准备／读材料挑重点（理由见 STATUS_SLICE）。
-        // ⚠️ 票 `pre-gold-build/02`：这里**不再下发 `role`**——角色的唯一住处是探查段开头那一趟
+        // ⚠️ 这里**不再下发 `role`**——角色的唯一住处是探查段开头那一趟
         // 书级材料判定产出的 `工作区/材料判定.json`（⛔ 不回落 `meta.sources[].role`：老书留下的
         // 老值只读、不冒充新事实）。主笔拿到角色有两条路：自己读那份判定产物，或看 brief 的
         // `materials[].role`／`parallelReads[].role`（都由机器按判定产物并进去）。
         ...(sliceIncludes('sources', phase) ? {
           sources: (meta.sources ?? []).map((source) => ({
             file: source.file,
-            // 三值枚举投影（票 `mineru-formats/02`）：主笔 AI 看得见「转失败了」这件事，
+            // 三值枚举投影：主笔 AI 看得见「转失败了」这件事，
             // 不再像从前那样只拿到一个「转没转成」的真假。老书布尔由 convertedState 只读归一。
             converted: convertedState(source),
           })),
         } : {}),
         // 机器在等谁：pendingStage != null → 等你 AI 动手；awaiting-explore/awaiting-gold/awaiting-chapters-review/awaiting-final-approval → 等用户；关卡 awaiting → 等用户拍板。
+        // ⚠️ 关卡那一支还要**再减一格** `skipped`：AFK 代拍跳过某一关时 `afk-takeover.takeGate()`
+        // **不落 `textbook/gate-decision`**（走 `markUnverified`），`foldGate` 于是永远折出
+        // `status:'awaiting'`——不加这一格，主笔会一直等一个**不会来的**用户拍板
+        // （2026-12-11 真书 `book-mxivz72t` 屏卡死）。判据与服务端 `foldGate.skipped` 同一格。
         pendingStage: detail.pendingStage ?? null,
         pendingGate: detail.pendingGate ?? null,
         stageLabel: detail.pendingStage ?? null,
         awaitingUser: ['awaiting-explore', 'awaiting-gold', 'awaiting-chapters-review', 'awaiting-final-approval'].includes(meta.status)
-          || (gate !== null && gate.status === 'awaiting'),
+          || (gate !== null && gate.status === 'awaiting' && gate.skipped !== true),
         gate: gate === null ? null : {
           gate: gate.gate,
           version: gate.version,
           status: gate.status,
           title: gate.title ?? '',
-          // 摘要原样保留：它就是给「要不要读全文」这一句判断用的（票 09 决策 15「大件改摘要＋路径」）。
+          // 摘要原样保留：它就是给「要不要读全文」这一句判断用的（那一轮决策 15「大件改摘要＋路径」）。
           summary: gate.summary ?? '',
-          // 方案全文改指针 `{ path, chars }`（票 09）：要全文自己 `read` 那个路径。
+          // 方案全文改指针 `{ path, chars }`：要全文自己 `read` 那个路径。
           detail: gateDetailPointer(gate, bookDir),
-          awaiting: gate.status === 'awaiting',
+          awaiting: gate.status === 'awaiting' && gate.skipped !== true,
+          // 第五态：这一关是**自动跑记成「未验」**、机器已经越过去的（`meta.skippedSteps` 那一格）。
+          // 主笔据此知道「不是用户在拖、也别去点补拍」——补拍归人。
+          skipped: gate.skipped === true,
           rejected: gate.status === 'rejected',
           reasons: gate.decision?.reasons ?? [],
           note: gate.decision?.note ?? '',
@@ -940,27 +1180,31 @@ function apply(ctx, config, deps) {
           pendingReviews: liveItems(detail.pendingReviews, 'pending'),
         } : {}),
         chapterStatus: Array.isArray(detail.chapterStatus) ? detail.chapterStatus : [],
+        // 交付四数（几章通过／几条未处置／哪些章 blocked／哪些交付物在盘上）：**原样透传**服务端由
+        // `workflow/delivery-readings.js` 的 `deliveryReadings()` 现算的那一格（与交付卡读的是同一个
+        // 函数的同一份结果）。⚠️ AI 只许**引用**这四个数，⛔ 不许自己另算／另报一份。
+        delivery: detail.meta?.delivery ?? null,
         exploreSummary: detail.exploreSummary ?? null,
-        // ⚠️ `finalReport` **已指针化**（票 `context-budget/12` 承接票 `09` 让出的那一步）：
+        // ⚠️ `finalReport` **已指针化**（承接上一轮让出的那一步）：
         // 回包只给「路径 ＋ 字符数 ＋ 摘要」，要全文自己去 `read` 那个路径。
         // 指向的是**机器拼的那份条目并集**（五份分查的点名条目，去重不丢不重），
         // 不是自查报告本身——自查报告全文随交工上送、逐字进账本事件 `textbook/ai-report`，
-        // 而给用户看的那份仍然是五份的汇总（`CONTEXT.md`「终检结果认可」，用户故事 36）。
+        // 而给用户看的那份仍然是五份的汇总（`GLOSSARY.md`「终检结果认可」，用户故事 36）。
         finalReport: finalReportPointer(detail.finalReport ?? null),
         lastEvent: last === null ? null : { type: last.type, text: last.data?.text ?? last.data?.label ?? last.data?.title ?? '' },
         paused: detail.meta?.pause != null ? { ...detail.meta.pause } : null,
-        // 票 dsh-contract-drift/01 的载体：**按下暂停时还有几条子会话在跑**这个事实（暂停那一刻记下的）。
+        // 当时的载体：**按下暂停时还有几条子会话在跑**这个事实（暂停那一刻记下的）。
         // 只有那个数，不含名字/编号——要看是哪几个，你自己有 list_agents。
-        // ⚠️ 票 `chapter-audit-orchestration/04` 查实的口径：这个数**比「小助手」宽**——它**含编排脚本
+        // ⚠️ 那一轮查实的口径：这个数**比「小助手」宽**——它**含编排脚本
         // 的成员**（脚本成员在宿主的 `listDescendants` 眼里与小助手同形：同 `parentSession`、
         // 同 `origin: 'subagent'`、活的时候同 `activity: 'running'`），而 `interrupt_agent` 对脚本成员
-        // 是**静默空操作**。票 04 起暂停自己会 kill 掉那些脚本（连带 abort 成员），所以对着这个数去
-        // `list_agents` 时看到脚本成员**不必**去收（口径见 `CONTEXT.md`「暂停」词条）。它记的是
+        // 是**静默空操作**。从那一轮起暂停自己会 kill 掉那些脚本（连带 abort 成员），所以对着这个数去
+        // `list_agents` 时看到脚本成员**不必**去收（口径见 `GLOSSARY.md`「暂停」词条）。它记的是
         // kill **之前**那一刻的数（「先数、再 kill」是口径的一部分）。
         // 取值只有两种：**0**＝数出来了、确实一条都没在跑；**null**＝没暂停过，或**当时数不出来**
         // （宿主小助手服务缺席 / 调用抛错，见 `workflow/actions/collab-signals.js` 的 `countRunningSubagents`）。
         // 拿不准就查一遍 `list_agents`，别把「没显示」当「没有」。
-        // ⚠️ 它**常驻**：暂停时该不该收回小助手是判据，票 09 的切片不许碰它（handoff §5.4 第 ③ 条）。
+        // ⚠️ 它**常驻**：暂停时该不该收回小助手是判据，当时的切片不许碰它（handoff §5.4 第 ③ 条）。
         pausedSubagentsRunning: detail.meta?.pause?.subagentsRunning ?? null,
         // 切片 ③：风格线只在最后检查（要逐条交代去向的那一步），且只给**生效中**那批——
         // 机器的终检验货也是按 `status === 'active'` 点名要交代的那几条（`chapters.js` 的 final 分支），
@@ -992,36 +1236,52 @@ function apply(ctx, config, deps) {
 
   ctx.tools.register(defineToolLocal({
     name: 'workbench_act',
-    description: '与造书工作台交互。三类用法：① 流水线内务（机器派给你的活）：stage-brief 领任务说明、progress 上报进度、audit-submit 把范例章审计结论交给机器即时验形状、chapter-assemble 让机器把这一章的分片拼成正文（写作小助手只落分片，章正文由机器拼；**派审计小助手之前**先叫这一步，审计读的就是拼出来的那一份）、agent-assign **派单**（十一份派发模板 ＋ 最后检查分查那一档对应的那一族小助手：你只给 dispatchKind ＋ 章号/材料号/分路号 ＋ 一句叮嘱，**整份派单 prompt 由机器按模板与本书实际值代填**，你不再自己手抄——`tool/call` 的入参永不被剪枝，所以那一笔是整场永久占着上下文的）、stage-submit 交工——这几类直接调用，不需要征求用户同意；② 代用户操作（改书名/改目标/改并发上限/建书/拍板/探查确认/范例章定稿/回退/重试/删除/最后检查认可）——仅在用户明确同意后调用。③ **代笔**（`graph-opinion`）：读者情况问卷回卷之后，把回卷件（工作区/读者情况回卷.md）上**明确勾了「已经会」**的条目逐条落进那份**人的**剔除记录（`verdict=不讲`、`verdictReason=已经会`）——与用户在工作台图上那把划子**同一支动作、同一份记录**；⛔「不确定」与未勾一律不落、⛔ 不自己手写那份 JSON。action 取值：stage-brief、stage-submit、progress、chapter-assemble、audit-submit（真实模式下，范例章审计结论落盘后先交这里：机器当场验 5 个必读文件各一行 {file, quote} 与 quote 逐字、passed 判定，不合格当场把机器看到的行键/样例/缺口说清；可带 auditJson 正文由机器落盘，不带就验书里那份 工作区/audit-NN.md）、final-redo-items（最后检查被用户驳回后**先**做这一步：把用户那句意见拆成条目落账 `redoItems:[…]`，每段照原文逐字抄、按原文顺序；拆好后交工时用 redoCheck 逐条交代去向）、agent-assign（派单：dispatchKind=writing|gold-writing|audit|gold-audit|material-survey|close-reading|alignment|graph-review|questionnaire-author|questionnaire-analyze|cross-audit|final-check；只有这十二档走机器代填，改章小助手那类模板没覆盖的派单仍用你自己的 subagent 工具派）、create（建书，需 name/goal，可选 route/science/maxConcurrentSubagents）、rename（改书名，需 name）、set_goal（改学习目标，需 goal）、set-knobs（改并发上限 maxConcurrentSubagents——用户在拍板前想改这个旋钮时替他落；篇幅档位已删除，⛔ 不再有 length）、gate（拍板，需 gate/version/approved，可选 note）、rollback（回退，需 snapshot 序号）、resume（重试/继续）、delete（删除这本书）、reader-questionnaire-analyze（读者问卷**回卷之后**派读卷那一路：先冷恢复当初那个写卷小助手，唤不醒就新起一路上下文干净的读卷子代理，三件注入由机器补齐；你照它交回的 `工作区/问卷判断.json` 逐条发 `graph-opinion` 落记录）。协作动作：style-note（记风格线）、intervene（留言）、pause（暂停）、nudge（催办：把用户一句话以 notice 唤醒主 AI，不中断不 cancel）为内务可直接调用；waive（豁免，必须先引导用户在界面手输原因；豁免「其他」还要点名放行的是哪一条检查）、explore-confirm（探查结果确认：用户在探查结果卡点「满意，继续设计」时用，需 approved=true；approved=false 是让 AI 重做，**可带**一句哪里不满意（note，可选——用户在工作台里就是「勾个理由或写一句，不填也能重做」））、outline-confirm、chapters-review-confirm（全章过目确认：全章写完后替用户点「都过了」时用，需 approved=true）、final-approve（最后检查结果认可：最后检查全过后用户在最后检查结果卡点「认可/不满意」时用，需 approved=true/false；approved=false 必须带 note 改进意见）、gold-opinion/gold-revise/gold-chapter-set/gold-draft-approve（站 8「这一稿行不行」：用户点「✅ 就用这一稿」时 approved=true、点「🔁 不满意，重写这一章」时 approved=false；两支都只落站 8 的结论件，⛔ 不定稿）、gold-approve（范例章定稿确认：用户在谈判桌点「确认，定稿」时用，需 approved=true/false；approved=false 是推翻重写）必须用户明确同意后调用。以下动作需用户操作，AI 不可调用：review、review-revoke、gold-target-words-set（抽查／撤销抽查／定每章目标字数）——它们只在工作台界面由用户自己点。定点修改（改历史）：deep-modify（用户在界面上点定点修改时走这条，需 segment/note）、deep-undo（撤销最近一次深改）；对话里用户说改历史也必须引导走工作台的定点修改流程，不要自己改账本或产物。',
+    // ⚠️ **恒载预算**（ADR-0061 决策 7，`test-prompt-budget.mjs`）：每次请求都付这一段。清单里的
+    // 动作名已由 `action` 参数的枚举列全，这里只留**流程关键、光看名字看不出来**的那几条；
+    // 其余（CRUD／gold 各档／读卷…）的用法归站卡与 brief——别再把同一串名字抄第二遍。
+    // 两句纯名单（四个 `*-confirm` 的「四确认」与 `style-note／pause／intervene`）
+    // 为压恒载删过；后来把那五个名字压成一句「动作含…」补回（测试要求它们仍在
+    // 工具描述里），同时删掉「其余动作见 action 名单。」并把「以下动作需用户操作，AI 不可调用」压成
+    // 「仅用户可调」，净增仍是正预算内。
+    // `waive` 那一句补一个**光看名字看不出来**的边界（AFK 关着时
+    // agent 通道建不了豁免，见 `collab-signals.js` 的 `decisionRightsOf()` 判据）。
+    description: '与造书工作台交互。① 内务直接调；② 代用户操作须明确同意；③ 代笔只用 graph-opinion 勾「已经会」的条目。何时用：stage-brief 开工；progress 只为对账，不是上报进度；stage-submit 交工；agent-assign 派小助手；chapter-assemble 机器自动拼，只有手改正文后要强制重拼才调；audit-submit 交审计；final-redo-items 终检驳回；deep-modify/deep-undo 改历史；waive 豁免（关着自动跑时建不了）；gold-opinion／gold-revise／gold-chapter-set 范例章。style-note/pause/intervene/outline-confirm/chapters-review-confirm。以下动作需用户操作，AI 不可调用：review、review-revoke、gold-target-words-set。',
     parameters: {
       action: {
         type: 'string', required: true,
         // 33 项**逐字从契约面动作目录派生**（见文件头那节）。两个用法分两类、每个动作要带哪些
         // 参数，见工具顶层说明与下面各字段自己的说明——**枚举那一格不重抄一遍**。
-        description: `${AGENT_ACTION_NAMES.join(' | ')} —— 共 ${AGENT_ACTION_NAMES.length} 项，逐字取自契约面动作目录（contract-actions.js 里 agentCallable 的全集）；每个动作该带哪些参数见下面各字段说明。`,
+        description: `${AGENT_ACTION_NAMES.join('|')}`,
       },
-      stage: { type: 'string', description: `stage-brief/stage-submit 用的阶段名：${ACT_STAGE_ENUM}；progress 时（写完整本阶段可选）：本章流水线阶段 ${CHAPTER_PROGRESS_STAGES.join('|')}——progress 时取值不在这一列、或只给 stage 不给 chapter，都会被当场拒收并点名（不再静默丢掉）` },
-      segment: { type: 'string', description: 'deep-modify 时：要定点修改的历史段 key（explore|gate-1|gate-2|gate-3|outline|gold|chapter-N|merge|final）' },
+      stage: { type: 'string', description: `阶段名 ${ACT_STAGE_ENUM}；progress：${CHAPTER_PROGRESS_STAGES.join('|')}（配 chapter）` },
+      segment: { type: 'string', description: 'deep-modify：段 key（explore|gate-1..3|outline|gold|chapter-N|merge|final）' },
       // —— stage-submit 各阶段的交付内容 ——
-      title: { type: 'string', description: '交工 gate 时：一句话标题' },
-      summary: { type: 'string', description: '交工 gate 时：给用户看的人话摘要（约 300 汉字以内；软目标，机器不验字数）' },
-      detail: { type: 'string', description: '按动作取义：交工 gate（stage-submit）时必填——**页面载荷用全文**（用户只在页面上看方案、不会去文件夹翻；所以这里写完整方案 Markdown，也可以写「见文件」样的指针，机器会检出被指文件、把它的正文自动内联进页面与落盘镜像，被指文件不存在则原样放行、不打回）；**给 AI 的那一栏给指针**（票 confirm-points-redesign-build/12：你自己要回看就按有界读法去读那一份，别把整份方案再内联一遍进上下文）；progress 时可选——更细的一句话说明' },
-      // —— stage-submit goal 的交付内容（票 `goals-handoff-missing/01`）——
+      title: { type: 'string', description: '交工 gate：一句话标题' },
+      summary: { type: 'string', description: '交工 gate：给用户看的人话摘要（约 300 字）' },
+      // ⚠️ 这一格原来还有一句「（你自己要回看就按有界读法去读那一份，
+      //     别把整份方案再内联一遍进上下文）」——2026-11-25 收口时删掉：它是**写给读代码的人的设计理由**
+      //     （同一件事在 ADR-0030「三刀」与 `audit-and-testing.md §九` 回灌三件套里都有），模型读它零收益。
+      detail: { type: 'string', description: '交工 gate 必填：页面全文（可写「见文件」）；progress 可选：细化说明' },
+      // —— stage-submit goal 的交付内容——
       //    站 3「学完能做到什么」那 3–5 条：**它们的载体是 `工作区/目标-vM.md`，而写侧是机器**
       //    （交工那一刻按 `nextGoalDocVersion()` 现算版本号再落盘）。所以这一格交的是**内容**，
       //    ⛔ 不是文件名、也不是版本号——AI 不指定落点，也就无从指着上一版。
       goals: {
         type: 'array',
         items: { type: 'string' },
-        description: '交工 goal 时：那 3–5 条「学完要能做到什么」，一条一句纯字符串（学完能独立做到什么，不是这本书讲了什么）。机器把它落成 工作区/目标-v<版本>.md，再停在那一屏等用户逐条改／删／加之后整批一次过。⚠️ 「3–5 条」是提示不是硬拦：材料只撑得起 2 条就写 2 条，⛔ 不为凑数编。',
+        // ⚠️ 2026-12-13 · 恒载预算（ADR-0061 决策 7，resident ≤8,000）给 `edges`／`alignment`
+        //    两格让位：原句尾「；机器落 工作区/目标-v<版本>.md」删掉（落点由机器现算，AI 不指定，
+        //    见下面 `fields.goals` 那段注记；等价事实住在站卡）。
+        description: '交工 goal：3–5 条「学完能做到什么」，一条一句',
       },
-      // —— stage-submit explore 的交付内容（票 `context-budget/17`：合并件改机器拼装，主笔只交书级键）——
-      //    票 `reader-cognition-boundary-build/01` 起书级聚合是**三件**：teachingFocus／chapterSuggestion
+      // —— stage-submit explore 的交付内容（合并件改机器拼装，主笔只交书级键）——
+      //    从那一轮起书级聚合是**三件**：teachingFocus／chapterSuggestion
       //    （逐字搬运族）＋ readerSlices（片，拼接族、**可选**）。
       teachingFocus: {
         type: 'array',
         items: { type: 'string' },
-        description: '交工 explore 时：书级的教学重点/难点，一条一句纯字符串（如「重点：分数运算」「难点：应用题建模」）。机器把它叠进 工作区/knowledge-map.json——合并件由机器按各分片拼装，你不用交它；这一件只有你能产出。',
+        // ⚠️ 同一笔让位：原句尾「；机器叠进 工作区/knowledge-map.json」删掉（机器侧落点，模型读它零收益）。
+        description: '交工 explore：书级教学重点/难点，一条一句',
       },
       chapterSuggestion: {
         type: 'array',
@@ -1035,7 +1295,7 @@ function apply(ctx, config, deps) {
           required: ['title'],
           additionalProperties: false,
         },
-        description: `交工 explore 时：书级的章节建议 [{title, source, points}]（${CHAPTER_COUNT_POLICY_TEXT}；points ＝这一章认领的知识点，按 title 与 knowledgePoints[].title／卡名**逐字**比对，id 不接进比对环）。机器把它叠进 工作区/knowledge-map.json；这一件只有你能产出。`,
+        description: `交工 explore：章节建议 [{title,source,points}]（${CHAPTER_COUNT_POLICY_TEXT}）`,
       },
       readerSlices: {
         type: 'array',
@@ -1049,9 +1309,9 @@ function apply(ctx, config, deps) {
           required: ['name', 'members'],
           additionalProperties: false,
         },
-        description: '交工 explore 时：书级的「片」`readerSlices: [{name, description?, members:[知识点 title]}]`——把这本书按**读者语域**切成几块（读者情况问卷外层的作答单位）。每本 3–5 片为目标；**同片不混语域**是硬约束（语域块多于 5 片时片数可以更多）；片名与说明用读者的话写；`members` 按知识点 `title` 引用（⛔ 不能写 kp.id）。⛔ 不要求覆盖全部知识点、⛔ 不设「其他」垃圾桶片。机器只验形状（片数 ≥1 且每片有名有成员、members 按 title 归一化能在知识点图上对上），对了形状的坏值会 400 点名；**不交这一件也合法**（问卷侧会退化成「整本书一片」并如实说明）。',
+        description: '交工 explore：语域片 [{name,description?,members}]；members 按知识点 title',
       },
-      // 票 `reader-questionnaire-ai-authoring/02`：读者问卷的**题面**（AI 写的那一份）。
+      // 读者问卷的**题面**（AI 写的那一份）。
       // 形状的七条判据（片名在册、title 是片成员、字数、why 必填、纸面暗示、禁问项、不交也合法）
       // 住服务端那一道闸（唯一出处）；这里只说「交什么」，⛔ 不把七条再抄一遍。
       //
@@ -1062,15 +1322,45 @@ function apply(ctx, config, deps) {
       // 本来也搬不进去）。⇒ 形状的唯一出处是服务端那道闸，本格只声明「这一格是对象」。
       readerQuestionnaire: {
         type: 'object',
-        description: '交工 explore 时（可选）：读者情况问卷的**题面** `readerQuestionnaire: {estimate?, slices:[{slice, lead?, items:[{title, ask, why, hint?}]}]}` —— 由你（AI）按这本书的内容写的问话，机器把它印进固定行型（行型一个字不变）。`slice` 逐字写一个**在册的片名**（同 readerSlices 的 name）；`items[].title` 逐字写该片某个知识点的 title（⛔ 不是 kp.id）；`ask` 一句话 ≤ 60 字（读者自己答得了的「会不会」，⛔ 不问「理解到哪一层」）；`why` **必填** ≤ 25 字，写「为什么值得认真答」（⛔ 不是提示，两件不许合并）；`hint` 可选 ≤ 60 字（帮人答得准）；三处都不许出现纸面暗示（打印／方框／写在旁边／手写——回卷只走「在文件上改完粘回工作台」一条路）。机器只验形状（超一个字就 400 点名，⛔ 不截断）；**不交这一件也合法**（卷子退回今天的确定性版并如实说明）。',
+        description: '交工 explore：问卷题面 {estimate?,slices:[{slice,lead?,items:[{title,ask,why,hint?}]}]}；ask≤60、why≤25、hint≤60',
       },
-      chaptersJson: { type: 'string', description: '交工 outline 时：JSON 数组字符串 [{"title":"…","outline":"…","source":"资料N：…","targetWords":6000,"points":["知识点…"],"volumeReason":"体量依据"}]；targetWords 是**字数兜底下限**（至少要有这么多汉字，低于它交工会被拒收；不设上限）' },
-      goldChapter: { type: 'number', description: '交工 outline 时：建议的样例章章号（1 基，默认 1）；outline-confirm 时：用户改选的样例章章号' },
-      goldChapterReason: { type: 'string', description: '交工 outline 时：一句理由（哪章最能代表全书风格/结构最完整/材料最充分）' },
-      chapter: { type: 'number', description: '交工 chapters 时：第几章；chapter-assemble 时：让机器拼第几章的正文（分片落齐之后、派审计小助手之前叫它）；agent-assign 时：dispatchKind 为 writing / audit 时的章号（1 基；gold-writing / gold-audit 自动取范例章号、不用填）；gold-chapter-set 时：目标样例章章号（1 基）；progress 时：正在汇报的是第几章（1 基，与 stage 一起进章节流水线账本，工作台章节卡显示流水灯）；waive 且 item=other 时：这条豁免只管到第几章（不填＝全书/不限）；交工 chapters 时机器按该章 audit-NN.md 的 issues（每条带 status）现算 passed（错误/open 或警告/open 超阈值即拒；自报 passed 不采信）、并验无未处置抽查意见、无脚手架残留，且正文汉字数不低于该章 targetWords（字数兜底下限）才放行' },
-      shard: { type: 'number', description: 'agent-assign(dispatchKind=writing) 时：这一路写第几号分片 MM（1 基、默认 1）。一章只派一路就是 1；拆两半派就是 1 和 2（各写各的分片，谁也不碰别人的号；章正文由机器按号拼）。填了非法值（0／小数）会当场被拒，不会静默当成 1' },
-      material: { type: 'number', description: 'agent-assign(dispatchKind=close-reading) 时：给第几份**转换完成**的材料派精读小助手（1 基，序号见 brief.parallelReads[].n）' },
-      scope: { type: 'number', description: 'agent-assign(dispatchKind=final-check) 时：给最后检查的第几路派分查小助手（1 基，范围与报告落点见 brief.finalScopes[]）' },
+      // ── stage-submit explore：对齐小助手带回的两格（书级边 ＋ 合并结论）──────────
+      // ⚠️ 声明面只这两行（`type` ＋ 一句话）：形状的唯一出处是服务端
+      // `knowledge-map-merge.js` 的 `alignmentProblems()`（工具面看不到合并件，重不起那份量法）；
+      // 这里⛔ 不抄第二份形状——抄一份就是会漂的副本。
+      // ⚠️ 两句说明合计 70 字符，**其中 68 是从四格既有说明里砍出来的**（`goals`／`teachingFocus`
+      //   尾部的机器落点、`verdictReason` 与顶层说明 ③ 重复的括注、`note` 开头的「按动作：」）——
+      //   恒载两条线都贴着（`workbench_act` ≤3,500／`tools＋人设` ≤8,000，`test-prompt-budget` 盯着），
+      //   ⛔ 不是把预算线抬上去；也别再往这两格上加字。
+      edges: { type: 'array', items: { type: 'object' }, description: '交工 explore：跨材料边（原样带上；不写别带）' },
+      alignment: { type: 'object', description: '交工 explore：合并结论 {merges,noMerges}（原样带上；不写别带）' },
+      // ── stage-submit gate：那一格**可选**的结构化值──────
+      // 形状的唯一出处是 `src/board-values-contract.js`（工具面只声明「这一格是对象」＋ 交什么）；
+      // ⚠️ 嵌套 `properties` 本来也搬不进 schema（`shorthandToJsonSchema` 只搬 type／description／
+      // enum／items 四个键），所以这里⛔ 不抄第二份形状——抄一份就是会漂的副本。
+      values: {
+        type: 'object',
+        // 那一轮（spec D7）：`byStage` 里 `outline` 那一格仍是**可选**（AFK 开着时
+        // 允许延后给选卡回路补，见 D15），所以这句话必须把**人跑必交**说清——工具面只能声明、判不了
+        // AFK 开没开（那要读书夹）；真正的 400 在服务端 `actions/chapters.js` 的 `case 'outline'`。
+        // ⚠️ 描述**只能给一句**（`workbench_act` 的恒载面 ≤3,500 字符，`test-prompt-budget` 盯着）：
+        //    AFK 那半句让位给代码注释与站卡（那一档由机器代跑，主笔没有这一格要交）。
+        // ADR-0067：第 3 关的 `budget` 也走这一格（工具面把它剥到 `body.budget`，见 `write`）——
+        // 不新开参数，是因为恒载预算（ADR-0061 决策 7）已经贴着线；服务端收的仍是 `body.budget`。
+        description: 'gate3:chapters/volumes/budget；outline:boards',
+      },
+      chaptersJson: { type: 'string', description: 'outline：[{title,outline,source,targetWords,points,volumeReason,boards?}]；boards 是这一章在全书基线之外追加的板块编号平表（⛔ 不写中文名；不交就整格别带）' },
+      goldChapter: { type: 'number', description: '交工 outline：样例章号（1 基）；outline-confirm：改选章号' },
+      goldChapterReason: { type: 'string', description: '交工 outline：一句选章理由' },
+      // ⚠️ 「交工 chapters 时机器现算 passed／验脚手架／数字数」那一段**故意不写进描述**（2026-11-25 收口）：
+      //     等价处是 `engine.js` 的 chapters brief（「字数兜底下限」「审不过就停」那几条）与 stage-submit 的 400 报错
+      //     （拒收时逐条点名哪一项没过）——错的时候看得到，不必每轮请求都背 152 字符。
+      // ⚠️ `chapter` 仍是 `number`：拼章可以**省略**这一格（＝批量拼过期章，票
+      //    `retro-2026-12-09/05`），但没有第二种类型——schema 与冻结基线逐项对齐。
+      chapter: { type: 'number', description: '章号（1 基）：交工 chapters/outline、拼章（省略＝全部过期）、agent-assign writing/audit、progress' },
+      shard: { type: 'number', description: 'agent-assign(writing)：分片号（1 基，默认 1；非法即 400）' },
+      material: { type: 'number', description: 'agent-assign(close-reading)：材料序号（1 基）' },
+      scope: { type: 'number', description: 'agent-assign(final-check)：分查路号（1 基）' },
       handledReviews: {
         type: 'array',
         items: {
@@ -1079,16 +1369,20 @@ function apply(ctx, config, deps) {
           required: ['id', 'how'],
           additionalProperties: false,
         },
-        description: '交工 chapters 时：本回合处置过的本章抽查意见，逐条点名 [{id: 意见 id（见 workbench_status 的 pendingReviews / brief.pendingReviews）, how: 一句人话说明这条你怎么处置的}]。机器只给点名的置为已处置，没点名的继续拦；该章意见未处置机器会拒收这章交工。',
+        description: '交工 chapters：处置过的抽查意见 [{id,how}]；没点名的继续拦',
       },
-      preface: { type: 'string', description: '交工 merge 时：书的前言/使用说明（约 300 汉字，通俗；软目标，机器不验字数）。注意：交工 merge 前必须先有一个上下文干净的跨章审计小助手读完全部章做完跨章审计，把报告落盘 工作区/audit-cross.md（按 resources/references/subagent-prompts/cross-audit-prompt.md 派，那份模板里的五项核对每项都要有交代）——机器逐项验货才放行合并，缺项会 400 拒收并点名缺哪一项' },
-      auditJson: { type: 'string', description: 'audit-submit 时：范例章审计 JSON 的正文（可省——省了就验书里已有的 工作区/audit-NN.md）。带了必须是一整份严格 JSON，机器验形状合格后由机器落盘；不合格当场 400，报错里带机器解析到的行键与样例、契约行形状与 5 个必读文件、以及差在哪一项' },
-      report: { type: 'string', description: '交工 final 时：你的最后检查报告（人话）' },
-      // 票 `walkthrough-fixes/37`：驳回意见的**拆条**与**逐条交代**（两件事、两个字段，别混）。
+      // ⚠️ 跨章审计那一段**故意不写进描述**（2026-11-25 收口）：它是流程知识，等价处已有一份
+      //     ——`engine.js` 的 merge brief（`facts.task` 逐字写着「合并前先派跨章审计小助手…五项核对每项都要有交代」）
+      //     与 `cross-audit-prompt.md`（五项判定词的唯一出处）。描述里再写一遍＝第二份事实源，
+      //     而且这 182 字符是**每次请求**都付的。
+      preface: { type: 'string', description: '交工 merge：前言/使用说明（约 300 字）' },
+      auditJson: { type: 'string', description: 'audit-submit：审计 JSON 正文（省略则验 工作区/audit-NN.md）' },
+      report: { type: 'string', description: '交工 final：最后检查报告（人话）' },
+      // 驳回意见的**拆条**与**逐条交代**（两件事、两个字段，别混）。
       redoItems: {
         type: 'array',
         items: { type: 'string' },
-        description: 'final-redo-items 时：把用户那句驳回意见拆成若干段，每段是意见原文里的**连续一段**（照原句逐字抄，别改写、别编；按原文先后顺序排，一段只拆一次）。机器逐段验「是不是原文的连续子串」，编造／改写／重复的当场拒收；拆出来的条目落账后，下一次 `stage-brief` 的 `redoItems` 里读得到。',
+        description: 'final-redo-items：把驳回意见拆成若干段（逐字、按原序）；编造/改写/重复 400',
       },
       redoCheck: {
         type: 'array',
@@ -1103,7 +1397,7 @@ function apply(ctx, config, deps) {
           required: ['item', 'status'],
           additionalProperties: false,
         },
-        description: '交工 final 时（这一轮是照用户的驳回意见改的）：对**落账的每一条**驳回意见逐条交代去向 [{item: 条目编号（1 起，见 brief.redoItems）, status: done（办了）/ not-done（没办，note 必写一句原因）/ superseded（已不适用了）, note: 一句说明, where: 办在哪（章/文件/位置）}]。漏一条机器会 400 拒收并点名漏的是哪一条；⚠️ 机器只核对「有没有逐条交代」，不核对「办得对不对」。',
+        description: '交工 final：驳回意见逐条去向 [{item,status,note?,where?}]；漏一条 400',
       },
       styleCheck: {
         type: 'array',
@@ -1118,35 +1412,54 @@ function apply(ctx, config, deps) {
           required: ['id', 'status'],
           additionalProperties: false,
         },
-        description: '交工 final 时：对每条生效中的风格线逐条交代去向 [{id: 风格线 id（见 workbench_status 的 styleNotes 里 status 为 active 的）, status: adopted（已落实）/ conflict（与某章冲突）/ superseded（已不再适用）, note: conflict 必写一句冲突理由, chapter: 落实在哪章（可选）}]。漏一条机器会 400 拒收；**adopted／conflict 的每一条还要在五份分报告之一里有原文为据**（那一路把这条风格线的原文逐字写进它那份报告，或写它的 id）——找不到出处机器同样 400（去向由读过正文的那一路交代，协调员只汇总）；一条风格线都没有时可以不传。',
+        description: '交工 final：风格线逐条去向 [{id,status,note?,chapter?}]；漏一条或找不回原文 400',
       },
       // —— progress ——
-      label: { type: 'string', description: 'progress 时：正在做什么（如「写第3章」）' },
+      label: { type: 'string', description: 'progress：正在做什么' },
       // —— 代用户操作 ——
-      name: { type: 'string', description: 'create/rename 时的书名' },
-      goal: { type: 'string', description: 'create/set_goal 时的学习目标' },
-      route: { type: 'string', description: 'create 时：blueprint=给 AI 老师上课用（推荐），human=给人直接读的教材' },
-      science: { type: 'boolean', description: 'create 时：理科内容（公式较多）为 true' },
-      // ⚠️ 票 `confirm-points-redesign-build/03`：原先还有一个 `length`（篇幅档位：速览/标准/精读）
+      name: { type: 'string', description: 'create/rename：书名' },
+      goal: { type: 'string', description: 'create/set_goal：学习目标' },
+      route: { type: 'string', description: 'create：human=给人读（默认）；blueprint=教学蓝本，仅当用户明说喂 AI 苏格拉底平台' },
+      science: { type: 'boolean', description: 'create：理科内容为 true' },
+      // ⚠️ 原先还有一个 `length`（篇幅档位：速览/标准/精读）
       // ——三档删除，这一格随之撤掉（建书不再问、书里不再有那个字段；章节数改由站 6 拍板）。
-      maxConcurrentSubagents: { type: 'number', description: 'create/set-knobs 时：一次最多派几个小助手（1-8；不传＝默认 5）。用户拧过之后账本里会有一条对应的账' },
-      gate: { type: 'string', description: 'gate 时的拍板序号' },
-      version: { type: 'number', description: 'gate 时的版本号' },
-      approved: { type: 'boolean', description: 'gate 时：true=通过，false=驳回；explore-confirm 时：true=满意继续，false=让 AI 重做；chapters-review-confirm 时：true=全章都过了，开始合并；gold-approve 时：true=范例章定稿继续，false=推翻重写' },
-      snapshot: { type: 'number', description: 'rollback 时回退到的快照序号' },
-      // ── 票 `reader-cognition-boundary-build/06`：读回卷件代笔（既有那条图上「意见」通路）────────
+      maxConcurrentSubagents: { type: 'number', description: 'create/set-knobs：并发上限 1-8（默认 5）' },
+      // 章级审计每循环的轮数预算。**纪律写在描述里**（工具面是 AI 唯一读得到的地方）：
+      // 只在用户明确要求「多审几轮」时调；⛔ 不许因为「审计老不过」自己调高——那等于替用户改验收强度。
+      auditRoundsMax: {
+        type: 'number',
+        description: 'set-knobs：章级审计**每循环**轮数上限 1-20（默认 3）。只在用户明确要求「多审几轮」时调；⛔ 不要自己调高',
+      },
+      gate: { type: 'string', description: 'gate：拍板序号' },
+      version: { type: 'number', description: 'gate：版本号' },
+      approved: { type: 'boolean', description: 'gate/confirm：true=通过/满意/定稿，false=驳回/重做' },
+      snapshot: { type: 'number', description: 'rollback：快照序号' },
+      // ──：读回卷件代笔（既有那条图上「意见」通路）────────
       // ⚠️ 名字有意**不叫 `reason`**：那一格今天归 `pause`（中断原因）。一词一义 ⇒ 排除理由档这一格
       // 另起名 `verdictReason`，落地时由适配层映回服务端载荷的 `reason`（HTTP 体一个字不改）。
-      key: { type: 'string', description: 'graph-opinion 时：知识地图上那张卡的**卡键**（`cards[].key`，如 M1-01-2；⛔ 不是知识点 title、也不是 kp.id——服务端只按卡键找卡）' },
-      verdict: { type: 'string', description: 'graph-opinion 时：不讲（把这张卡划掉／记进剔除记录）| 要讲（把它放回来）。与用户在工作台图上按的是同一支动作、同一份记录' },
-      verdictReason: { type: 'string', description: 'graph-opinion 时：可选的理由档——不需要（本书不覆盖这个主题，图上「🗑 这部分不造进书里」那一档）| 已经会（读者已经会了，图上那把划子那一档）。⚠️ 代笔落回卷件的勾选时**一律**填「已经会」；出域值服务端当场 400' },
+      key: { type: 'string', description: 'graph-opinion：卡键 cards[].key（不是 title/id）' },
+      verdict: { type: 'string', description: 'graph-opinion：不讲|要讲' },
+      // ⚠️ 同一笔让位：括注「（代笔落回卷件一律填「已经会」）」删掉——它逐字重复顶层说明 ③
+      //    （「代笔只用 graph-opinion 落回卷件勾「已经会」的条目」），同一句话不付两次恒载。
+      verdictReason: { type: 'string', description: 'graph-opinion：不需要|已经会' },
       // -- 协作动作 --
-      text: { type: 'string', description: 'style-note/intervene 时：意见或留言内容；nudge 时：催办语（一句话，可省）' },
-      source: { type: 'string', description: 'style-note 时：wizard|ui|chat（对话里识别的用 chat）' },
-      id: { type: 'string', description: 'style-note-revoke/intervene-done/gold-opinion-revoke/waive-revoke 时：条目 id' },
-      item: { type: 'string', description: 'waive 时：豁免项枚举（gate-skip 跳过「请你拍板」的设计环节 / outline-skip 跳过「章节安排」确认 / gold-skip 跳过「最佳范例章」确认 / audit-skip 不要求每章都有独立审查 / scaffold-keep 保留 AI 的笔记不删 / progress-skip 跳过「进度账本」检查 / other 其他——**最后手段**，单条误报要点名到那一条，见 note）' },
-      userNote: { type: 'string', description: 'waive 时：用户在界面手输的原因（放行必要条件）' },
-      // 票 `kn-unowned-silent/02`：逐点豁免那一格。裁决：「豁免必须结构化到点」——书级那条只写散文的
+      text: { type: 'string', description: 'style-note/intervene/nudge：内容或催办语' },
+      source: { type: 'string', description: 'style-note：wizard|ui|chat；intervene：ask_user_question（代记提问卡答案，不算人开口、不停自动跑；用户自己的话不写）' },
+      // 2026-12-11 Amendment（`ADR-0049` 决策 10 改口）：这条留言是**批准／委托**还是**反对／改方向**。
+      // ⚠️ 缺省 `object` ⇒ 照旧停自动跑；只有用户**明确批准或委托**时才传 `approve`。
+      // 拿不准一律不传：把一条反对标成 `approve`，自动跑会继续，而工作台不再停手。
+      // ⚠️ 加工前恒载面只剩 **1 字符**余量（`test-prompt-budget` 的「全部工具＋人设」7999／8000）：
+      //    这一格的说明是从别处**等量砍出来的**——砍掉的都是 schema 已声明的必填／可省、或与枚举
+      //    重复的括号，⛔ 不是把预算线抬上去（`AGENTS.md`：恒载是每请求都付的成本）。
+      intent: {
+        type: 'string',
+        enum: ['approve', 'object'],
+        description: 'intervene：只有用户明确批准/委托才传 approve；缺省 object（反对/改方向停）；拿不准一律不传',
+      },
+      id: { type: 'string', description: '撤销/处置动作：条目 id' },
+      item: { type: 'string', description: 'waive：gate-skip|outline-skip|gold-skip|audit-skip|scaffold-keep|progress-skip|other（须在 note 点名）' },
+      userNote: { type: 'string', description: 'waive：用户界面手输的原因（放行必要条件）' },
+      // 逐点豁免那一格。裁决：「豁免必须结构化到点」——书级那条只写散文的
       // 记录**一条点也放行不了**，要少收哪几条知识点就必须在这里逐条点名（title 与工作区/outline.md
       // 的 points 同一写法；形状 `{id?, title, chapter?}` 或纯 title 字符串都收）。
       waivedPoints: {
@@ -1164,20 +1477,34 @@ function apply(ctx, config, deps) {
           required: ['title'],
           additionalProperties: false,
         },
-        description: 'waive 且 item=other 时：这条豁免**逐条点名放弃**哪些知识点 `[{title, id?, chapter?}]`'
-          + '（`title` 必填，与工作区/outline.md 的 points 同一写法；`chapter` 是这条点归哪一章，'
-          + '按章放行时**务必给**——面板的「豁免放弃 M」按它现算；不给就走这条豁免自己 scope.chapter）。'
-          + '覆盖闸门与单章上限只放行这里点到的点，没点名的照旧拒收（⛔ 不再有一票放行整族/整本）。'
-          + '典型用法：某章 points 超过 20 条上限时，经用户明确同意后点名放弃其中几条，再交工。',
+        description: 'waive+other：逐点放弃 [{title,id?,chapter?}]；没点名的照旧拒收',
       },
-      reason: { type: 'string', description: 'pause 时：中断原因（给账本与恢复上下文）' },
-      target: { type: 'string', description: 'intervene 时：留言指向（如「第4章」）' },
-      kind: { type: 'string', description: 'gold-opinion 时：dislike|drop|change（意见类型）' },
-      dispatchKind: { type: 'string', description: `agent-assign 时：派哪一档单（${DISPATCH_KIND_ENUM}）——机器按那一档的派发模板代填整份派单，你只给数值与一句叮嘱。⚠️ 与 gold-opinion 的 \`kind\` 是两件事，所以名字不同（一处一词一义）` },
-      wish: { type: 'string', description: 'gold-opinion 时：一句话说明' },
-      para: { type: 'number', description: 'gold-opinion 时：段落序号（可省）' },
-      hint: { type: 'string', description: 'gold-opinion 时：段落描述（如「开头那段」）' },
-      note: { type: 'string', description: '按动作取义：gate 驳回时——驳回说明或备注；explore-confirm 驳回时——一句哪里不满意（可选；填了重做时 AI 会读到）；outline-confirm 驳回 / gold-revise 时——给 AI 的改进方向；deep-modify 时——这次要改什么（必填）；agent-assign 时——你给这一路小助手的一句叮嘱（可选；形状与本书实际值由机器代填，**判断只从这里出**）；waive 且 item=other 时——**点名放行的是哪一条机器检查项**（用检查结果里的项名，如「无重复标题」；一次只放行点名的那一条，必填）' },
+      reason: { type: 'string', description: 'pause：中断原因' },
+      target: { type: 'string', description: 'intervene：留言指向（如「第4章」）' },
+      kind: { type: 'string', description: 'gold-opinion：dislike|drop|change' },
+      dispatchKind: { type: 'string', description: `agent-assign：${DISPATCH_KIND_ENUM}；机器按模板代填` },
+      // 那一轮（ADR-0061 决策 4）：skill 名做**一致性闸**，不替换 `dispatchKind`——
+      // `final-check` 的 shapeRel 指向共享文档，没有一一对应的独立模板。传了就必须等于该档的
+      // 语料 skill 名，不等当场 400（服务端是唯一判定点；工具面只转发）。
+      skill: { type: 'string', description: 'agent-assign：传了必须等于该档语料 skill 名，不等当场拒收' },
+      wish: { type: 'string', description: 'gold-opinion：一句话说明' },
+      para: { type: 'number', description: 'gold-opinion：段落序号' },
+      hint: { type: 'string', description: 'gold-opinion：段落描述' },
+      // ⚠️ 同一笔让位：开头「按动作：」删掉（下面五项自己就带着动作名，前缀只是复述）。
+      note: { type: 'string', description: 'gate 驳回；confirm 不满/改进；deep-modify 必填；agent-assign 叮嘱；waive+other 点名' },
+      // 评审修补：`stage-submit` 的 must 包逐行依据（服务端 `submitUsesProblem()` 的入参通道）。
+      // ⚠️ 只在 gold／chapters 两站有 must 包时才必报；这里声明为**可选**——缺报由服务端点名拒收，
+      // 工具面不替它猜 manifest（选择面与包文件都在服务端那一侧）。
+      uses: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { id: { type: 'string' }, quote: { type: 'string' } },
+          required: ['id', 'quote'],
+          additionalProperties: false,
+        },
+        description: '交工 gold/chapters：must 包依据 [{id,quote}]，体裁＋路线各一份；quote 逐字抄包文件一整行',
+      },
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -1186,18 +1513,18 @@ function apply(ctx, config, deps) {
     async execute(args, exec) {
       const sessionId = sessionIdOf(exec)
       const inputName = String(args.action ?? '')
-      // 契约面动作目录（票 contract-actions/02）：主笔 AI 认哪 31 个输入名、哪 5 个是
+      // 契约面动作目录：主笔 AI 认哪 31 个输入名、哪 5 个是
       // 别名，全部由目录说了算，这里只做一次单向解析。别名只在主笔 AI 这一侧解析——
       // 目录里存在 canonical name 不会让工具多收一个输入名，HTTP 也不因此接受别名。
       const action = resolveAgentAction(inputName)
-      // ⚠️ 顺序是判据（票 `dsh-contract-drift/13`，病因见票面）：**先**跑目录认得的动作的本地
+      // ⚠️ 顺序是判据（病因见 git 历史里那一轮的收口记录）：**先**跑目录认得的动作的本地
       // 入参校验，**再**取 base——反过来会让「没配置宿主地址」遮住「缺 userNote」这类本地错参。
       // 地址缺失仍是**零请求 ＋ 响亮失败**（下一行），只是不再抢在错参前面。
       if (action !== null) preValidate(action.name, args)
-      // 取 base 仍在**任何网络之前**：拿不到就零请求地响亮失败（票 `dsh-contract-drift/08`；
-      // 第三来源宿主 `webApp` 见票 `dsh-contract-drift/14`）。
-      const base = requireBaseUrl(baseUrlAtApply ?? resolveBaseUrl(config, ctx))
-      const projects = await fetchJson(transport, `${base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
+      // 取 base 仍在**任何网络之前**：拿不到就零请求地响亮失败（
+      // 第三来源宿主 `webApp` 见那一轮）。
+      const link = resolveLink(ctx, config, baseUrlAtApply, deps)
+      const projects = await fetchJson(link.transport, `${link.base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
       const meta = (projects.projects ?? [])[0]
       // 建书是主笔 AI 能调的动作里唯一不需要已有书的那一个（目录的 projectScope 事实）。
       const createsBook = action?.projectScope === 'no-book'
@@ -1210,6 +1537,12 @@ function apply(ctx, config, deps) {
       // delete 等 5 个别名）在上面已经单向解析过来，解析不出这个动作就进不了任何分支。
       switch (action?.name) {
         // ── 流水线内务（不需要征求用户同意） ─────────────────────────────
+        case 'map':
+          // **只读操作地图**（commit 24437c90）：零参数，回包四项事实（谁动手／凭据／
+          // 失败看哪／可用通道）＋ 当前语料条目名单。路由与服务端事实全部现算，
+          // ⛔ 这里不替它拼任何字段（`body` 只有 action）。
+          body = { action: 'map' }
+          break
         case 'stage-brief':
           body = {
             action: 'stage-brief',
@@ -1219,10 +1552,10 @@ function apply(ctx, config, deps) {
         case 'progress':
           // 契约面审计（2026-08-26）：补转发 chapter/stage。之前只转 label/detail，
           // 后端 meta.chapterPipeline 永远收不到结构化数据（休眠），前端章节卡只能靠事件兜底推导。
-          // ⚠️ 票 `demo-channel-full/03`（2026-10-15）：那一格现在**真书与演示书都写**——写入抽成
+          // ⚠️ 那一轮（2026-10-15）：那一格现在**真书与演示书都写**——写入抽成
           // `engine.recordChapterStage` 单一出口（演示支铺章那几步也调它）。上面那句「休眠」说的是
           // 2026-08-26 补转发**之前**的状态，留作历史，⛔ 别读成「今天还没有人写这一格」。
-          // ⚠️ 票 `pre-gold-build/12` · 债-11：这两个键以前是**静默丢**（越界就展开成 `{}`），
+          // ⚠️ 那一轮 · 债-11：这两个键以前是**静默丢**（越界就展开成 `{}`），
           // 今天非法值在 `preValidate` 就被点名拒收（判据单一出处 `progressFieldProblem`）⇒
           // 这一支只做归一化，不再自己判一次（第二份判据必然与第一份漂）。
           body = {
@@ -1234,23 +1567,24 @@ function apply(ctx, config, deps) {
           }
           break
         case 'audit-submit':
-          // 写入侧校验（票 audit-matrix-contract/01 (b)）：范例章审计结论先交这里让机器即时验形状。
+          // 写入侧校验：范例章审计结论先交这里让机器即时验形状。
           // 不带 auditJson 就验书里那份 工作区/audit-NN.md；带了原样转发进 HTTP 体，由服务端验并落盘。
           body = {
             action: 'audit-submit',
-            ...(hasTrimmedText(args.auditJson) ? { auditJson: args.auditJson } : {}),
+            ...(isNonEmptyText(args.auditJson) ? { auditJson: args.auditJson } : {}),
           }
           break
         case 'chapter-assemble':
-          // 票 `walkthrough-2026-10/02`：写作小助手只落分片，**章正文由机器拼**。
-          // 主笔在「分片落齐之后、派审计小助手之前」叫这一步。
-          // ⚠️ 票 `depth-review-2026-10/06`：`chapter` 的校验**只在 `preValidate`**——这里原本
-          // 内联又判了一遍，与 `preValidate` 那条**同形**（判据一模一样，只差文案），是**死代码**
-          // （`preValidate` 先跑、先抛）。收掉它，不改变任何可观测行为。
-          body = { action: 'chapter-assemble', chapter: Number(args.chapter) }
+          // 写作小助手只落分片，**章正文由机器拼**。
+          // 主笔在「分片落齐之后、派审计小助手之前」叫这一步；也可以一次叫全量：
+          // 省略 chapter ⇒ 批量拼「分片比正文新」的章（形状校验在 `preValidate`，这里只转发）。
+          body = {
+            action: 'chapter-assemble',
+            ...(args.chapter === undefined || args.chapter === null ? {} : { chapter: Number(args.chapter) }),
+          }
           break
         case 'agent-assign':
-          // 票 `context-budget/18`：派单正文改**机器代填**——主笔只给「哪一档 ＋ 章号 ＋ 一句叮嘱」，
+          // 派单正文改**机器代填**——主笔只给「哪一档 ＋ 章号 ＋ 一句叮嘱」，
           // 机器按九份派发模板（＋ 终检那一节）拼好整份 prompt 并起子代理，把 `agentId` 回给主笔。
           // 参数校验的单一落点仍是 preValidate（缺档位／缺章号在**发出第一个请求之前**就被拦下）。
           // ⚠️ `dispatchKind`（不是 `kind`）：`kind` 是 gold-opinion 的意见类型，两者互不相干。
@@ -1263,7 +1597,8 @@ function apply(ctx, config, deps) {
             ...(args.shard === undefined || args.shard === null ? {} : { shard: args.shard }),
             ...(Number.isSafeInteger(Number(args.material)) ? { material: Number(args.material) } : {}),
             ...(Number.isSafeInteger(Number(args.scope)) ? { scope: Number(args.scope) } : {}),
-            ...(typeof args.note === 'string' && args.note.trim() !== '' ? { note: args.note.trim() } : {}),
+            ...(isNonEmptyText(args.skill) ? { skill: args.skill.trim() } : {}),
+            ...(isNonEmptyText(args.note) ? { note: args.note.trim() } : {}),
           }
           break
         case 'stage-submit': {
@@ -1275,14 +1610,14 @@ function apply(ctx, config, deps) {
         // ── 代用户操作（必须先得到用户明确同意） ────────────────────────
         // 分支标签是规范动作名：主笔 AI 那边写的输入名（create / rename / set_goal / gate /
         // delete）由目录单向解析过来，解析不出这个动作就进不了这里。
-        // ⚠️ 下面五条的**参数校验与取值都在 `ACTION_PARAM_RULES` 那一张表里**（票
-        // `depth-review-2026-10/06` 从本 switch 收上去的）：`action.name` 就是本 case 的标签
+        // ⚠️ 下面五条的**参数校验与取值都在 `ACTION_PARAM_RULES` 那一张表里**（当时从本 switch
+        // 收上去的）：`action.name` 就是本 case 的标签
         // （switch 判的就是它），所以表键与分支标签不会各写一遍。
         case 'book-create':
           body = {
             action: 'book-create',
             ...actionParamsBody(action.name, args),
-            route: args.route === 'human' ? 'human' : 'blueprint',
+            route: routeOf({ route: args.route }),
             science: args.science === true,
           }
           break
@@ -1292,17 +1627,24 @@ function apply(ctx, config, deps) {
         case 'book-set-goal':
           body = { action: 'book-set-goal', ...actionParamsBody(action.name, args) }
           break
-        // 票 `walkthrough-fixes/19`②：并发上限那个旋钮（代用户操作）。
-        // ⚠️ 票 `confirm-points-redesign-build/03` 起只剩它一个（篇幅档位三档删除）：
+        // 那一轮②：并发上限那个旋钮（代用户操作）。
+        // ⚠️ 从那一轮起只剩它一个（篇幅档位三档删除）：
         // **不在这里替产品编字段**——并发数原样转发，合法性由服务端那一处判。
+        // 这一格现在收**两个**旋钮（至少给一个）——
+        // 并发上限，以及「章级审计每循环轮数上限」（真机上唯一能解「一个循环用满 7 轮」的那一格，
+        // 此前工具面没有它 ⇒ 主笔只能教用户去手改 `书.json`）。
+        // ⚠️ 合法性一律由服务端那一处判（`readMaxConcurrentSubagents`／`readAuditRoundLimit`），
+        // 本层⛔ 不替产品编边界。
         case 'book-set-knobs':
           body = {
             action: 'book-set-knobs',
             ...(args.maxConcurrentSubagents === undefined || args.maxConcurrentSubagents === null
               ? {} : { maxConcurrentSubagents: args.maxConcurrentSubagents }),
+            ...(args.auditRoundsMax === undefined || args.auditRoundsMax === null
+              ? {} : { auditRoundsMax: args.auditRoundsMax }),
           }
-          if (body.maxConcurrentSubagents === undefined) {
-            throw new Error('改并发上限：要给 maxConcurrentSubagents（篇幅档位已删除）')
+          if (body.maxConcurrentSubagents === undefined && body.auditRoundsMax === undefined) {
+            throw new Error('改旋钮：要给 maxConcurrentSubagents 或 auditRoundsMax（至少一个；篇幅档位已删除）')
           }
           break
         case 'gate-decide':
@@ -1323,7 +1665,7 @@ function apply(ctx, config, deps) {
           body = { action: 'style-note-revoke', id: args.id }
           break
         case 'waive': {
-          // 票 `walkthrough-fixes/23`：豁免记录必须带作用域（哪一条检查／哪本书／哪一章）。
+          // 豁免记录必须带作用域（哪一条检查／哪本书／哪一章）。
           // `note` 这一格就是「哪一条检查」——`other` 点名到具体那一条（服务端按它逐条放行）；
           // 非 other 的豁免项由服务端按 item 派生，这里不另填。章号只在 `other` 上适用，不填＝全书。
           const namedCheck = args.item === 'other' && typeof args.note === 'string' ? args.note.trim() : ''
@@ -1334,7 +1676,7 @@ function apply(ctx, config, deps) {
               check: namedCheck,
               ...(args.item === 'other' && Number.isSafeInteger(waiveChapter) && waiveChapter >= 1 ? { chapter: waiveChapter } : {}),
             }
-          // 票 `kn-unowned-silent/02`：逐点豁免**原样透传**（形状校验在服务端——那里是唯一权威；
+          // 逐点豁免**原样透传**（形状校验在服务端——那里是唯一权威；
           // 这里只挡「写了个非数组」这种一眼错的，与 `handledReviews` 同一强度）。
           // ⚠️ 空数组**也转发**：那不是「忘了带」，是「一条都不点名」——服务端把它当没点名处理，
           // 与缺席同一条路（⛔ 不在这里替它编一个默认值）。
@@ -1355,7 +1697,15 @@ function apply(ctx, config, deps) {
           body = { action: 'pause', reason: typeof args.reason === 'string' ? args.reason : '主 AI 侧发起的中断' }
           break
         case 'intervene':
-          body = { action: 'intervene', text: args.text.trim(), ...(typeof args.target === 'string' ? { target: args.target } : {}) }
+          body = {
+            action: 'intervene', text: args.text.trim(),
+            ...(typeof args.target === 'string' ? { target: args.target } : {}),
+            // 只有代记提问卡答案那一档转发；缺省那一档不带这一格（老账形状不变）。
+            ...(args.source === 'ask_user_question' ? { source: 'ask_user_question' } : {}),
+            // 2026-12-11 Amendment：**只把枚举内的值转出去**；不传就不带这一格
+            // （服务端按 `object` 处置，账上如实记 `intent:'object'`）。
+            ...(args.intent === 'approve' || args.intent === 'object' ? { intent: args.intent } : {}),
+          }
           break
         case 'intervene-done':
           body = { action: 'intervene-done', id: args.id }
@@ -1368,7 +1718,7 @@ function apply(ctx, config, deps) {
           }
           break
         case 'explore-confirm':
-          // 走查票 09（裁决①：漏登记，补进 AI 闭包）：用户在探查结果卡点「满意，继续设计」
+          // 走查那一轮（裁决①：漏登记，补进 AI 闭包）：用户在探查结果卡点「满意，继续设计」
           // 时由 AI 代点。approved=false 就是「让 AI 重做」，服务端把产物归档后重新交办。
           body = {
             action: 'explore-confirm', approved: args.approved,
@@ -1376,13 +1726,13 @@ function apply(ctx, config, deps) {
           }
           break
         case 'gold-draft-approve':
-          // 票 `confirm-points-redesign-build/08`：站 8 那一屏的两颗键（「✅ 就用这一稿」／
+          // 站 8 那一屏的两颗键（「✅ 这一稿行，下一步定字数」／
           // 「🔁 不满意，重写这一章」）走这一支。⚠️ 它**不**替用户顺手定稿：定稿是站 9
           // 之后那一下（`gold-approve`），两件事拆开正是这张票要的形状。
           body = { action: 'gold-draft-approve', approved: args.approved }
           break
         case 'gold-approve':
-          // 走查票 09（裁决①：漏登记，补进 AI 闭包）：范例章定稿的唯一放行键——此前它
+          // 走查那一轮（裁决①：漏登记，补进 AI 闭包）：范例章定稿的唯一放行键——此前它
           // 只能在工作台谈判桌上点，界面一旦不可用，AI 又没这条通路，整条流水线停住。
           // ⚠️ 只转 approved，**不替产品代码编字段**：`targetWords`（旧单值兜底）在工作台上
           // 由谈判桌那一格发；AI 这条路的目标字数走交工 outline 的 `chaptersJson[].targetWords`
@@ -1392,15 +1742,11 @@ function apply(ctx, config, deps) {
         case 'chapters-review-confirm':
           body = { action: 'chapters-review-confirm', approved: args.approved }
           break
-        case 'final-approve':
-          // 终检结果认可：用户在终检结果卡点「认可/不满意」时由 AI 代点（须用户明确同意）。
-          // approved=false 必带 note 由 preValidate 拦（单一校验落点）。
-          body = {
-            action: 'final-approve', approved: args.approved,
-            ...(typeof args.note === 'string' ? { note: args.note.trim() } : {}),
-          }
-          break
-        // 票 `walkthrough-fixes/37`：驳回意见的拆条落账（驳回那一刻先做这一步，再动正文）。
+        // ⚠️ `final-approve`（交付那一刻的最后认可）**没有分支**，且⛔ 别再补一个：
+        // 它是 `agentCallable:false`，`resolveAgentAction()` 解析不出它
+        // ⇒ 走到下面 `未知操作` 那一行。AFK 开着时的机器代拍走 `afk-takeover.js` 的
+        // `takeFinalApprove`（内部直调 gates 的 handler），⛔ 不经本工具。
+        // 驳回意见的拆条落账（驳回那一刻先做这一步，再动正文）。
         case 'final-redo-items':
           body = { action: 'final-redo-items', ...actionParamsBody(action.name, args) }
           break
@@ -1422,7 +1768,7 @@ function apply(ctx, config, deps) {
         case 'gold-opinion-revoke':
           body = { action: 'gold-opinion-revoke', id: args.id }
           break
-        // ── 票 `reader-cognition-boundary-build/06`：读回卷件代笔（**既有**那条图上「意见」通路）──
+        // ──：读回卷件代笔（**既有**那条图上「意见」通路）──
         // ⚠️ **不新开动作**：载荷就是服务端那支既有动作认的那三格（`{key, verdict, reason?}`），
         //    参数规则与校验都在 `ACTION_PARAM_RULES['graph-opinion']`（上面那张表：`key`／`verdict`
         //    必填、`verdictReason` 可选并映回 `reason`）。
@@ -1440,7 +1786,7 @@ function apply(ctx, config, deps) {
         case 'resume':
           body = { action: 'resume' }
           break
-        // ── 票 `reader-questionnaire-ai-authoring/05`：读卷那一路的派单（零参数）──────────────
+        // ──：读卷那一路的派单（零参数）──────────────
         // 主笔先试冷恢复 `meta.questionnaireAgentId` 那一个子助手，唤不醒就新起一路上下文干净的读卷子代理。
         // ⚠️ 不带任何参数：三件注入由机器现算（提示词原文重建 ＋ 两份盘上件），档位由服务端写 `meta`。
         // ⚠️ **不新开“收卷人”那一格**：收卷人仍由回卷动作 `reader-questionnaire-submit` 写。
@@ -1449,7 +1795,7 @@ function apply(ctx, config, deps) {
           break
         case 'nudge':
           // 催办：把用户的一句话以 notice 唤醒主 AI（不中断、不 cancel）；留空则用默认催办语。
-          body = { action: 'nudge', ...(hasTrimmedText(args.text) ? { text: args.text.trim().slice(0, 200) } : {}) }
+          body = { action: 'nudge', ...(isNonEmptyText(args.text) ? { text: args.text.trim().slice(0, 200) } : {}) }
           break
         case 'book-delete':
           body = { action: 'book-delete', confirm: true }
@@ -1459,12 +1805,137 @@ function apply(ctx, config, deps) {
           // 都在这里被拒——报错说的是主笔 AI 写下的那个输入名。
           throw new Error(`未知操作: ${inputName}`)
       }
-      const json = await fetchJson(transport, `${base}/textbook/action`, {
+      const json = await fetchJson(link.transport, `${link.base}/textbook/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ session: sessionId, ...(project !== undefined ? { project } : {}), ...body }),
       })
       return json
+    },
+  }))
+
+  // ──：只读产物工具 ────────────────────────────────────────────────
+  //
+  // 站内 `bash` 的读盘动作分三类：`ls`/`wc -c`/存在性、`sed -n`/`grep -A` 那类按节读、
+  // `python -c json.load` 那类验形状/取字段。三格对应 `list`/`read`/`check`，一个工具三动作。
+  // ⚠️ **写侧不在这里**：写产物仍归 `workbench_act` 的既有动作；本工具一次写盘都不做。
+  ctx.tools.register(defineToolLocal({
+    name: 'workbench_artifacts',
+    description: '只读查看本书产物：list 列产物（给 stage 或 path）；read 按小节标题/锚点只取一段（path+anchor）；check 验已知产物形状（kind：分片/审计/outline/style-spec/正文/前言）。路径限本书夹：..、绝对路径、符号链接逃逸一律拒。本工具不写盘；改写仍走既有动作。',
+    parameters: {
+      action: {
+        type: 'string', required: true,
+        enum: ['list', 'read', 'check'],
+        description: 'list 列产物；read 按锚点读一段；check 验形状',
+      },
+      stage: {
+        type: 'string',
+        enum: Object.keys(STAGE_ARTIFACT_FAMILIES),
+        description: 'list 用：阶段名；不给 path 时按这一站列',
+      },
+      path: {
+        type: 'string',
+        description: 'list/read/check 用：书夹相对路径（不越界；不给 path 时 check 按 kind 推导落点）',
+      },
+      anchor: {
+        type: 'string',
+        description: 'read 用：小节标题或锚点；找不到回空段，不回整篇',
+      },
+      kind: {
+        type: 'string',
+        enum: [...CHECK_KINDS],
+        description: 'check 用：产物种类',
+      },
+      chapter: {
+        type: 'number',
+        description: 'check/list 用：章号（1 基）',
+      },
+      shard: {
+        type: 'number',
+        description: 'check shard 用：分片号（1 基）',
+      },
+      book: {
+        type: 'string',
+        description: '可选：书号或书名；不传用本会话当前书',
+      },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: renderText,
+    },
+    async execute(args, exec) {
+      const sessionId = sessionIdOf(exec)
+      const action = String(args.action ?? '')
+      if (!['list', 'read', 'check'].includes(action)) {
+        throw new Error(`workbench_artifacts 的 action 只能是 list|read|check，实得「${action}」`)
+      }
+      // 错参在联网之前就拦（与既有工具同一纪律）：绝对路径／`..` 不需要先知道书夹在哪。
+      if (action === 'read') {
+        if (!isNonEmptyText(args.path)) {
+          throw new Error('read 需要 path（书夹相对路径）')
+        }
+        normalizeBookRel(args.path)
+        if (!isNonEmptyText(args.anchor)) {
+          throw new Error('read 需要 anchor（小节标题或锚点）')
+        }
+      }
+      if (action === 'check') {
+        if (!CHECK_KINDS.includes(args.kind)) {
+          throw new Error(`check 的 kind 只能是 ${CHECK_KINDS.join('|')}，实得「${String(args.kind)}」`)
+        }
+        if (isNonEmptyText(args.path)) normalizeBookRel(args.path)
+      }
+      if (action === 'list' && isNonEmptyText(args.path)) {
+        normalizeBookRel(args.path)
+      }
+
+      const link = resolveLink(ctx, config, baseUrlAtApply, deps)
+      debugLog({ stage: 'artifacts-start', action, sessionId, inProcess: link.inProcess })
+      const context = await bookContextOf(link.transport, link.base, sessionId, args.book)
+      if (context === null) {
+        return {
+          ok: true,
+          hasBook: false,
+          action,
+          sessionId,
+          message: '这个会话还没有书：先在对话里说清书名与学习目标建书，或等用户在向导里建书。',
+        }
+      }
+      const book = {
+        bookDir: context.dir,
+        contract: contractOfBookDir(context.dir),
+        bookName: typeof context.project.name === 'string' ? context.project.name : '',
+      }
+      const bookInfo = {
+        id: context.project.id,
+        name: context.project.name ?? '',
+        folder: context.project.folder ?? null,
+      }
+      try {
+        if (action === 'list') {
+          const result = listArtifacts(book, {
+            stage: isNonEmptyText(args.stage) ? args.stage : null,
+            path: isNonEmptyText(args.path) ? args.path : null,
+            chapter: Number.isSafeInteger(Number(args.chapter)) ? Number(args.chapter) : null,
+          })
+          return { ok: true, hasBook: true, book: bookInfo, ...result }
+        }
+        if (action === 'read') {
+          const result = readArtifactSection(book, args.path, args.anchor)
+          return { ok: true, hasBook: true, action, book: bookInfo, ...result }
+        }
+        const result = checkArtifact(book, {
+          kind: args.kind,
+          path: isNonEmptyText(args.path) ? args.path : null,
+          chapter: Number.isSafeInteger(Number(args.chapter)) ? Number(args.chapter) : null,
+          shard: Number.isSafeInteger(Number(args.shard)) ? Number(args.shard) : null,
+        })
+        return { ok: true, hasBook: true, book: bookInfo, ...result }
+      } catch (error) {
+        // 越界是**可解释的拒**，不是工具坏：把边界那句话原样交给模型，别包成 HTTP/IO 失败。
+        if (error?.code === ARTIFACT_PATH_ERROR) throw new Error(error.message)
+        throw error
+      }
     },
   }))
 }

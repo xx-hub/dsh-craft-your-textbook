@@ -2,7 +2,7 @@
  * 动作族模块（架构评审候选 3，2026-09-01 拆分）：actWizard
  * 共享工具来自 ../engine.js。
  *
- * ⚠️ 票 `workflow-seams/03`：interface 已收窄成**一个请求对象**
+ * interface 已收窄成**一个请求对象**
  * （`{ ctx, action, sessionId, project, body }`）并返回 `{status, json}`——
  * `_req` 与 `res` 两个传输参数都已从 interface 上消失（`res` 由 `handleAction` 那一次
  * `sendJson` 写出，落盘边界随它）。
@@ -14,21 +14,20 @@
  */
 import {
   projectsRoot,
-  projectDir,
   getParent,
 } from '../engine.js'
-import { familyOf, reject, accept } from '../action-runner.js'
+import { familyOf, accept } from '../action-runner.js'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { generateContent } from '../../content-lib.js'
 
 
 /** 动作族 · 向导：'wizard-suggest'。
- *  ⚠️ 票 `pre-gold-build/02`：同族的 `suggest-roles`（上传那一刻的角色识别）整条退役——
+ * 同族的 `suggest-roles`（上传那一刻的角色识别）整条退役——
  *  上传屏不再有「角色」这一栏，那路识别只看得到文件名；角色改由探查段开头那一趟
  *  **书级材料判定**产出（派发档 `material-survey`）。
  *  ⚠️ 这一族仍不需要 `project`（无书的动作），所以签名里**不接**它——
- *  原先写 `_project: _project` 是票 03 第 2 步留下的死绑定，与 `ActionRequest`
+ * 原先写 `_project: _project` 是那一轮第 2 步留下的死绑定，与 `ActionRequest`
  *  typedef 的 `project` 对不上；用不到就别解构。 */
 export const actWizard = familyOf('wizard', async ({ ctx: ctx, action: action, sessionId: sessionId, body: body }) => {
   switch (action) {
@@ -45,7 +44,9 @@ export const actWizard = familyOf('wizard', async ({ ctx: ctx, action: action, s
       }
       ctx.logger.info(`textbook: wizard-suggest hint=「${hint || '（空）'}」`)
       const wizardId = `wizard-${sessionId.replace(/[^a-z0-9-]/g, '-').slice(0, 40)}`
-      mkdirSync(projectDir(wizardId), { recursive: true })
+      // 向导的暂存目录**不是书**（从不进 registry）——
+      // `projectDir` 不再替未登记的 id 猜位置，这里显式落在默认目录下。
+      mkdirSync(join(projectsRoot(), wizardId), { recursive: true })
       const runtime = {
         ctx,
         demo: false,

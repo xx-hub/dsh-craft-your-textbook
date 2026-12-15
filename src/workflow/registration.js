@@ -1,5 +1,5 @@
 /**
- * 动作族 → handler 的**注册表装配**（票 contract-actions/04）。
+ * 动作族 → handler 的**注册表装配**。
  *
  * 本 module 只做一件事：把 workflow 手里那张「族 → handler」的实现表，装配成
  * 「动作 → handler」的分发表，并当场验两边的闭包。它不含任何 handler 实现，

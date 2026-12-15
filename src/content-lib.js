@@ -7,7 +7,7 @@
  *  - demo 模式：演示书的流水线占位产出（明确标注演示内容，仅用于熟悉流程）
  *  - 向导与辅助：选书建议（wizard）、每章字数建议（words）
  *    —— 这**两类**仍是宿主侧一次性子代理（快捷建议，非流水线写作）
- *    （⚠️ 票 `pre-gold-build/02` 退役了原先第三类「PDF 角色识别（roles）」：`suggestRoles()`／
+ *    （⚠️ 那一轮退役了原先第三类「PDF 角色识别（roles）」：`suggestRoles()`／
  *    `buildRolePrompt()` 整条撤掉，角色改由探查段开头的书级材料判定产出，见本文件下半段那条注）
  *
  * resources/ 方法论文件由 `workflow/engine.js` 的 buildStageBrief 通过 `readResource`（分档答案）
@@ -19,39 +19,42 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { jsonrepair } from "jsonrepair";
 import {
-	// 探查报告的**必做小节名**（票 `demo-flow-fidelity/04`）——演示夹具那份 `工作区/explore.md`
+	// 探查报告的**必做小节名**——演示夹具那份 `工作区/explore.md`
 	// 必须逐字含这几个词：验货是 `includes` 子串匹配（`src/workflow/actions/chapters.js:447-452`），
 	// 这里抄一份字面量就等于第二份会漂的词表（词表改名 → 夹具静默失配 → 演示书第一份报告
 	// 按真实口径当场 400）。小节名只此一处，派生面＝下面 `demoExplore()` 的 `index`。
 	EXPLORE_ITEM_CODE_TABLE,
 	EXPLORE_ITEM_TRUTH_CALIBRATION,
 	EXPLORE_ITEM_COMMON_ANCHORS,
-	// 票 `demo-channel-full/08`：最后检查那**五路**的身份词（`{n, scope}` 五行）——演示那五份分报告按它
+	// 最后检查那**五路**的身份词（`{n, scope}` 五行）——演示那五份分报告按它
 	// 派生（⛔ 不手抄那五个节名：抄一份，上游改一处，演示书上就会多出/少掉一路而没人响）。
 	FINAL_AUDIT_SCOPES,
-	// 票 `demo-channel-full/19`：写作规范里**机器逐字软验的那五节**——演示书那份 `style-spec.md`
+	// 写作规范里**机器逐字软验的那五节**——演示书那份 `style-spec.md`
 	// 的节标题按这张表派生（⛔ 不手抄第二份五个词：抄一份，上游加一节，演示书就少一节而没人响；
 	// 对账面在 `test-scaffold-declaration.mjs`，它从契约源文解析词来比）。
-	STYLE_SPEC_REQUIRED_SECTIONS,
+	// 读点从常量改成按体式取；演示书没有体式 ⇒ 回落同一份今天五节。
+	styleSpecRequiredSections,
 } from "./domain-rules.js";
 // 知识点卡的**复合键格式**只有生产那一处实现（`M<材料号>-<片内组:02>-<序号:02>`，三段都是 1 基正整数）
-// ——演示夹具不手抄它（票 `demo-channel-full/01`）：手抄一份，键格式一改，演示书上那张图会以
+// ——演示夹具不手抄它：手抄一份，键格式一改，演示书上那张图会以
 // 「卡的材料号认不出」的形状静默降级，而图闸对「没有图键」的书走老书那一档、接不住它。
 // ⚠️ 只取这一个纯函数：`knowledge-graph-build.js` 不 import 本文件，方向仍向下（不是环）。
 import { knowledgeCardKey } from "./workflow/knowledge-graph-build.js";
-// 票 `demo-channel-full/12`：演示书那份**合并件**要走**生产那一段拼装**（各片 ＋ 书级键 ＋ 角色表
+// 演示书那份**合并件**要走**生产那一段拼装**（各片 ＋ 书级键 ＋ 角色表
 // 的确定函数）——否则盘上那几片与合并件没有任何关系，「分片／细目」那两条就绪判据在演示书上
 // 只能靠一条 demo 分叉跳过。⚠️ 只取这一个纯函数（它自己零 import，方向仍向下、不成环）。
 import { expectedKnowledgeMap } from "./workflow/knowledge-map-assembly.js";
-// 票 `demo-channel-full/15`：**段落级**抽查意见的形状只有一处出口（那个叶子模块只 import
+// **段落级**抽查意见的形状只有一处出口（那个叶子模块只 import
 // `domain-rules`，方向仍向下、不成环）——演示书自带的那条示例从它派生，⛔ 不在这里手抄第二份
 // （抄一份，真书那一支加字段／改 `status` 取值时演示这条不会跟着动，而演示书上没有闸接得住）。
 import { paragraphOpinion } from "./workflow/engine/labels.js";
 
+import { stripFrontmatter } from './frontmatter.js'
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const RESOURCES_DIR = join(HERE, "..", "resources");
 
-/** 读 vendored 方法论文件：**一次问答、答案分档**（票 `resource-read-result/01`）。
+/** 读 vendored 方法论文件：**一次问答、答案分档**。
  *
  *  - 读到了：`{ ok: true, text }`
  *  - 读不出：`{ ok: false, rel, reason }`（`rel` 让人拿得到「谁缺的」，`reason` 只进诊断文案）
@@ -82,7 +85,8 @@ export function readResource(rel) {
 		) {
 			return { ok: true, text: cached.text };
 		}
-		const text = readFileSync(p, "utf8");
+		// 语料可带 frontmatter（ADR-0060）：机器读到的永远是正文，条目元数据归技能层。
+		const text = stripFrontmatter(readFileSync(p, "utf8"));
 		resourceCache.set(rel, {
 			mtimeMs: stat.mtimeMs,
 			size: stat.size,
@@ -205,12 +209,12 @@ function parseJsonLoose(raw) {
 
 // ── 演示模式 · 流水线占位产出（仅 demo 书） ────────────────────────────────
 
-// ── 演示夹具的**叙述口径**（票 demo-flow-fidelity/03、02）────────────────────
+// ── 演示夹具的**叙述口径**（那一轮的两条）────────────────────
 //
 // ⚠️ 这是**演示夹具的用词／结构口径**，不是产品词表（产品词表在 `src/ui/` 与 `resources/`，
-//    界面判定线见 `CONTEXT.md`「界面用词表」）。它只服务这一件事：演示书里几处叙述面
-//    本来各写各的字面量，改一处必漏另一处（2026-10-07 只读审计 C3/C4/C7/C8，票 03；
-//    以及 C1/C2/C5 的**章数**那一半（C6 旧下限那条已随章数上下限取消而退役），票 02——
+//    界面判定线见 `GLOSSARY.md`「界面用词表」）。它只服务这一件事：演示书里几处叙述面
+//    本来各写各的字面量，改一处必漏另一处（2026-10-07 只读审计 C3/C4/C7/C8，那一轮；
+//    以及 C1/C2/C5 的**章数**那一半（C6 旧下限那条已随章数上下限取消而退役），那一轮——
 //    见下面 `DEMO_CHAPTERS`）。
 //    所以下面每一处字面量都从这几个常量派生，派生面＝demoExplore / demoGateProposal /
 //    demoGoldChapter / demoOutline 这四个函数。
@@ -218,13 +222,13 @@ function parseJsonLoose(raw) {
 // 共用判据件的期望值也从这里取（`test-demo-fixtures.mjs` import 本文件），
 // 不另抄一份口径。
 //
-// 票 `demo-flow-fidelity/04` 再补一件：`demoExplore()` 的 `index` 要含**探查必做小节**那三节
+// 那一轮再补一件：`demoExplore()` 的 `index` 要含**探查必做小节**那三节
 // （名字从 `domain-rules.js` 的 `EXPLORE_ITEM_*` import，见文件头的 import 注释）。
 
 /** 演示夹具里材料的叫法。跟**知识地图**那一侧（`materials[]` 是产物、也是给主笔看的交办文本）。 */
 export const DEMO_MATERIAL_TERM = "资料";
 
-/** 演示夹具里唯一那份源的编号（与 demoExplore 的 `materials[].num:1` 同一份，票 01 的 Q6＝甲）。 */
+/** 演示夹具里唯一那份源的编号（与 demoExplore 的 `materials[].num:1` 同一份，当时的 Q6＝甲）。 */
 export const DEMO_MATERIAL_NUM = 1;
 
 /** 「资料1」/「资料1：数的认识部分」——演示夹具里每一处 source 引用都走这一个出口。 */
@@ -234,7 +238,7 @@ export function demoMaterialRef(part) {
 }
 
 /**
- * 演示书那份**材料判定产物**（`工作区/材料判定.json`）里的角色（票 `demo-channel-full/11`）。
+ * 演示书那份**材料判定产物**（`工作区/材料判定.json`）里的角色。
  *
  * ⚠️ **一个常量、两个用途**：判定产物那一行，与合并件 `materials[]` 条目上那一格。
  * 真书上这两处的值**只有一处出处**——判定产物；机器在交工那一刻按 `num` 把它并进合并件
@@ -255,7 +259,7 @@ export const DEMO_MATERIAL_BASIS =
 	"演示夹具里唯一一份源，封面署名是「学生用书」（演示占位：不作真伪判断）";
 
 /**
- * 合并件 `materials[].standing`（**材料分量声明**）那一句（票 `demo-channel-full/13`）。
+ * 合并件 `materials[].standing`（**材料分量声明**）那一句。
  *
  * 真书上这一句由各精读小助手写在**分片**里（`工作区/knowledge-map-NN.json` 的 `materials[].standing`）、
  * 机器在交工那一刻并进合并件；演示通道的合并件是夹具**整份给的**、不走那条拼装路 ⇒ 这里用同一个常量
@@ -285,7 +289,7 @@ export function demoMaterialJudgment(nums) {
 }
 
 /**
- * 演示书的站 3 目标（票 `confirm-points-redesign-build/05`）——**站 2 拍板之后另跑的那一趟**的产物。
+ * 演示书的站 3 目标——**站 2 拍板之后另跑的那一趟**的产物。
  *
  * 演示通道零 LLM ⇒ 这一趟的「产出」是一份确定性夹具，与 `demoKnowledgeShard`／
  * `demoMaterialJudgment` 同一口径：名字、形状、版本规则（{@link GOAL_DOC_RE} 那一族）与真书
@@ -304,6 +308,49 @@ export function demoGoals(goal) {
 
 /** 章节板块链的**唯一**顺序（关卡 2 提案标题／关卡 3 提案摘要／`styleSpec` 三处共用）。 */
 export const DEMO_SECTION_STEPS = Object.freeze(["概念", "例题", "易错点", "小练习"]);
+
+/**
+ * 演示书 `values.boards` 那一格要写的**编号数组**（期一实施那一轮）。
+ *
+ * 那一轮决定 8：演示书**也**写这一格，而 slug 与清单**都从** {@link DEMO_SECTION_STEPS}
+ * 派生——⛔ 不手抄那四个词（抄一份，改板块链时这一格不跟着变，而演示刚好把新功能藏起来）。
+ * 书内自造板块的命名空间是 `book/<slug>`（那一轮决定 1），slug ＝ 那张卡的文件名去 `.md`。
+ *
+ * @param {readonly string[]} [steps] 板块链（缺省＝生产那一份 `DEMO_SECTION_STEPS`；判据用它现算期望值）
+ * @returns {string[]} `['book/概念', …]`
+ */
+export function demoBoardIds(steps = DEMO_SECTION_STEPS) {
+	return steps.map((step) => `book/${step}`);
+}
+
+/**
+ * 演示夹具卡的**正文**（一张卡对一个板块链里的词；期一实施那一轮）。
+ *
+ * ⚠️ 正文里这句「演示夹具，不是用户写的」是**票面 AC**（那一轮决定 3 末句：
+ * 与演示书自带示例留言同口径）——它是**人读**的如实声明，机器不判它（谁是夹具由**落点**判：
+ * 这四张卡只写进**演示书自己的** `模式库/自定义/`，⛔ 不进 `resources/references/patterns/`
+ * 那份内置库——内置库的卡是真资产（份数按 `boards.json` 现数，⛔ 别背数字），混进四张夹具会让
+ * 身份表当场多出四行）。
+ *
+ * H1 逐字是那个板块词：`book/<slug>` 的 label 取卡的 H1（那一轮决定 3），
+ * 于是演示书基线里的名字与它章正文的四个 `##` 标题是同一串词。
+ *
+ * @param {string} step 板块链里的一个词
+ * @returns {string}
+ */
+export function demoPatternCardText(step) {
+	return `# ${step}
+
+## 解决的教学问题
+演示书每一章都要有「${step}」这一段，让全书按「${DEMO_SECTION_CHAIN}」的固定节奏走。
+
+## 什么时候用
+演示书的每一章（零 LLM、确定性回放）。
+
+> **演示夹具，不是用户写的**：这张卡由演示书建档时按板块链自动生成（期一实施那一轮），只为让 \`values.boards\` 这一格在演示通道里也有内容；
+> 它不是你粘贴描述让 AI 分析出来的模式卡，也不代表任何 AI 判断。
+`;
+}
 
 /** 板块链的箭头写法（三处逐字相同，判据按子串比对）。 */
 export const DEMO_SECTION_CHAIN = DEMO_SECTION_STEPS.join(" → ");
@@ -329,7 +376,7 @@ export function demoSectionMinutesText() {
 
 /**
  * 演示书的**章级骨架**——「这本书有几章、各叫什么、各写什么」的**唯一**一份事实
- * （票 `demo-flow-fidelity/02`；2026-10-07 只读审计 C1「四处章数不同」、C2「关卡 3 列的
+ * （2026-10-07 只读审计 C1「四处章数不同」、C2「关卡 3 列的
  * 第 3／4／5 章 乘法／除法／混合运算既不在知识地图、也不在章节安排里」）。
  *
  * 派生面（改这里，下面这几处跟着走，**别在别处再抄一份章名或章数**）：
@@ -341,7 +388,7 @@ export function demoSectionMinutesText() {
  *
  * ⚠️ 有意**不**把知识地图的 `knowledgePoints[].title` 也收到这份骨架里：那是**另一处**事实，
  * `test-collab-replay.mjs` 的 `checkDemoPointsCaliber` 正是拿两边互对（`chapterSuggestion[].points`
- * 逐字命中 `knowledgePoints[].title`）。两边同源＝判据变成自证（`dev-gate-scan/17` 那个病）。
+ * 逐字命中 `knowledgePoints[].title`）。两边同源＝判据变成自证（判据与被判物同源那个病）。
  * 今天两边的字面量恰好相同——那是这条判据要**守着**的，不是要**抹平**的。
  */
 export const DEMO_CHAPTERS = Object.freeze([
@@ -365,7 +412,7 @@ export const DEMO_CHAPTERS = Object.freeze([
 	}),
 ]);
 
-/** 演示书的章数——**派生**自 `DEMO_CHAPTERS`，不手写第二份数（票 01 裁决：骨架维持 3 章）。 */
+/** 演示书的章数——**派生**自 `DEMO_CHAPTERS`，不手写第二份数（那次裁决：骨架维持 3 章）。 */
 export const DEMO_CHAPTER_COUNT = DEMO_CHAPTERS.length;
 
 /** 「第1章 数的认识 → 第2章 加减法 → …」——关卡 3 提案摘要里那串章名（派生自 `DEMO_CHAPTERS`）。 */
@@ -374,7 +421,7 @@ export function demoChapterChainText() {
 }
 
 /**
- * 演示书自带的一条**抽查意见**（票 `demo-channel-full/06`）。
+ * 演示书自带的一条**抽查意见**。
  *
  * ## 为什么演示书要自带一条
  *
@@ -415,11 +462,11 @@ export function demoChapterReviews() {
 }
 
 /**
- * 演示书自带的一条**段落级**抽查意见（票 `demo-channel-full/15`）——「抽查意见」这一族的**另一半**。
+ * 演示书自带的一条**段落级**抽查意见——「抽查意见」这一族的**另一半**。
  *
- * ## 为什么票 06 那一半不够
+ * ## 为什么那一轮那一半不够
  *
- * 票 06 补的是**整章**意见（带 `comment` 的那一族：`meta.pendingReviews` 里 `kind == null` 的那些）。
+ * 那一轮补的是**整章**意见（带 `comment` 的那一族：`meta.pendingReviews` 里 `kind == null` 的那些）。
  * 段落级的那一族**另有一副脸**：真书上用户在「全章过目」那一段把鼠标停在某一章正文的某一段上，
  * 点旁那三键（😕／🗑／✏️）⇒ 意见带 `kind` ＋ `target{para,hint}` 落进 `pendingReviews` ⇒
  * **正文装订线上标出 `#N ✏️`**（`src/ui/gold-table.js` 的 `marked`）、意见列表里也一行。
@@ -449,7 +496,7 @@ export const DEMO_CHAPTER_OPINIONS = Object.freeze([
  * 上面那张表 → `meta.pendingReviews` 的**段落级**条目（形状引**生产那一份出口**
  * `workflow/engine/labels.js` 的 `paragraphOpinion`，⛔ 不在这里手抄第二份）。
  *
- * `at` 由**调用方**传（照票 10 的口径：⛔ 不在夹具里编一个时间）。
+ * `at` 由**调用方**传（照当时的口径：⛔ 不在夹具里编一个时间）。
  *
  * ⚠️ **段号（`target.para`）与正文排版的耦合**：第 1 段是 `DEMO_MARK` ＋ 章标题那一行，
  * 正文四节各占一段、顺序与 {@link DEMO_SECTION_STEPS} 一致（生成侧两份模板：本文件的
@@ -488,7 +535,7 @@ export function demoChapterOpinions(at) {
 }
 
 /**
- * 演示书自带的**示例留言**（票 `demo-channel-full/10`）。
+ * 演示书自带的**示例留言**。
  *
  * 病：演示通道没有用户留言 ⇒ `meta.pendingInterventions` 恒空 ⇒ 顶栏那颗 `📮 留言(N)`
  * （`src/ui/panels.js` 的 `TopBar` 只在 `pendingCount > 0` 时渲染）与 `IntervenePanel` 在演示书上
@@ -522,7 +569,7 @@ export function demoInterventions(at) {
 export const DEMO_INTERVENTION_IDS = Object.freeze(DEMO_INTERVENTIONS.map((row) => row.id));
 
 /**
- * 演示书自带的**示例风格线**（票 `demo-channel-full/10`），**连同它终检那一刻的去向**。
+ * 演示书自带的**示例风格线**，**连同它终检那一刻的去向**。
  *
  * ## 为什么「风格线」与「它的去向」写在**一张表**里
  *
@@ -583,7 +630,7 @@ export function demoStyleDisposals() {
 }
 
 /**
- * 演示书的**知识点与图上那些卡**的同一份事实源（票 `demo-channel-full/01`）。
+ * 演示书的**知识点与图上那些卡**的同一份事实源。
  *
  * ## 为什么知识点与卡写在**一张表**里
  *
@@ -607,7 +654,7 @@ export const DEMO_KNOWLEDGE = Object.freeze([
 		title: "数的认识",
 		sourcePart: "数的认识",
 		summary: "数与运算的基础概念",
-		// 票 `pipeline-wiring-gaps/06`：difficulty 有登记取值域（domain-rules
+		// difficulty 有登记取值域（domain-rules
 		// 的 KNOWLEDGE_POINT_DIFFICULTY：基础/重点/难点/进阶）——夹具原写「低」是出域值
 		// （只靠界面兜底灰兜着），改成域内值；顺带给「重点」「难点」两格补知识地图语境样本
 		//（原先这两格全仓零样本，钉在 test-knowledge-difficulty.mjs）。
@@ -643,7 +690,7 @@ export const DEMO_KNOWLEDGE = Object.freeze([
  *
  * ⚠️ 两条 `prereq` 连成 `1 → 2 → 3` 的链，**不补** `1 → 3` 的 `prereq`——那一条正是传递约简要删掉的；
  * 另有一条 `see-also` 走另一套线型，顺带让「链高亮只走 `prereq`」这件事在演示书上也看得见
- *（`CONTEXT.md`「有向无环（DAG）」：`alias`／`see-also` 不在无环的作用域内）。
+ *（`GLOSSARY.md`「有向无环（DAG）」：`alias`／`see-also` 不在无环的作用域内）。
  */
 export const DEMO_GRAPH_EDGES = Object.freeze([
 	Object.freeze({ from: 1, to: 2, kind: "prereq", confidence: "强", reason: "先认数、再谈加减——不认数就读不懂算式" }),
@@ -687,7 +734,7 @@ function demoKnowledgeEdges() {
 }
 
 /**
- * 演示书那份**知识地图分片**（`工作区/knowledge-map-NN.json`，票 `demo-channel-full/12`）。
+ * 演示书那份**知识地图分片**（`工作区/knowledge-map-NN.json`，那一轮）。
  *
  * ## 病与它治的方式
  *
@@ -703,7 +750,7 @@ function demoKnowledgeEdges() {
  *     （`domain-rules.okMaterialNumbers(meta.sources)`），与生产那条硬闸同一份口径。
  *  2. **`materials[]` 条目上⛔ 不写 `role`／`basis`**：那两格的唯一住处是 `工作区/材料判定.json`，
  *     真书上机器在拼装那一刻按 `num` 把它们并进去（`expectedBlockFor` 的第三个输入）。夹具若自己
- *     也写一份，就是**同一个事实的第二处住处**——正是票 11 花力气拆掉的那种病。
+ *     也写一份，就是**同一个事实的第二处住处**——正是那一轮花力气拆掉的那种病。
  *  3. **形状过生产的 `shardShapeProblems`**：`knowledgePoints` 必须是数组（那是它唯一的必交项）。
  *     `cards`／`edges` 两键**每片都要有**（契约二：「一条边都没判出来时写空数组，⛔ 不许省掉这个键」）。
  *
@@ -726,7 +773,7 @@ export function demoKnowledgeShard(nums) {
 		num: list[0],
 		materials: list.map((num) => ({
 			num,
-			// 票 `demo-channel-full/13`：分量声明那一句住在常量里（真书上它来自本片自己的 `materials[]`）。
+			// 分量声明那一句住在常量里（真书上它来自本片自己的 `materials[]`）。
 			standing: DEMO_MATERIAL_STANDING,
 			sections: [
 				{
@@ -758,7 +805,7 @@ export const DEMO_READING_SECTIONS = Object.freeze([
 ]);
 
 /**
- * 演示书那份**精读细目**（`工作区/细目/精读-NN.md`，票 `demo-channel-full/12`）。
+ * 演示书那份**精读细目**（`工作区/细目/精读-NN.md`，那一轮）。
  *
  * 真书上这是那一路精读小助手的**主产物**（派发契约一：至少四段——结构骨架／角色与权威层级／
  * 知识点细目／教学线索与坑）；演示通道没有「精读小助手」这回事 ⇒ 这份只能是**占位**。
@@ -767,7 +814,7 @@ export const DEMO_READING_SECTIONS = Object.freeze([
  *
  * 演示通道零 LLM：这份细目**不是**「AI 读完了这份材料」的结论。所以逐段写的都是
  * 「真书上这一节由那个精读小助手写 ＋ 演示通道不做这一步 ＋ 为什么」，而不是编一篇像样的细读笔记
- * （照票 11 的 `basis`／票 13 的 `standing`／票 19 的那五节同一路数：**没做的那一步就写清没做**）。
+ * （照当时的 `basis`／当时的 `standing`／当时的那五节同一路数：**没做的那一步就写清没做**）。
  * 唯一的例外是第 3 段：它列的是 `DEMO_KNOWLEDGE` 那张表里**演示夹具真声明过**的三条知识点
  * （表格形状按契约，读数是演示通道自己的）。
  *
@@ -823,12 +870,12 @@ ${rows.join("\n")}
 }
 
 /**
- * 演示书那份**合并件**（`工作区/knowledge-map.json`，票 `demo-channel-full/12`）。
+ * 演示书那份**合并件**（`工作区/knowledge-map.json`，那一轮）。
  *
  * 真书上它不是谁写出来的，而是**算出来的**：机器在交工那一刻按
  * `knowledge-map-assembly.expectedKnowledgeMap(各片, 书级键, 角色表)` 把盘上那几片拼成一份
  * （各片在前、书级键在后、材料判定的 `num → {role, basis}` 表按分片号并进 `materials[]`）。
- * 票 12 之前演示支是**手写一整份**，盘上那几片与它没有任何关系；本函数把「演示那一份片 ＋ 那几件书级
+ * 此前演示支是**手写一整份**，盘上那几片与它没有任何关系；本函数把「演示那一份片 ＋ 那几件书级
  * ＋ 那张角色表」喂给**同一段生产拼装** ⇒ 合并件与盘上那几片**同一处出处**。
  *
  * ## ⚠️ 为什么这个出口要放在这里（而不是让调用方各拼一遍）
@@ -872,7 +919,7 @@ export function demoMergedKnowledgeMap(nums, roleCell) {
  * - `teachingFocus`／`chapterSuggestion`：**逐字搬运族**（机器一个字不改，只搬进合并件）；
  * - `edges`：**拼接族**，且**书级这一端是空的**——演示书那三条边都写在分片里，
  *   生产把它接在分片那份**后面**（这里给成三条就会变成「多印了一遍」）。
- * - `readerSlices`（票 `reader-cognition-boundary-build/01`）：**拼接族**的第 2 个键（书的「片」，
+ * - `readerSlices`：**拼接族**的第 2 个键（书的「片」，
  *   读者情况问卷外层的作答单位）——演示书只有三张卡，按**读者语域**切成两片（认数/加减法 vs
  *   应用题）；成员从 {@link DEMO_KNOWLEDGE} 派生（⛔ 不在别处再写一份标题）。
  *   ⚠️ 这是**演示夹具的片**，不是真让 AI 分过的语域（零 LLM）——它只证明「生产那一段拼装会在场」。
@@ -880,13 +927,13 @@ export function demoMergedKnowledgeMap(nums, roleCell) {
 function demoBookLevel() {
 	return {
 		teachingFocus: ["重点：概念清晰", "难点：应用题理解"],
-		// 票 demo-flow-fidelity/02：原先只有 1 条（审计 C5：知识点 3 条、outline 3 章，
+		// 原先只有 1 条（审计 C5：知识点 3 条、outline 3 章，
 		// 这里只建议 1 章）。补齐到与 `DEMO_CHAPTERS` 同构的 3 条：条数与章名都从那份骨架派生，
-		// 不再手写第二份章名清单。⚠️ 2026-10-27 起章数上下限都不判（`stage3-hard-limits/02`，
+		// 不再手写第二份章名清单。⚠️ 2026-10-27 起章数上下限都不判（
 		// 1 章也合法），3 章仍是演示骨架的有意取值，与真实书的章数政策无关。
-		// `points` 走票 01 的 **title 单键口径**——这里写的是 `DEMO_CHAPTERS[].title`，
+		// `points` 走当时的**title 单键口径**——这里写的是 `DEMO_CHAPTERS[].title`，
 		// 它是否逐字命中 `knowledgePoints[].title` 由回放测试逐条互对（有意不在这里同源）。
-		// 票 pipeline-wiring-gaps/14：`points` 每一项逐字命中 `knowledgePoints[].title`
+		// `points` 每一项逐字命中 `knowledgePoints[].title`
 		//（id 留在 knowledgePoints 上，但不接进比对环；把 points 写成 id 会被 `test-collab-replay`
 		// 的 points 口径判据点名）。
 		chapterSuggestion: DEMO_CHAPTERS.map((chapter) => ({
@@ -895,7 +942,7 @@ function demoBookLevel() {
 			points: [chapter.title],
 		})),
 		edges: [],
-		// 票 `reader-cognition-boundary-build/01`：片的形状＝`[{name, description?, members:[知识点 title]}]`；
+		// 片的形状＝`[{name, description?, members:[知识点 title]}]`；
 		// 成员**从 DEMO_KNOWLEDGE 派生**（`title` 口径与剔除记录同一身份，⛔ 不是 kp.id）。
 		readerSlices: [
 			{
@@ -938,7 +985,7 @@ function demoExplore() {
 ## ${EXPLORE_ITEM_COMMON_ANCHORS}
 - 贯穿案例"小明学数学"跨全书各章复用；每章按"${DEMO_SECTION_CHAIN}"四段式组织（板块链与关卡提案同一份口径）。
 `,
-		// ── 票 `demo-channel-full/12`：这里交的是**一片分片**，不是合并件 ────────────────────
+		// ──：这里交的是**一片分片**，不是合并件 ────────────────────
 		//
 		// 真书上合并件是机器按各片拼出来的（`src/workflow/knowledge-map-assembly.js` 的
 		// `expectedKnowledgeMap(各片, 书级键, 角色表)`）：盘上那几片**在前**、主笔交的书级键**在后**、
@@ -949,7 +996,7 @@ function demoExplore() {
 		// `knowledgePoints`／`cards`／`edges` 都还是 `DEMO_KNOWLEDGE` 那一张表的派生。
 		shard: demoKnowledgeShard([DEMO_MATERIAL_NUM]),
 		// 书级键（**逐字搬运族**：机器一个字不改，只搬）＋ 图与片那两条**拼接族**的键。
-		// 票 `demo-channel-full/01`：图的两个键——**要么都在、要么都不在**（生产那条口径见
+		// 图的两个键——**要么都在、要么都不在**（生产那条口径见
 		// `src/ui/machine-product-folds.js` 的 `knowledgeGraphOf`）。演示书今天是有图的书：
 		// 探查确认卡上那块只读图会画出来，图上那两下走 `graph-opinion`（第三条「意见」通路）。
 		// ⚠️ 内容住在 {@link demoBookLevel}（与 {@link demoMergedKnowledgeMap} 同一处出处）。
@@ -971,7 +1018,7 @@ function demoGateProposal(_runtime, params) {
 				'每章按四段式组织：先讲清概念（配生活例子），再给 2-3 个由浅入深的例题，然后专门讲"最容易错的地方"，最后放 5 道小练习（带答案）。\n叙述上用一个"小明学数学"的贯穿案例串起全书，降低理解门槛。',
 		},
 		3: {
-			// 票 demo-flow-fidelity/02：章数与章名串从 `DEMO_CHAPTERS` 派生（原先写死「6 章」＋
+			// 章数与章名串从 `DEMO_CHAPTERS` 派生（原先写死「6 章」＋
 			// 「第3／4／5章 乘法／除法／混合运算」六章，而章节安排只有 3 章，审计 C1／C2）。
 			title: `AI 提议：全书 ${DEMO_CHAPTER_COUNT} 章、每章约 ${DEMO_CHAPTER_MINUTES} 分钟学完`,
 			summary:
@@ -980,21 +1027,28 @@ function demoGateProposal(_runtime, params) {
 	};
 	const entry = base[String(gate)];
 	if (entry === undefined) throw new Error(`未知拍板序号: ${gate}`);
+	// ── 期一实施：第 2 关的提案带**结构化值** ──────────────
+	// 它走的是**生产那一条写通道**（提案 → `gate-decide` → `工作区/决策/05.json` 的 `values`），
+	// 清单从 {@link demoBoardIds} 派生 ⇒ 演示书在第 2 关拍板那一刻真的把这一格写进去。
+	// ⚠️ 拍板那一步 `gates.js` 只透传**提案里带进来的** `values` ⇒ 这里不带，拍板会把建档
+	// 那一刻写的那一格覆盖成「没有值」（演示刚好把新功能藏起来）。
+	const values = String(gate) === "2" ? { boards: demoBoardIds() } : undefined;
 	return {
 		title: `${entry.title}（演示·v${version}）`,
 		summary: entry.summary,
 		detail: `${DEMO_MARK}\n完整方案正文（演示）：\n${entry.summary}\n\n章节级细节表格……`,
+		...(values === undefined ? {} : { values }),
 	};
 }
 
 /**
- * 演示书的**写作规范**（`工作区/style-spec.md`，票 `demo-channel-full/19`）。
+ * 演示书的**写作规范**（`工作区/style-spec.md`，那一轮）。
  *
- * 票 19 之前这一份是**一行占位**（`# style-spec（演示）` ＋ 一句板块与口吻），**一个节标题都没有**
+ * 此前这一份是**一行占位**（`# style-spec（演示）` ＋ 一句板块与口吻），**一个节标题都没有**
  * ——用户在演示书上看到的「写作规范」是个空壳；而真书那一份由执笔小助手按「写作规范十九项契约」写，
  * `stage-submit(gold)` 还会逐字软验其中五节的标题在场（缺了拦下让 AI 补全）。
  *
- * ⚠️ 三条纪律（都写在票 `19` 的票面上）：
+ * ⚠️ 三条纪律（都写在当时的票面上）：
  *  1. **节标题只从生产那份表来**（`STYLE_SPEC_REQUIRED_SECTIONS`）：⛔ 不在这里手抄第二份五个词。
  *     表里出现一个本文件没写正文的标题 ⇒ 生成侧**当场抛**（静默落一份空壳正是本票要治的病）。
  *  2. **正文说真话**：演示通道零 LLM——真做过的那一步照实写，演示**不做**的那一步就逐字写
@@ -1042,7 +1096,7 @@ export const DEMO_STYLE_SPEC_BODIES = Object.freeze({
 
 /** 生成侧自检：生产那份表里**哪几节没有非空正文**（齐全时返回空数组）。 */
 export function demoStyleSpecMissingBodies(bodies = DEMO_STYLE_SPEC_BODIES) {
-	return STYLE_SPEC_REQUIRED_SECTIONS.filter((heading) => {
+	return styleSpecRequiredSections(null).filter((heading) => {
 		const body = bodies?.[heading];
 		return typeof body !== "string" || body.trim() === "";
 	});
@@ -1054,10 +1108,10 @@ export function demoStyleSpec() {
 	if (missing.length > 0) {
 		throw new Error(
 			`演示写作规范缺这几节的正文：${missing.join("、")}（契约新增了必须软验的节标题，而 DEMO_STYLE_SPEC_BODIES 没跟上）` +
-				"——⛔ 别用占位正文糊过去，也别静默少落一节（那正是票 demo-channel-full/19 要治的空壳病）。",
+				"——⛔ 别用占位正文糊过去，也别静默少落一节（那正是那一轮要治的空壳病）。",
 		);
 	}
-	const sections = STYLE_SPEC_REQUIRED_SECTIONS.map(
+	const sections = styleSpecRequiredSections(null).map(
 		(heading) => `## ${heading}\n${DEMO_STYLE_SPEC_BODIES[heading].trim()}`,
 	);
 	return `${DEMO_MARK}\n# style-spec（演示）\n\n> 这一份由**演示通道**按真书的形制生成（零 LLM、确定性）：节标题与真书那份**同一套**，\n> 正文是演示内容。真书上这份规范由执笔小助手按「写作规范十九项契约」写，机器会逐字软验其中**五节**的标题在场。\n\n${sections.join("\n\n")}\n`;
@@ -1076,7 +1130,8 @@ function demoGoldChapter(_runtime, params) {
 		chapter: `${DEMO_MARK}\n# 第1章 数的认识（最佳范例·演示）\n\n## 概念\n数是用来数东西的符号……\n\n## 例题\n例1 ……\n\n## 易错点\n不要把 0 和"没有"搞混……\n\n## 小练习\n1. ……（答案：……）${redoSection}`,
 		audit: {
 			passed: true,
-			issues: [{ level: "提示", status: "open", text: "演示章未做真实审计" }],
+			// 与 `demoChapterAudit()` 同一档：演示观察不进账本、不阻断章 done（`tracked:false` 只许提示级）。
+			issues: [{ level: "提示", status: "open", tracked: false, text: "演示章未做真实审计" }],
 		},
 	};
 }
@@ -1089,12 +1144,14 @@ function demoChapterWrite(_runtime, params) {
 function demoChapterAudit() {
 	return {
 		passed: true,
-		issues: [{ level: "提示", status: "open", text: "演示章未做真实审计" }],
+		// `tracked:false`：这是「演示通道没做真审计」的一句**观察**，不是待修条目——
+		// 它不进账本、不阻断章 done（与真书「提示级观察可以不进账本」同一档语义）。
+		issues: [{ level: "提示", status: "open", tracked: false, text: "演示章未做真实审计" }],
 	};
 }
 
 /**
- * 演示书的**进度账本**（`工作区/progress.md`，票 `demo-channel-full/04`）。
+ * 演示书的**进度账本**（`工作区/progress.md`，那一轮）。
  *
  * 真书上它是主笔 AI 一边干一边补的**中间件**（交办文本逐字：「维护 `工作区/progress.md`
  * （每章一行：写完/审计/验货）」），中途换人／重做时拿它当参照；`domain-rules` 的
@@ -1129,7 +1186,7 @@ ${lines.join("\n")}
 }
 
 /**
- * 演示书的**最后检查 · AI 自查报告**全文（票 `demo-channel-full/08`）。
+ * 演示书的**最后检查 · AI 自查报告**全文。
  *
  * 它是账本事件 `textbook/ai-report` 的 `data.report`——**不落盘**（与真书同一条口径：自查报告随交工上送、
  * 逐字进那一笔），认可卡上那块报告正文读的就是它（`src/ui/view-rules.js` 的 `aiReport`）。
@@ -1155,7 +1212,7 @@ function demoFinalSelfReport() {
 }
 
 /**
- * 演示书的**五份分查报告**（票 `demo-channel-full/08`）。
+ * 演示书的**五份分查报告**。
  *
  * 真书上这五份由**五个上下文干净的小助手**各自读全书后自落（`FINAL_AUDIT_SCOPES` 那五路），
  * 机器再把它们的**条目并集**拼成 `工作区/报告/final-summary.md`。演示通道不派真小助手 ⇒ 这里按
@@ -1230,14 +1287,14 @@ function demoMergeBook(_runtime, params) {
 }
 
 function demoOutline() {
-	// 票 pipeline-wiring-gaps/14：outline 提交按 engine.js outline 段 brief 带 `points`，
-	// 每项按票 01 裁决的 **title 单键口径**（`knowledgePoints[].id` 不接进比对环）。
-	// 票 demo-flow-fidelity/02：章名/章数/细目全部从 `DEMO_CHAPTERS` 派生（原先这份清单是
+	// outline 提交按 engine.js outline 段 brief 带 `points`，
+	// 每项按那次裁决的 **title 单键口径**（`knowledgePoints[].id` 不接进比对环）。
+	// 章名/章数/细目全部从 `DEMO_CHAPTERS` 派生（原先这份清单是
 	// 第二处手写的章名事实，与 `explore.md`「共 6 章」、关卡 3 的六章串三处不同口径）。
 	// `points` 取的是 `DEMO_CHAPTERS[].title`，与知识地图 `knowledgePoints[].title` 是**两份**
 	// 字面量——靠 `test-collab-replay.mjs` 的 `checkDemoPointsCaliber` 逐项互对（缺字段/id 口径即红），
 	// 有意不从知识地图派生（同源即自证，理由见 `DEMO_CHAPTERS` 的注释）。
-	// `source` 仍走 `demoMaterialRef()`（票 03 收口的引用出口：本书只有 1 份源，票 01 的 Q6＝甲；
+	// `source` 仍走 `demoMaterialRef()`（那一轮收口的引用出口：本书只有 1 份源，当时的 Q6＝甲；
 	// 原先第 3 章那句「材料2：应用题部分」是凭空来的编号，审计 C3）。
 	return {
 		chapters: DEMO_CHAPTERS.map((chapter) => ({
@@ -1253,10 +1310,10 @@ function demoOutline() {
 // ── 选书向导 / 字数建议（真实子代理） ────────────────────────────────────
 
 // 规则兜底 guessRoleFromName 与角色五分类（原 ROLE_LIST）收编在 ./domain-rules.js。
-// ⚠️ 票 `pre-gold-build/02`：**「角色识别」这一路整条退役**——原先这里的 `buildRolePrompt()`／
-// `suggestRoles()` 是上传那一刻那路「只看文件名猜角色」的 AI 识别（票 `pipeline-wiring-gaps/04`
+// ⚠️ **「角色识别」这一路整条退役**——原先这里的 `buildRolePrompt()`／
+// `suggestRoles()` 是上传那一刻那路「只看文件名猜角色」的 AI 识别（那一轮
 // 给它加过枚举派生）。角色改由探查段开头的**书级材料判定**产出（派发档 `material-survey`，
-// 口径见 `.scratch/pre-gold-processes/issues/11` 的 §6 第 1 行）⇒ 这条流水线没有消费者了。
+// 口径见 git 历史里那一轮的收口记录 的 §6 第 1 行）⇒ 这条流水线没有消费者了。
 
 // 书名/目标净化：LLM 偶尔给 name 加「开始：」「书名：」等口水前缀，后端源头剥掉。
 // 前端 pickSuggestion（event-cards.js）另有兜底剥离，防其他来源漏网。
@@ -1507,13 +1564,13 @@ export async function generateContent(runtime, kind, params = {}) {
 			return pipeline(demoChapterWrite);
 		case "audit":
 			return pipeline(demoChapterAudit);
-		// 票 `demo-channel-full/04`：演示书的进度账本（`工作区/progress.md`）——真书上由主笔 AI
+		// 演示书的进度账本（`工作区/progress.md`）——真书上由主笔 AI
 		// 一边干一边补，这里按**同一形状**造一份（内容侧只排版，事实由 `engine.js` 铺章那一段传进来）。
 		case "progress":
 			return pipeline(demoProgressLedger);
 		case "merge":
 			return pipeline(demoMergeBook);
-		// 票 `demo-channel-full/08`：最后检查那两件（自查报告 ＋ 五份分查）——真书上分别由主笔与五个
+		// 最后检查那两件（自查报告 ＋ 五份分查）——真书上分别由主笔与五个
 		// 小助手产，演示通道在这里造占位件；「谁把它写进盘／写进账本」在 `engine.js` 的终检支。
 		case "final-report":
 			return pipeline(demoFinalSelfReport);

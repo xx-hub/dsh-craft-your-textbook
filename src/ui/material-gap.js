@@ -1,6 +1,6 @@
 /**
- * 材料准备那一步的**逐源表态面**（票 `mineru-formats/03` · ADR-0028 决策 3 ·
- * `CONTEXT.md`「材料缺口」）。
+ * 材料准备那一步的**逐源表态面**（ADR-0028 决策 3 ·
+ * `GLOSSARY.md`「材料缺口」）。
  *
  * ## 它为什么必须长在这里
  *
@@ -18,15 +18,15 @@
  *
  * ## 三条不许越界的边界
  *
- * 1. **逐源，不是批次**：这里每一行只讲**这一份**（`CONTEXT.md`「材料缺口」的 ⚠️ 那条）——
+ * 1. **逐源，不是批次**：这里每一行只讲**这一份**（`GLOSSARY.md`「材料缺口」的 ⚠️ 那条）——
  *    「N 份转换失败」是批次口径，是错误卡那一句的事，两句话不许混进同一行。
  * 2. **它不是工作台状态词**：「轮到你／我正在做／已完成」三个名额一个都不占
- *    （`CONTEXT.md`「工作台状态词」）。它是一份**明细**，从 `meta.sources[].converted`
+ *    （`GLOSSARY.md`「工作台状态词」）。它是一份**明细**，从 `meta.sources[].converted`
  *    派生的——所以它没有、也不许有自己的状态位。
  * 3. **判据只有一份**：读法一律经 `view-rules` 再导出的 `convertedState`
  *    （`domain-rules` 那个单一真相源），本文件不内联判 `converted`。
  *    没有缺口时**整块不渲染**（不是渲染一块空的）。
- * 4. **能选到的格式与能交上去的判据也各只有一份**（票 `mineru-formats/07` / `10`）：
+ * 4. **能选到的格式与能交上去的判据也各只有一份**（`10`）：
  *    那颗文件选择器的 `accept` 从 `materialFormatAccept()` 派生（受理白名单**一份常量**），
  *    补传那一刻的体积预检走 `judgeMaterialUploadSize`（两条上限的**共享判据**）——
  *    两处都**不许**在本文件里另写一份。写死 `accept: ".pdf"` 的后果是：受理闸门早就收
@@ -40,7 +40,7 @@ import { judgeMaterialUploadSize, materialFormatAccept } from "../domain-rules.j
 import { convertedState, convertedIcon } from "./view-rules.js";
 
 /** 一份材料的缺口说成什么样：逐源，只讲这一份，且**不承诺**机器替用户决定该怎么办。
- *  ⚠️ 票 `pre-gold-build/02`：这一行**不再印角色**——没转成的源**永远没有角色**（它没有分片，
+ *  ⚠️ 这一行**不再印角色**——没转成的源**永远没有角色**（它没有分片，
  *  角色那一路判定也覆盖不到它，射程＝`converted === 'ok'`），所以也⛔ 不许补一个空值充数。 */
 function gapLine(source) {
 	return `${convertedIcon(source)} ${source.file} —— 这一份没转成，这本书暂时缺它。`;
@@ -65,7 +65,7 @@ export function MaterialGapList(props) {
 	const [working, setWorking] = useState(null);
 	const [confirming, setConfirming] = useState(null);
 	const [error, setError] = useState(null);
-	// 票 10 的两格：拦（红字）与**说**（不拦、只如实告知会不会先切开）分开。
+	// 当时的两格：拦（红字）与**说**（不拦、只如实告知会不会先切开）分开。
 	// 合成一格的后果是「300MB 的 PDF 会被当失败」或者「它悄悄什么也不说」——
 	// 前者冤枉一份好材料，后者是承诺过度。措辞承 `UploadArea` 同一份判据，两屏说同一句话。
 	const [notice, setNotice] = useState(null);
@@ -75,7 +75,7 @@ export function MaterialGapList(props) {
 	const run = async (file, action, pendingNotice = null) => {
 		setWorking(file);
 		setError(null);
-		// `pendingNotice` 是「不拦但要说」那一档（票 10）：它**跟着这次动作走**，所以重开一次
+		// `pendingNotice` 是「不拦但要说」那一档：它**跟着这次动作走**，所以重开一次
 		// 动作时重新挂上——而不是在动作开始时清掉（那样它一闪就没，用户根本没读到）。
 		setNotice(pendingNotice);
 		try {
@@ -91,7 +91,7 @@ export function MaterialGapList(props) {
 	/**
 	 * 补传：用户挑的那份**以缺口那一格的名字**落上去（换了文件名就是新材料，不是补传）。
 	 *
-	 * 预检走**同一份**共享判据（`domain-rules.judgeMaterialUploadSize`，票 10）：它认两道上限
+	 * 预检走**同一份**共享判据（`domain-rules.judgeMaterialUploadSize`）：它认两道上限
 	 * （仓门 500MB / MinerU 200MB）并**按格式分档**——非 PDF 那道是拦（自动切只对 PDF 生效），
 	 * PDF 那道是不拦、只如实说会不会先切。所以 300MB 的 `.pptx` 在**这条路上同样被拦**，
 	 * 而 300MB 的 `.pdf` 照发（只多一句说明）。`autoSplit` 由宿主 `/textbook/settings` 的
@@ -155,9 +155,9 @@ export function MaterialGapList(props) {
 					"补传这一份：",
 					createElement("input", {
 						type: "file",
-						// ⚠️ **从受理白名单派生，不写死扩展名**（票 `mineru-formats/07`）：写死
+						// ⚠️ **从受理白名单派生，不写死扩展名**：写死
 						// `".pdf"` 时，一份转失败的 `.docx`／`.pptx`／`.png` 在这里**连选都选不到**，
-						// 而服务端闸门是收的 ⇒ 对那份红源彻底无路可走（票 03 的硬要求）。
+						// 而服务端闸门是收的 ⇒ 对那份红源彻底无路可走（当时的硬要求）。
 						accept: materialFormatAccept(),
 						disabled: busy || working !== null,
 						style: S.disabled({ ...S.input, display: "inline-block", width: "auto", margin: "2px 0" }, busy || working !== null),
@@ -199,7 +199,7 @@ export function MaterialGapList(props) {
 			),
 		),
 		error === null ? null : createElement("p", { style: S.error }, error),
-		// 「不拦但要说」那一档（票 10）：说明的话不该长得像一次失败，所以不走 error 那一格
+		// 「不拦但要说」那一档：说明的话不该长得像一次失败，所以不走 error 那一格
 		// ——措辞与配色承 `UploadArea` 那一档（同一份判据，同一句话）。
 		notice === null
 			? null

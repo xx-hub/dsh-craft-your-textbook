@@ -1,7 +1,7 @@
 /**
  * 结论件（「站结论」）的**唯一写点** ＋ 读侧 ＋ 下游那句三行指针
- * （票 `confirm-points-redesign-build/01`；形状的权威源＝
- * `.scratch/confirm-points-redesign/issues/04-拍的结论怎么落盘.md` 的 `## Answer` §1／§2，
+ * （形状的权威源＝
+ * git 历史里那一轮的收口记录 的 `## Answer` §1／§2，
  * ⛔ 本文件不重新决定任何口径，只把已裁的形状落成代码）。
  *
  * ## 它是什么
@@ -9,7 +9,7 @@
  * 人拍完一个确认点（一站），机器在**拍板那个动作里**落一份结构化的结论件
  * `工作区/决策/NN.json`（`NN` ＝站号，两位、从 `00` 起）——九个基键 ＋ **可选** `values`
  * ＋ **可选**的出处格（`autoSkipped`／`skipReason`／`inheritedFrom`／`eventId`／`at`，票
- * `decision-provenance/01` D1=A：`decidedBy` 闭集只有 `human`／`machine`）。
+ * D1=A：`decidedBy` 闭集只有 `human`／`machine`）。
  * 一句话：**账本仍是流水，结论件是「这一站拍过什么」的可读件**；正文 `关卡N-vM.md`
  * 仍归 `writeProposalDoc`，结论文档⛔ 不装方案内容。
  *
@@ -21,7 +21,7 @@
  * ③ **写点只此一处**：⛔ 不十处各写一遍。今天唯一调用点在
  *    `src/workflow/actions/gates.js` 的 `case 'gate-decide'`（与 `appendEvent` **同一处**）。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * · {@link POINTER_READ_MODE} 那张表**照 spec §4.2 的「三型」逐字抄**（站 3／4／8／9 乙型、
  *   站 5／6／7 甲型）。它只保证「表里这几站的读法不会抄漏」，**不保证**「现实里只有这七站会收指针」
@@ -34,11 +34,16 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { DECISION_DIR_NAME, DECISION_DIR_REL, GATE_TOPIC, KNOWLEDGE_MAP_EXCLUSIONS_REL } from '../domain-rules.js'
+import { isPlainObject } from '../plain-object.js'
+import { DECISION_DIR_NAME, DECISION_DIR_REL, GATE_TOPIC, KNOWLEDGE_MAP_EXCLUSIONS_REL, PROPOSAL_FILE_REF_RE, productFamilyPath } from '../domain-rules.js'
+import { escapeRegExpLiteral } from '../regex-text.js'
 import { bookRelOnDisk, projectDir, timelinePath, workDir } from './engine/paths.js'
 // ⚠️ 「上游那一站被跳过没有」的唯一事实源是 `meta.skippedSteps`（`engine.js` 的 `stepSkipped` 读的就是它）
 // ⇒ 这里**复用**它，⛔ 不另读账本、也不自己造第二种「跳过」的表示。
-import { readMeta } from './engine/store.js'
+import { peekMeta, readMeta } from './engine/store.js'
+// 降级时「这是哪一种机器越过」的唯一判据是这本书的 AFK 开关——取值从 `afk.js` 取
+// （⛔ 不新造取值、⛔ 不手写 `meta.afk?.on === true`）。
+import { AFK_SKIP_REASON, afkOn } from './afk.js'
 
 /**
  * 结论件那一层目录名／书夹相对路径的**唯一出处是 `domain-rules.js`**（那里 `SWEEP_EXCLUDED`
@@ -46,6 +51,53 @@ import { readMeta } from './engine/store.js'
  * 这里只把它们**再导出**给同族消费者（判据、下游票）。
  */
 export { DECISION_DIR_NAME, DECISION_DIR_REL }
+
+/**
+ * 方案指针的**句式表**（「见文件：…」「全文已写入 …」那一层）。
+ *
+ * ⚠️ 这里只装**连接词/提示语**；文件名那一层的形状（`关卡N-v<版次>.md`／`proposal-*.md`／裸
+ * `-v<n>.md`、目录段怎么补、`vM` 是什么意思）的单一出处是 `domain-rules.js` 的
+ * `PROPOSAL_FILE_REF_RE`／`proposalPointerRef()`。⛔ 不在本文件再手抄一份文件名形状。
+ * ⚠️ **闭集**：表外的新提示语认不出（票面「证明不了什么」那一格已照实写）。
+ */
+export const PROPOSAL_POINTER_HINTS = Object.freeze([
+  '见文件', '详见', '参见', '全文已写入', '已写入', '见',
+])
+
+/**
+ * 带提示语的**指针句式**：连接词 ＋ 40 字内 ＋ 一个方案文件名。
+ *
+ * 生成与判据**共用这一份**：`actions/chapters.js` 的交工内联（认哪种写法）
+ * 与 {@link isPointerOnlyText}（剥掉指针句后还剩不剩正文）都引它，⛔ 不各写一套。
+ */
+export const PROPOSAL_POINTER_RE = new RegExp(
+  `(?:${PROPOSAL_POINTER_HINTS.map(escapeRegExpLiteral).join('|')})[^。\\n]{0,40}?(${PROPOSAL_FILE_REF_RE.source})`,
+)
+
+/** 指针句之外的**装饰标点与空白**（剥掉它们再判「还剩不剩实质正文」）。 */
+const POINTER_DECORATION_RE = /[\s`*_>#：:（）()「」【】…—\-,，。.;；、]/gu
+
+/**
+ * 这段文字**是不是只有一句指针**（纯函数：不读盘、不碰工程、不抛）。
+ *
+ * 判法照今天 gate 那一支（原来住在 `actions/chapters.js` 的 `sectionIsPointerOnly()`）：
+ * 先用 {@link PROPOSAL_POINTER_RE} 找连接词句式，找不到再用 `domain-rules` 的
+ * `PROPOSAL_FILE_REF_RE` 找**裸路径**；命中后把它剥掉，再把空白与装饰标点剥掉——
+ * 一个字符都不剩才算「指针样」。⚠️ 它**只判形状**：还留着半句人话（「见文件：…，另外
+ * 补充三点」）就不算，所以不会把带实质正文的段落误判成空。
+ *
+ * 供 04（前言交工）复用：前言是「一段给人读的话」，指针样不算。
+ *
+ * @param {string} text 待判文字
+ * @returns {boolean}
+ */
+export function isPointerOnlyText(text) {
+  const s = typeof text === 'string' ? text : ''
+  const m = PROPOSAL_POINTER_RE.exec(s) ?? PROPOSAL_FILE_REF_RE.exec(s)
+  if (m === null) return false
+  const rest = s.replace(m[0], '').replace(POINTER_DECORATION_RE, '')
+  return rest === ''
+}
 
 /**
  * 结论文档的九个键（**插入序即字节身份**：`JSON.stringify` 按插入序输出，
@@ -57,16 +109,16 @@ export const STATION_DECISION_KEYS = Object.freeze([
 ])
 
 /**
- * `decidedBy` 的**闭集**（票 `decision-provenance/01` D1=A）。
+ * `decidedBy` 的**闭集**（那一轮 D1=A）。
  *
  * 只有两个值：`human`／`machine`。⚠️ **没有第三值 `inherited`**——继承不是第三类决策来源，
  * 它仍然是「没有人拍板」，只是沿用了上一站的人类裁决，来源必须仍是 `machine`；
  * 「是否跳过」与「继承自哪一站」用独立字段 {@link autoSkipped}／{@link skipReason}／{@link inheritedFrom}。
  *
- * ⚠️ 老账本／老结论件里可能还有 `agent-proxy`（票 01 之前那一版闭集）。**读侧不拒绝**它，
+ * ⚠️ 老账本／老结论件里可能还有 `agent-proxy`（此前那一版闭集）。**读侧不拒绝**它，
  * 但写侧⛔ 不再产出它：它按 `machine` 处理（AI 代拍不是人类动作）。
  *
- * ⚠️ 票 `quality-review-2026-10-29/07`：它**不导出**（全仓零外部消费者）——零消费者符号留在导出面上
+ * ⚠️ 它**不导出**（全仓零外部消费者）——零消费者符号留在导出面上
  * ＝白付一格 interface（`ADR-0044` 决策 2 第六行）。留着它是为了让「闭集」有一处机器可读的落点，
  * 并由**本文件内部**唯一那个写侧校验口 {@link recordProvenanceFix} 真去 `includes` 它
  * （不是「声明了一个没人守的闭集」）。防回潮格在 `test/test-ledger-seq-integrity.mjs` 的
@@ -77,11 +129,11 @@ const DECIDED_BY_VALUES = Object.freeze(['human', 'machine'])
 /** 人工动作事件在账本 `hint` 里的标记（`data.machine`）——见 {@link verifyHumanEvent}。 */
 export const HUMAN_ACTION_MARKER = 'human-action'
 
-/** 纠偏文件的书夹文件名（与 `决策/NN.json` 同目录；票 `decision-provenance/01` D2=A）。 */
+/** 纠偏文件的书夹文件名（与 `决策/NN.json` 同目录；那一轮 D2=A）。 */
 export const PROVENANCE_FIXES_FILE_NAME = 'provenance-fixes.json'
 
 /**
- * 人工动作事件与结论件之间的**最大允许时差**（票 `decision-provenance/01` D3=A 的加强）：
+ * 人工动作事件与结论件之间的**最大允许时差**（那一轮 D3=A 的加强）：
  * 同一请求里「落人工事件 → 写结论件」是毫秒级；给 5 分钟余量只为容纳慢盘／时钟粒度。
  * ⚠️ 它挡的是「拿一条今天早些时候的人工事件去给另一站签名」那种重放；⛔ 不证明屏幕前有人。
  */
@@ -96,7 +148,7 @@ export const STATION_OF_GATE = Object.freeze(
 )
 
 /**
- * **站 2**（「AI 读得对不对 ＋ 这本书教到哪儿」）——票 `confirm-points-redesign-build/04` 接上的写点，
+ * **站 2**（「AI 读得对不对 ＋ 这本书教到哪儿」）——那一轮接上的写点，
  * `10` 补上**停点主题的正名**。
  *
  * ⚠️ 它**不是关卡站** ⇒ **不在** {@link GATE_OF_STATION} 里（那张表只有 4／5／6 ＝关卡 1／2／3）；
@@ -105,11 +157,10 @@ export const STATION_OF_GATE = Object.freeze(
 export const STATION_EXPLORE = 2
 
 /**
- * **站 2 停点主题的正名**（＝§3.0 总表「主题」那一列那半句）——票 `confirm-points-redesign-build/10`
- * 逐条落点第 3 条。
+ * **站 2 停点主题的正名**（＝§3.0 总表「主题」那一列那半句）——按那一轮的逐条落点第 3 条。
  *
  * 权威源＝`.scratch/confirm-points-redesign/spec.md` §3.0 总表「主题」那一列 ＋ §3.2 站 2 小节
- * ＋ 规划票 `confirm-points-redesign/08` 的 `## Answer` §0／§2 末条（「停点主题名今天只说了一半，
+ * ＋ 规划当时的 `## Answer` §0／§2 末条（「停点主题名今天只说了一半，
  * spec 里要正名」）。
  *
  * ⚠️ **是同一个停点**：站 2 仍是一颗键的停点（`✅ 满意，继续设计`／`🔁 让 AI 重做`／`👀 看完整报告`），
@@ -131,11 +182,12 @@ const STATION_TOPIC = Object.freeze({
   [STATION_EXPLORE]: STATION_EXPLORE_TOPIC,
 })
 
-/** 站 2 那一站的正文（`proposal.file`）——探查报告；spec §3.2 站 2 那一行逐字。 */
-export const STATION_EXPLORE_BODY_REL = '工作区/explore.md'
+/** 站 2 那一站的正文（`proposal.file`）——探查报告；spec §3.2 站 2 那一行逐字。
+ *  ⚠️ 从产物清单的族声明派生，⛔ 不再逐字照抄清单的 `path` 列。 */
+export const STATION_EXPLORE_BODY_REL = productFamilyPath('探查报告')
 
 /**
- * **站 3**（「学完能做到什么」）——票 `confirm-points-redesign-build/05` 接上的写点。
+ * **站 3**（「学完能做到什么」）——那一轮接上的写点。
  *
  * ⚠️ 与站 2 同一条道理：它**不是关卡站**（{@link GATE_OF_STATION} 只有 4／5／6 ＝关卡 1／2／3）
  * ⇒ {@link stationTitle} 对它给的是兜底的「第 3 站」；正名由调用处**显式传 `title`**
@@ -192,9 +244,9 @@ export function upstreamStationOf(station) {
 }
 
 /**
- * **段 → 被这一段的「重做」波及的站**（含**被重做的那一站自己**）——票 `confirm-points-redesign-build/09`。
+ * **段 → 被这一段的「重做」波及的站**（含**被重做的那一站自己**）——那一轮。
  *
- * 权威源＝spec §4.5 的「闭包」＋规划票 `confirm-points-redesign/14` 的 `## Answer` §1 那张十行表
+ * 权威源＝spec §4.5 的「闭包」＋规划当时的 `## Answer` §1 那张十行表
  * （「重做它 ⇒ 要重走的站」那一栏，逐行抄成机器可读的形态）。spec §4.4 第 2 条：**被打回的段其结论文档
  * 归档**、保留的上游留着 ⇒ 这张表就是「哪些站的结论件跟着归档」的**唯一一处**枚举。
  *
@@ -202,7 +254,7 @@ export function upstreamStationOf(station) {
  * 站 8／9 共住 `gold` ⇒ 那两段各自带回**两个**站。⛔ 不为「只重走其中一站」新增更细的深改目标。
  * ⚠️ 站 4／5／6 ＝关卡 1／2／3（`GATE_OF_STATION`）；⛔ 这里不引那张表，注释里的站号是十行表读法。
  *
- * ⚠️ **我的枚举面比现实窄在哪里**（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）：
+ * ⚠️ **我的枚举面比现实窄在哪里**（`AGENTS.md` 窄处纪律）：
  * ① 这张表**逐条抄自十行表**，只保证「表里那七档段不会抄漏」；`chapter-N`／`merge`／`final`
  *    在十行表里没有对应的站行（章级重做＝射程外的铺章那一段），所以这里给空表——
  *    现实里若哪一天「重做某一章 ⇒ 上游那一站的结论也作废」，这张表**看不出来**。
@@ -262,7 +314,7 @@ function upstreamGateSkipped(projectId, upstreamStation) {
 
 /**
  * 站号 → 人读的主题名（04 §1 的 `title` 那一格）。4／5／6 从 `GATE_TOPIC` 派生（⛔ 不手抄第二份）；
- * 非关卡站从 {@link STATION_TOPIC} 取（站 2 ＝ 票 `confirm-points-redesign-build/10` 的正名）；
+ * 非关卡站从 {@link STATION_TOPIC} 取（站 2 ＝ 当时的正名）；
  * 两处都没有 ⇒ 兜底「第 N 站」。
  */
 export function stationTitle(station) {
@@ -284,7 +336,7 @@ export function stationTitle(station) {
 export function readStationDecision(projectId, station) {
   try {
     const parsed = JSON.parse(readFileSync(stationDecisionAbs(projectId, station), 'utf8'))
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+    return isPlainObject(parsed) ? parsed : null
   } catch {
     return null
   }
@@ -322,7 +374,7 @@ function provenanceFixesAbs(projectId) {
 }
 
 /**
- * 读纠偏清单（票 `decision-provenance/01` D2=A）。
+ * 读纠偏清单（那一轮 D2=A）。
  *
  * 形状：`{ "fixes": [ { file, station, was, corrected, autoSkipped, reason, at } ] }`。
  * 读不出来／形状不对 ⇒ 空清单（⛔ 不抛：纠偏是**增量**，文件不在是正常的）。
@@ -334,14 +386,14 @@ export function readProvenanceFixes(projectId) {
   try {
     const parsed = JSON.parse(readFileSync(provenanceFixesAbs(projectId), 'utf8'))
     const fixes = parsed?.fixes
-    return Array.isArray(fixes) ? fixes.filter((fix) => fix !== null && typeof fix === 'object' && !Array.isArray(fix)) : []
+    return Array.isArray(fixes) ? fixes.filter((fix) => isPlainObject(fix)) : []
   } catch {
     return []
   }
 }
 
 /**
- * 追加一条**显式纠偏**（票 `decision-provenance/01` D2=A）。
+ * 追加一条**显式纠偏**（那一轮 D2=A）。
  *
  * ⚠️ 纠偏**不改写** `决策/NN.json` 原文件——原文件字节保持不变，纠偏只住在这份
  * `provenance-fixes.json` 里；读侧 {@link readEffectiveStationDecision} 负责 apply。
@@ -385,7 +437,7 @@ export function recordProvenanceFix(projectId, fix = {}) {
 /**
  * 一条**人类动作事件**是否真的在会话事件流（本书账本）里。
  *
- * 票 `decision-provenance/01` D3=A 的全部强度就在这里：`human` **只认**一条同时带
+ * 那一轮 D3=A 的全部强度就在这里：`human` **只认**一条同时带
  * `eventId` 与 `at` 的事件，而且那一条必须能在账本里按 `seq` ＋ `time` 查到、并且是机器写的
  * **人工动作标记**（`textbook/hint` ＋ `data.machine === 'human-action'`）。调用方只传一个
  * `decidedBy:"human"` 而没有任何事件 ⇒ 本函数返回 `null`，写点强制降级。
@@ -394,7 +446,7 @@ export function recordProvenanceFix(projectId, fix = {}) {
  * 在**工作台通道**落的那一种标记；别的通道（AI 的 `agent-tool`）今天不落它 ⇒ 那一类调用
  * 一律按 machine 记账。将来若长出第二条真人通路，要同步扩这里，否则那条通路会被误降级。
  *
- * ⚠️ **为什么必须自读账本（票 `quality-review-2026-10-29/07` 的裁决留档，⛔ 不是漏写注释）**：
+ * ⚠️ **为什么必须自读账本（当时的裁决留档，⛔ 不是漏写注释）**：
  *   ① **成环**：本模块被 facade `src/workflow/engine.js` import（那边 `:119` 那次 import 就在它里面），
  *      而 `readEvents` 是 engine **内部**的读法；本文件反过来 import facade 的它就是一条环，方向也反了
  *      （子模块依赖 facade）。⇒ 这里只能自己按 `timelinePath()` 读那一份。
@@ -453,7 +505,7 @@ function provenanceFixMatches(fix, station, rel) {
 }
 
 /**
- * **读侧 apply 纠偏后的结论件**（票 `decision-provenance/01` D2=A 的读侧）。
+ * **读侧 apply 纠偏后的结论件**（那一轮 D2=A 的读侧）。
  *
  * ⚠️ 与 {@link readStationDecision} 的分工：后者是**盘上原文件**（不 apply，供「原文件字节不变」
  * 与迁移核对用）；本函数是**展示口径**（界面回放／报告／统计都应该读它）。
@@ -494,7 +546,8 @@ export function readEffectiveStationDecision(projectId, station) {
  * **写点：唯一的一处**（票面落点 (a)）。在拍板／确认那个动作里由机器调用——今天唯一调用点
  * 与账本 `appendEvent(project, 'textbook/gate-decision', …)` **同一处**。
  *
- * 形状＝九个键 ＋ 可选的 `values`：**没有值的站不写这个键，⛔ 不填 `null` 占位**。
+ * 形状＝九个键 ＋ 可选的 `values`（＋ 自动越过那两格／人拍两格／预选引用一格）：
+ * **没有值的站不写这个键，⛔ 不填 `null` 占位**。
  * `version` ＝「这一站第几次拍板」（驳回一次 ＋1）——**由本函数从盘上现读的上一份 ＋1 得出**，
  * ⛔ 不要求调用方自己数（数两份就会漂）。
  *
@@ -517,6 +570,9 @@ export function readEffectiveStationDecision(projectId, station) {
  * @param {string} [payload.userNote] **用户那句话照抄**（⛔ 不摘要）
  * @param {{file: string, version: number|null}|null} [payload.proposal] 指回正文哪一版；没有正文的站写 `null`
  * @param {object} [payload.values] 这一站的结构化值（可选；没有就不写这个键）
+ * @param {{eventId: string, at: string, values: object}} [payload.preset] 预选引用（
+ *   值来自上传前的预选，`eventId` 指回那一刻的人工动作事件）。只由「预选落实」那一支递；
+ *   没有就不写这个键（老形状一字不改）。
  * @returns {{rel: string, abs: string, record: object}}
  */
 export function recordStationDecision(projectId, station, payload = {}) {
@@ -535,7 +591,7 @@ export function recordStationDecision(projectId, station, payload = {}) {
         file: String(payload.proposal.file ?? ''),
         version: Number.isFinite(payload.proposal.version) ? Number(payload.proposal.version) : null,
       }
-  // ── 票 `decision-provenance/01` D1=A／D3=A：`human` 只由**真实人类动作事件**产生 ──────────
+  // ── 那一轮 D1=A／D3=A：`human` 只由**真实人类动作事件**产生 ──────────
   // 调用方的 `decidedBy:"human"` 只是**声称**；没有一条能按 eventId ＋ at 在账本里查到的人工动作
   // 事件，就一律强制降级成 machine（＋ autoSkipped/skipReason），⛔ 不许把「机器越过」签成人拍。
   const claimedHuman = payload.decidedBy === 'human' || payload.decidedBy === 'agent-proxy'
@@ -557,10 +613,21 @@ export function recordStationDecision(projectId, station, payload = {}) {
   // `skip-step` 那一格另记 `skippedSteps`，不写结论件）。⇒ 降级那一支也带 autoSkipped，
   // 这样事后一眼能把「机器越过」与「机器正常记了一笔」分开。
   const autoSkipped = explicitAutoSkip || (claimedHuman && verifiedHuman === null)
+  // ──：降级**只改「谁拍的」那一半，别把「是哪一种机器越过」也一起抹掉** ─────────────
+  // 病（2026-11-30 真跑，`决策/02.json`／`07.json`／`08.json` 都是 version:1 ＋ `no-human-event`）：
+  // 主笔 AI 自己在 AI 通道上调 `explore-confirm`／`outline-confirm`／`gold-draft-approve`，动作层照
+  // 既有口径递 `decidedBy:'human'` ＋ `humanEvent:null`（AI 通道不落人工动作事件）⇒ 下面这支降级
+  // 把结论件改成 machine ＋ `no-human-event`，于是「这一站是自动跑的、硬闸过了」与「没有人类事件」
+  // 两种说法在账上分不开。而在 **AFK 开着的书上**，这类「没人拍、机器越过」按定义就是 AFK 代拍
+  // （`ADR-0049` 决策 9）⇒ 记 `afk`；`no-human-event` 只留给「既不是人拍、也不是 AFK 代拍」的那一类。
+  // ⚠️ 判据只在**降级这一处**（`claimedHuman && verifiedHuman === null`），不按站号分类
+  //    `afk`／`afk-no-judge`（那是第二份逐站表）；`afk-no-judge` 只由接管路径显式写进去。
+  // ⚠️ 显式带的 `payload.skipReason`（`recordAfk` 的两种）在上面那支原样优先，本判据不覆盖它。
+  const afkDowngraded = claimedHuman && verifiedHuman === null && afkOn(peekMeta(projectId))
   const skipReason = autoSkipped
     ? (typeof payload.skipReason === 'string' && payload.skipReason !== ''
         ? payload.skipReason
-        : (claimedHuman ? 'no-human-event' : 'auto-skip'))
+        : (afkDowngraded ? AFK_SKIP_REASON : (claimedHuman ? 'no-human-event' : 'auto-skip')))
     : null
   const record = {
     station: n,
@@ -576,6 +643,12 @@ export function recordStationDecision(projectId, station, payload = {}) {
   // ⚠️ 「可选」的读法：**没有值就不长这个键**（⛔ 不写 `null` 占位）。
   if (payload.values !== undefined && payload.values !== null && typeof payload.values === 'object') {
     record.values = payload.values
+  }
+  // 预选面那一轮：预选落实的那一站带一条**指回预选那一刻**的引用
+  // （`{eventId, at, values}`）。它挂在 `values` 之后、`autoSkipped` 之前——仍然只在真有这一格时才长，
+  // ⛔ 不给每一份结论件添一个 `preset: null` 占位。
+  if (payload.preset !== undefined && payload.preset !== null && typeof payload.preset === 'object') {
+    record.preset = payload.preset
   }
   // 纠偏之外的三格都只在这件事**真发生**时才长（⛔ 不填 `false`／`null` 占位——那会让
   // 「没有这一格」与「这一格是假的」长得一样）。
@@ -611,7 +684,7 @@ function bookAbs(projectId, rel) {
  *
  * 三段各答一件事（照 04 §2 的逐字模板，⛔ 不另造）：
  *   ① 结论件路径；② 读哪些键；③ 由结论件的 `proposal.file` **读出来拼**的那份正文路径 ＋ 有界读法；
- *   ④ 一行**书夹绝对基准**（`CONTEXT.md`「指针必须带基准」；先例＝`dispatch-assembly.js` 那句
+ *   ④ 一行**书夹绝对基准**（`GLOSSARY.md`「指针必须带基准」；先例＝`dispatch-assembly.js` 那句
  *      「本书夹绝对路径」）。
  *
  * ⚠️ **硬闸与降级是两件不同强度的东西**（spec §4.3）：结论件缺 ／ 它指的正文缺 ⇒ `problems`
@@ -631,7 +704,7 @@ export function stationPointer(projectId, station) {
   const conclusionRel = stationDecisionRel(up)
   const mode = POINTER_READ_MODE[n] ?? 'whole-file'
   const bookDir = projectDir(projectId)
-  // 票 `decision-provenance/01` D2=A：下游拿到的上游结论也走**纠偏后的口径**——原文件没被改写，
+  // 那一轮 D2=A：下游拿到的上游结论也走**纠偏后的口径**——原文件没被改写，
   // 但任何读者都不该再看到那个被误标的 `decidedBy`。
   const conclusion = readEffectiveStationDecision(projectId, up)
   const problems = []
@@ -675,7 +748,7 @@ export function stationPointer(projectId, station) {
 
 /**
  * 那句三行指针的**逐字模板**（＋ 书夹绝对基准那一行）——生成与判据**共用这一份**，
- * 于是两处不会各写一套说法（票面落点 (b)：指针模板照票 04 的 `Answer` §2 逐字，⛔ 不另造）。
+ * 于是两处不会各写一套说法（票面落点 (b)：指针模板照当时的 `Answer` §2 逐字，⛔ 不另造）。
  *
  * ⚠️ 第三行那个路径**由调用方从结论件的 `proposal.file` 读出来传进来**，本函数⛔ 不自己拼、
  * 也不在别处再抄一份（一处真相）；`bodyRel === null`（站 1 那种零正文的站）⇒ **整行不写**。

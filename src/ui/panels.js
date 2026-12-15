@@ -8,16 +8,17 @@
 import { createElement, useState } from "react";
 import { S } from "./styles.js";
 import { formatTime, humanDuration } from "./rules.js";
-// 票 `ui-display-redesign/11`：问卷面板的三选一收卷人（闭集唯一出处＝探索确认契约；⛔ 不手抄名单）
+// 问卷面板的三选一收卷人（闭集唯一出处＝探索确认契约；⛔ 不手抄名单）
 // 与下载地址要的书夹路径常量（发卷件的落点，⛔ 不在面板里手拼文件名）。
 import { EXPLORE_CONFIRM_ANSWERERS } from "../explore-confirm-contract.js";
 import { READER_QUESTIONNAIRE_ISSUED_REL } from "../domain-rules.js";
+import { isNonEmptyText } from "../plain-text.js";
 // 界面用词表（批 2）：六阶段在界面上的字只此一份。
 import { phaseUi, goldDraftDisplayed } from "./view-rules.js";
-// 票 `ui-systematic-fixes/02`：状态 → 人话只在**值出口**翻译一次；「轮到你该干什么」与
+// 状态 → 人话只在**值出口**翻译一次；「轮到你该干什么」与
 // 「这本书被暂停了吗」两个判据也住在那里（本文件只取用，⛔ 不各判各的）。
 import { statusHuman, withPendingStage, turnOwnerOf, pausedNow } from "./view-rules.js";
-// 票 `demo-channel-full/26`（清仓）：这一族「AI 会／正在…」句子的两个取值（真书／演示书）。
+// 清仓那一轮：这一族「AI 会／正在…」句子的两个取值（真书／演示书）。
 // 出口收在 `view-rules.js`（⛔ 本文件不拼第二份措辞），判据见 view-rules 那一节的注释。
 import {
 	styleNotesPanelTitle,
@@ -28,13 +29,13 @@ import {
 
 // ── 协作状态条：现在轮到谁 ───────────────────────────────────────────────────
 
-// 「这本书被暂停了吗」的唯一判据（票 walkthrough-fixes/22 · P6）**已搬进值出口模块**
-// `view-rules.js`（票 `ui-systematic-fixes/02`：状态条要它判「整条不出声」那一支）。
-// 票 `ui-systematic-fixes/11`：暂停那一档并进了「轮到谁」的**唯一判定**（`turnOwnerOf` 回 null），
+// 「这本书被暂停了吗」的唯一判据（走查 P6）**已搬进值出口模块**
+// `view-rules.js`（状态条要它判「整条不出声」那一支）。
+// 暂停那一档并进了「轮到谁」的**唯一判定**（`turnOwnerOf` 回 null），
 // 所以本文件不再直接调 `pausedNow`——两处（状态条／活性行）仍由同一个判定说话。
 
 /**
- * 「这一步**有**内容支撑吗」的唯一判据（票 `walkthrough-fixes/14` · 走查 P40 那一格）。
+ * 「这一步**有**内容支撑吗」的唯一判据（走查 P40 那一格）。
  *
  * 读的是 `stageScopedProgressDetail`（`src/ui/rules.js`）算出来的那一格——**取数口径一个字没动**，
  * 这里只判它的**空值**。
@@ -47,24 +48,27 @@ import {
  * 坏的只是横幅的形态——不要把它记成「恢复链坏了」。）
  *
  * ⚠️ **它与 `pausedNow` 是两件事，不许合并**：
- *   · `pausedNow`＝用户自己按了暂停，顶栏那句「⏸ 已暂停」**有内容支撑**（票 22 已收口）；
- *   · 本条＝机器**什么都没开始**却仍在说「我正在做」，是**没有支撑**的（票 14）。
+ *   · `pausedNow`＝用户自己按了暂停，顶栏那句「⏸ 已暂停」**有内容支撑**（已收口）；
+ *   · 本条＝机器**什么都没开始**却仍在说「我正在做」，是**没有支撑**的。
  * 合并成一条判据就会得到「一律闭嘴」那种定位不了的假绿。
  *
  * ⚠️ 为什么不落成「⚡ 轮到你」：用户此刻**没有任何事要做**（没到拍板点、没到确认点），
  * 说「轮到你」是拿一句假话换另一句假话。**这一格选了「不出声」**——与暂停那一支同一形态：
  * 整条不出声，而不是留一个只剩边框的空条，也**不是**新造第四个状态词。
- * （「progress 为空不算第四个状态词」那句边界说明由兄弟票 `16-状态词同屏打架.md` 落笔到 CONTEXT.md。）
+ * （「progress 为空不算第四个状态词」那句边界说明由兄弟当时落笔到 GLOSSARY.md。）
+ *
+ * ⚠️ 判据本体＝零依赖叶子 `src/plain-text.js` 的 `isNonEmptyText`（
+ * 这一段谓词原先在本文件、`agent-tool.js`、`gold-table.js` 与 8 个 `src/workflow/` 模块里各有
+ * 一份逐字同构的抄件；判据＝`test-book-shape.mjs` 的「单点 · 『非空 trimmed 文本』谓词」那一格）。
  */
-const hasProgressDetail = (detail) => typeof detail === "string" && detail.trim() !== "";
 
 /** 「这一步**已经交办出去了**吗」——`pendingStage` 非空（状态条那一格用它判「有没有内容支撑」）。 */
 const handedOverNow = (pendingStage) => pendingStage !== null && pendingStage !== undefined;
 
 /**
- * 状态条那一格「我正在做」此刻**没有内容支撑**吗（票 `walkthrough-fixes/14` 的判据）。
+ * 状态条那一格「我正在做」此刻**没有内容支撑**吗（当时的判据）。
  *
- * ⚠️⚠️ **两个前提缺一不可，少一个就变成「一律闭嘴」，而那不是本票的裁决**：
+ * ⚠️⚠️ **两个前提缺一不可，少一个就变成「一律闭嘴」，而那不是这一轮的裁决**：
  *   ① **已交办**（`pendingStage` 非空）——机器已经把某一步交出去了，才谈得上「说了却说不出在做什么」；
  *   ② **零 `progress`**（`stageScopedProgressDetail` 返回 `""`）——详情行整行消失。
  *
@@ -72,21 +76,21 @@ const handedOverNow = (pendingStage) => pendingStage !== null && pendingStage !=
  * 才把状态条整条收掉。**跑动中、尚未交办**（`status: "running"`、`pendingStage` 为空）那一格
  * 不在判据里：AI **确实在跑**，状态条那句「🤖 我正在做：准备下一步」是实话。
  *
- * ⚠️ 票 `ui-display-redesign/20` 起这条判据**只归 `StatusStrip`**：活性行未判停本来就整行不出声
+ * ⚠️ 此后这条判据**只归 `StatusStrip`**：活性行未判停本来就整行不出声
  * （状态词只留状态条一处），不再需要第二个「没有支撑就闭嘴」的分支。⛔ 不要把 ActivityLine
  * 重新接回这个函数——两处各判各的正是本仓反复治的病。
  */
 const activityClaimUnsupported = (pendingStage, progressDetail) =>
-	handedOverNow(pendingStage) && !hasProgressDetail(progressDetail);
+	handedOverNow(pendingStage) && !isNonEmptyText(progressDetail);
 
 // 「轮到你该干什么」那一句**已收进展示派生模块** `view-rules.js` 的拍板契约 `decisionOf`
-// （票 `ui-systematic-fixes/02` 先把旧出口搬过去；票 10 把它 reshape 成 `{ question, decisionKey }`，
+// （先把旧出口搬过去；当时把它 reshape 成 `{ question, decisionKey }`，
 // `question` 从「话题名」改成问句）。⛔ 本文件不留第二份措辞。
-// ⚠️ 票 `ui-display-redesign/16` 起**状态条不再渲染它**（问句归卡头）：值出口那一格照旧是
+// ⚠️ 此后**状态条不再渲染它**（问句归卡头）：值出口那一格照旧是
 // `decisionOf(...).question`（契约一字未改），只是 `StatusStrip` 在「轮到你」态只印状态词。
 
 /**
- * 取色档 → 状态词前面那个图标（票 `ui-systematic-fixes/02`）。
+ * 取色档 → 状态词前面那个图标。
  *
  * 分工：**词归值出口、图标归渲染**——`statusHuman.word` 是裸词（别处要「一句话里的状态词」时
  * 也能直接取），图标只在这里按 `tone` 贴。`config`（待配置）与 `you`（轮到你）同色、只差图标 🔑／⚡。
@@ -101,16 +105,16 @@ const STATUS_TONE_ICON = Object.freeze({
 
 export function StatusStrip(props) {
 	const { meta, gate, pendingStage, metaLabel, progressDetail } = props;
-	// 票 `ui-systematic-fixes/02`：状态 → `{ word, tone, action }` **只在值出口翻译一次**
+	// 状态 → `{ word, tone, action }` **只在值出口翻译一次**
 	// （`view-rules.statusHuman`）。状态条自己**不再比较 status**——收出口之前那 7 个分支的取值
 	// 全部由它给，渲染结果逐字不变（判据见 `test-wording-invariants.mjs` 的「状态条那 7 个分支」）。
-	// 票 `ui-systematic-fixes/10`：「轮到你」那半句现在来自拍板契约 `view-rules.decisionOf`
+	// 「轮到你」那半句现在来自拍板契约 `view-rules.decisionOf`
 	// （`{ question, decisionKey }`，`question` 是问句、`decisionKey` 取「用户正看着哪张卡」）。
 	// ⇒ 本组件**只渲染**，⛔ 不拼那句话、也⛔ 不按 `status` 另判一次（站 2／3、站 8／9 的错位
-	// 就是在那里治掉的）。活性行与阶段片读**同一份判定**是票 11 做的（`turnOwnerOf`／`humanTurn`），
+	// 就是在那里治掉的）。活性行与阶段片读**同一份判定**是当时做的（`turnOwnerOf`／`humanTurn`），
 	// 本组件那一侧一格没改。
 	//
-	// 票 `ui-display-redesign/16`：**问句归卡头**（01–10 各票已把 8 个决策站的问句搬上卡）⇒
+	// **问句归卡头**（八个决策站的问句已搬上卡）⇒
 	// 「轮到你」这一格**不再渲染** `human.action` 那半句：只印 `⚡ 轮到你`，同一句问句不在
 	// 一屏出现两次。`statusHuman`／`decisionOf` 两个出口**一字未改**（问句仍同源取自
 	// `decisionOf(...).question`，只是状态条不再拿它拼字）；站 1 的
@@ -123,7 +127,7 @@ export function StatusStrip(props) {
 	// ⚠️ 壳还会传一个 `humanTurn` prop——本组件**不再消费它**：同一个值现在由 `statusHuman`
 	// 算（`deriveBookViewFacts` 的 `humanTurn` 已经是它的返回值），两处各判各的那条病根被拔掉。
 	const human = statusHuman(withPendingStage(meta, pendingStage), gate);
-	// 票 14：横幅详情行整格为空时，「我正在做」是**没有内容支撑**的断言 ⇒ 这一支整条不出声。
+	// 横幅详情行整格为空时，「我正在做」是**没有内容支撑**的断言 ⇒ 这一支整条不出声。
 	// 判据走**唯一那一个函数** `activityClaimUnsupported`（两个前提：已交办 ＋ 零 progress），
 	// 与 `ActivityLine` 同一份——**两处各判各的正是本仓反复治的那个病**。
 	// `pendingStage` 为空时的「🤖 我正在做 · 准备下一步」是**另一格**：那一格机器压根没交办出去
@@ -133,21 +137,21 @@ export function StatusStrip(props) {
 	const detailEmpty = activityClaimUnsupported(pendingStage, progressDetail);
 	// 暂停（`word === null`）与「已交办却零进度」两支：整条不出声（不是留一个只剩边框的空条）。
 	if (human.word === null || (busy && handedOver && detailEmpty)) return null;
-	// 票 25（走查 P20）：已交办那一格**只出状态词那半截 ＋ 壳递进来的阶段名**，不再把同一段进度
+	// （走查 P20）：已交办那一格**只出状态词那半截 ＋ 壳递进来的阶段名**，不再把同一段进度
 	// 叙述整段搬上来（那一段与焦点区主卡里的 `ChaptersCard` / `StatusCard` 各出一次，白占一屏，
 	// 还让人以为「它卡在同一个地方又说了一遍」）。阶段名的唯一出处仍是 `deriveBookViewFacts`。
 	const tone = human.tone;
 	// 词与图标拼在这里（词归值出口、图标归渲染，见 `STATUS_TONE_ICON` 的说明）。
-	// 票 `ui-display-redesign/16`：「轮到你」只印状态词（问句归卡头，⛔ 不再 `⚡ 轮到你 · <问句>`）；
+	// 「轮到你」只印状态词（问句归卡头，⛔ 不再 `⚡ 轮到你 · <问句>`）；
 	// 其余各档的行文**逐字不变**（「我正在做」可能带壳递进来的阶段名，「已完成」带成品入口说明，
 	// 出错／待配置那两句「请看下面的提示」不是问句、卡头没有 ⇒ 照旧保留）。
 	// ⚠️ 判「轮到你」这一格认的是 `tone === "you"`（＝`turnKindOf` 的 `turn` 那一档），**不是**
 	// `humanTurn`：阶段一出错／待配置时 `humanTurnOf` 也会回 true（`phase === 1 && gate === null`），
 	// 但那两格的 tone 是 error／config、那半句必须留着（实测：用 `humanTurn` 会把
 	// 「出错了，请看下面的提示」一起摘掉）。
-	// 票 `ui-display-redesign/20`（`design-draft.md` §7.14 第 1 条，2026-10-29 裁决）：
+	// 当时（`design-draft.md` §7.14 第 1 条，2026-10-29 裁决）：
 	// 「我正在做」那一格的中点按 `ui-cleanup` 判据 1 改冒号——`🤖 我正在做：<阶段名>`。
-	// 票 `ui-cleanup/03`（2026-10-30）起**所有**句内显示分隔符都按判据 1 改标点：
+	// （2026-10-30）起**所有**句内显示分隔符都按判据 1 改标点：
 	// running 走冒号，其余档走逗号（`test-wording-invariants.mjs` 的 11 格期望值同批钉着）。
 	const joiner = tone === "ai" ? "：" : "，";
 	const text = tone === "you"
@@ -187,13 +191,13 @@ export function StatusStrip(props) {
 }
 
 /**
- * **接管了另一本**那一帧的状态条告知（票 `ui-systematic-fixes/13`，ADR-0021 决策 13 修订）。
+ * **接管了另一本**那一帧的状态条告知（ADR-0021 决策 13 修订）。
  *
  * 它就在状态条那一格、同一行（裁决 2026-10-29：状态条一行、可关、**不拦**接管）：
  * ⛔ 不是 toast、⛔ 不是确认框、⛔ 不是第四个状态词。文案的唯一出处是
  * `surface.js` 的 `identityTakeoverNotice(name)`（⛔ 本组件不拼那句话）。
  *
- * 「可关」的判据（票 13 的 brief 第 2 条）：点掉之后**这一帧**不再出现；下一次接管再出现
+ * 「可关」的判据（当时的 brief 第 2 条）：点掉之后**这一帧**不再出现；下一次接管再出现
  * ——「这一帧」与「下一次」由壳按接管事件记（本组件只把 `onClose` 递出去，不自己记状态：
  * 记在这里会跟着 `bookKey` 重挂，下一次接管就再也亮不起来）。
  */
@@ -235,7 +239,7 @@ export function IdentityTakeoverNote(props) {
 // ── 主 AI 活性行（F17）：AI 回合进行中 / N 分钟没动静了 [🔁 从断点继续] / 轮到你 ─────
 
 /**
- * 活性行是「多久没动静」这一屏**唯一的出口**（票 stale-detection/01）。
+ * 活性行是「多久没动静」这一屏**唯一的出口**。
  *
  * 判定不在这里算：`stall` 是 `src/ui/rules.js` 的 `deriveStallJudgment` 算出来的**同一份**结果
  * （三路输入：主 AI 在跑 / 账本新鲜度 / 有小助手在跑，门槛 5 分钟），状态卡消费的也是它——
@@ -243,7 +247,7 @@ export function IdentityTakeoverNote(props) {
  *
  * 措辞只说**可见事实**（`N 分钟没动静了`），不下「卡住了」这个诊断：机器只看得到账本，
  * 看不到 AI 内部。停顿时长按分钟说（`humanDuration`，与状态卡计时共用一份格式化）。
- * 票 `ui-display-redesign/20` 起判停时只说 `⏱ N 分钟没动静了`（不再先说状态词「我正在做」）：
+ * 此后判停时只说 `⏱ N 分钟没动静了`（不再先说状态词「我正在做」）：
  * 状态词只留状态条那一处，这一行说的是「停了多久」这个可见事实；状态卡那行的「只报时长」是
  * **另一件事**（它是这一步的计时行）。
  *
@@ -261,25 +265,25 @@ export function ActivityLine(props) {
 	// 三态词（2026-09-20 用户拍板）：轮到你 / 我正在做 / 已完成。
 	// 「轮到谁」先看 humanTurn，再看状态与活性（2026-09-20 02 屏判读实测的矛盾：那个会话
 	// status=running 但第 1 次拍板正等用户定，状态条写「⚡ 轮到你」、活性行却说「我正在做」）。
-	// 轮到用户时，状态条已经在说「⚡ 轮到你」（票 `ui-display-redesign/16` 起问句归卡头、
+	// 轮到用户时，状态条已经在说「⚡ 轮到你」（此后问句归卡头、
 	// 状态条不再带那半句），这一行再喊一遍就是两行同话：
 	// 只留子代理聚合；连聚合都没有就整行不出现。
 	const stalled = (stall ?? {}).stalled === true;
-	// 票 22：暂停**不**掐掉子助手聚合：那一句说的是小助手（它们确实在跑），与「已暂停」（说的是
+	// 暂停**不**掐掉子助手聚合：那一句说的是小助手（它们确实在跑），与「已暂停」（说的是
 	// 主笔 AI）不是同一件事。暂停在「轮到谁」那一层就是「这一刻不说话」（`turnOwnerOf` 回 null）。
 	//
-	// 票 `ui-display-redesign/20`：「我正在做」四处收到一处（只留状态条那句）⇒ 这一行**未判停时
+	// 「我正在做」四处收到一处（只留状态条那句）⇒ 这一行**未判停时
 	// 整行不出声**（有子助手聚合时只留聚合那一半）；判停时才说 `⏱ N 分钟没动静了` ＋ 那颗
 	// 「🔁 从断点继续」。⛔ 别把状态词前缀加回来：同一句「我正在做」一屏只说一次。
 	// ⚠️「从断点继续」那颗按钮**保留**：它答的是「能不能接着做」，是这一格唯一可操作的出口。
-	// 票 `ui-systematic-fixes/11`：**「轮到谁」不在这里判**——判定只有一份（`view-rules.turnOwnerOf`），
+	// **「轮到谁」不在这里判**——判定只有一份（`view-rules.turnOwnerOf`），
 	// 状态条与阶段片读的也是它。这一行只保留自己的**行文**：轮到用户时整行不出声（状态条已经在说
-	// 「⚡ 轮到你」——票 16 起不带问句）、已交付说「✅ 已完成」、其余不出声。
+	// 「⚡ 轮到你」——此后不带问句）、已交付说「✅ 已完成」、其余不出声。
 	// ⚠️ 退场的是这一处自己的第二架梯子：`meta.status === "delivered"`、`meta.status !== "running"`
 	// 与 `goldDraftDisplayed` 那一格（展示期现在由共享判定给「我正在做」）。
 	// ⚠️ **暂停仍是这一行自己的先行条件**（不是「轮到谁」的一部分）：暂停时整行不出声——顶栏已经
 	// 写着「⏸ 已暂停」。同屏「出错 ＋ 暂停」那一格，状态条照旧说「⚠️ 轮到你 · 出错了」（那是书的状态），
-	// 这一行闭嘴；两件事各归各的（票 22 的裁决原样保留，判据 `test-wording-invariants.mjs` 钉着）。
+	// 这一行闭嘴；两件事各归各的（当时的裁决原样保留，判据 `test-wording-invariants.mjs` 钉着）。
 	const paused = pausedNow(meta);
 	const owner = turnOwnerOf(withPendingStage(meta, pendingStage), null);
 	const idlePrefix = `⏱ ${humanDuration(stall?.idleMs)}没动静了 `;
@@ -297,7 +301,7 @@ export function ActivityLine(props) {
 								"span",
 								null,
 								idlePrefix,
-								// 票 `real-machine-walkthrough-20261114/05`：**有子助手在跑时不摆那颗键**。
+								// **有子助手在跑时不摆那颗键**。
 								// 真机那一屏同时写「5 个小助手在跑」与「8 分钟没动静了 🔁 从断点继续」——
 								// 两颗事实各自成立，但「从断点继续」在有人干活时点下去会与正在跑的子助手
 								// 撞车（重复派章、重复写）。⇒ 这一档只说「在等谁」，不给那颗键。
@@ -312,7 +316,7 @@ export function ActivityLine(props) {
 											{
 												style: S.smallLink,
 												onClick: onResume,
-												// 票 stale-detection/01：原来那颗写着「让 AI 接着干」、做的只是「催一句」
+												// 原来那颗写着「让 AI 接着干」、做的只是「催一句」
 												// （标签与动作本身对不上），而且没有活着的主 AI 时直接报错。
 												// 现在发「从断点继续」：会写状态、清暂停标记、必要时重新交办，
 												// 没有活的主 AI 时还能退回推状态机这条路。
@@ -352,18 +356,18 @@ export function ActivityLine(props) {
 // ── 不打断提示条（F17）：铺章中提交风格线/留言/意见成功后，焦点区顶部滑入、6 秒自清 ──
 
 /**
- * 提示条的两档措辞（票 30②）——**它们不是同一句话的两种说法**。
+ * 提示条的两档措辞——**它们不是同一句话的两种说法**。
  *
  * 「不打断正在写的这一章」这句在铺章途中成立：提交一条意见，机器没停，那一章还在写。
  * 但全章过目态下提交一条意见，服务端会把这本书从「请你过目」翻回「我正在做」并交办修订
  * （闸门消失、这一章被收起来）——**恰恰就是打断了**。原样复用那一档就是说反话，
  * 而用户读到一句与屏幕上发生的事相反的话，下一步就是「我是不是点坏了」。
  *
- * ⚠️ 票 `walkthrough-fixes/21`（2026-10-06 裁决「甲」）改的是**后半句那个时机承诺**，
+ * ⚠️ 2026-10-06 裁决「甲」改的是**后半句那个时机承诺**，
  * **不是「机器没停」这个事实**：原句尾「AI 到下个停靠点会照办」与机器行为相反——实测主 AI
  * **当轮**就把这条叮嘱转达给了正在写那一章的小助手（§11.2 硬触发）。⇒ 「不打断正在写的这一章」
- * 这半句**逐字保留**（它是真话，且已被 `test-component-cards.mjs`「票 30② 两档措辞」逐字钉住），
- * 换掉的只是后半句。判据面见 `test-wording-invariants.mjs` 的「票 21」那条（禁词面＝**时机承诺**，
+ * 这半句**逐字保留**（它是真话，且已被 `test-component-cards.mjs`「当时两档措辞」逐字钉住），
+ * 换掉的只是后半句。判据面见 `test-wording-invariants.mjs` 的「当时」那条（禁词面＝**时机承诺**，
  * 不是 blanket ban「不打断」）。
  */
 export const INTERRUPT_NOTE_TEXT =
@@ -372,7 +376,7 @@ export const INTERRUPT_NOTE_TEXT_BREAKS_CHAPTER =
 	"💡 已记下；这一章交给 AI 去改了，过目先收起来了——AI 改完会把这一章重新摊开给你过目。";
 
 /**
- * 谈判桌那两档措辞（票 `gold-display-period/01`）——与上面两档**并列**，不是它们的替身。
+ * 谈判桌那两档措辞——与上面两档**并列**，不是它们的替身。
  *
  * 上面那两句管**铺章**（phase 5）：提交那一刻机器没停、或者恰恰打断了正在写的那一章。
  * 谈判桌活在 **phase 4**（`awaiting-gold`），两件都成立不了：那里没有「正在写的这一章」，
@@ -392,10 +396,10 @@ export const GOLD_NOTE_AWAITING_SEAL =
 	"💡 记下了；点【让 AI 照这些改】，AI 才会照它改。";
 
 /**
- * 这一次提交该弹哪一档提示条（纯函数，唯一出口）——票 `gold-display-period/01`。
+ * 这一次提交该弹哪一档提示条（纯函数，唯一出口）——当时。
  *
  * 原式把这份判据**内联**在 `client-entry.js` 的 `postAction` 里，且相位那一格写死
- * `meta?.phase === 5`。票 `walkthrough-fixes/30②` 打开过它一轮——**只打开了动作名单那一半**
+ * `meta?.phase === 5`。此前打开过它一轮——**只打开了动作名单那一半**
  * （把 `gold-opinion` 加进名单，注释逐字记着「动作名单**漏了一支**」），**相位那一半没动**；
  * 而谈判桌只活在 phase 4 ⇒ gold 的意见**结构上**拿不到提示条。这不是文案漏写，
  * 是**判据的枚举面比现实窄了一格**。
@@ -470,7 +474,7 @@ export function InterruptNote(props) {
 // ── 自动跟随横幅（F5/Task 20 方案 A）：等拍板回现在 / AI 干活跳过去 ─────────────
 
 // 顶部滑入动画（横幅共用，一次定义到处引用）。
-// 判据 7（票 05）：统一 250ms ease-out；系统设了「减少动态效果」时关掉位移。
+// 判据 7：统一 250ms ease-out；系统设了「减少动态效果」时关掉位移。
 // ⚠️ 本仓零 CSS 文件、样式只走内联对象 ⇒ 这条 @media 只能落在同一条 <style> 注入里，
 //    用 `[data-auto-follow]` + `!important` 盖过内联的 animation。
 const AUTO_FOLLOW_KEYFRAMES =
@@ -576,7 +580,7 @@ export function TopBar(props) {
 					{
 						style: S.smallLink,
 						onClick: openStylePanel,
-						// 票 `demo-channel-full/26`：这一句对演示书是假话（章正文是固定内容，
+						// 这一句对演示书是假话（章正文是固定内容，
 						// ⛔ 没有「写每一章都照着办」这回事）⇒ 两取值，出口在 view-rules。
 						title: styleNotesPanelTitle(meta),
 					},
@@ -589,7 +593,7 @@ export function TopBar(props) {
 					{
 						style: S.smallLink,
 						onClick: openIntervene,
-						// 票 `walkthrough-fixes/21`：原来是「留言稍后处理：不打断 AI，它到下个停靠点会看」——
+						// 原来是「留言稍后处理：不打断 AI，它到下个停靠点会看」——
 						// 那句时机承诺是假话（当轮就转达）。且这颗键**所有相位都在**，而「不打断」只在
 						// 铺章途中成立 ⇒ 这里只留两态事实，不说「不打断」。
 						title: "留言：有 AI 在跑时当轮转达，没有 AI 在跑时等到下一站",
@@ -599,7 +603,7 @@ export function TopBar(props) {
 			: null,
 		meta?.pause != null
 			? [
-					// 票 10（spec §3 热区表把「顶栏 ⏸ 暂停 / ▶ 已暂停·点继续」判**不合法**；不变量 2
+					// （spec §3 热区表把「顶栏 ⏸ 暂停 / ▶ 已暂停·点继续」判**不合法**；不变量 2
 					// 「一个热区只干一件事」）：**状态归状态**——「已暂停」是纯指示，不是 `<button>`、
 					// 没有 onClick、不替用户发动作；也故意不借 `S.smallLink`（那套带 `cursor:pointer`
 					// ＋下划线，会让纯指示看着像能点）。旧文案「▶ 已暂停·点继续」把状态陈述与动作
@@ -641,7 +645,7 @@ export function TopBar(props) {
 // ── 顶栏展开面板：🎨 风格线清单 / 📮 留言清单（点开即见，✕ 收起） ───────────────
 
 export function StylePanel(props) {
-	// 票 `demo-channel-full/26`：面板里那两句话对演示书是假话（同 `StylePanel` 上方那颗键的理由）
+	// 面板里那两句话对演示书是假话（同 `StylePanel` 上方那颗键的理由）
 	// ⇒ 认得出演示书要 `meta`（出口＝`view-rules.styleLinePanelHeading`／`styleLinePanelHint`）。
 	const { notes, onClose, meta } = props;
 	const list = notes ?? [];
@@ -775,7 +779,7 @@ export function IntervenePanel(props) {
 		createElement(
 			"p",
 			{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.7 } },
-			// 票 `walkthrough-fixes/21`（2026-10-06 裁决「甲」）：原句「…到下个停靠点处理（不打断它正在写的章）」
+			// 2026-10-06 裁决「甲」：原句「…到下个停靠点处理（不打断它正在写的章）」
 			// 是一句**与机器行为相反的承诺**——实测主 AI **当轮**就把意见转达给了正在写的那一章
 			//（`resources/references/audit-and-testing.md` §11.2 的硬触发，那是仓里早写下的规则）。
 			// 换成**只说可见事实 ＋ 两态**：有 AI 在跑 → 当轮叮嘱（可见证据＝账本那行「转达第 N 章…」）；
@@ -788,7 +792,7 @@ export function IntervenePanel(props) {
 // ── 自定义模式库面板（2026-08-21）：粘贴描述 → AI 分析成「模式卡」加入本书 ──────
 
 export function PatternPanel(props) {
-	// 票 `demo-channel-full/26`：这一段说明对演示书是假话（演示支回的是**占位卡**，
+	// 这一段说明对演示书是假话（演示支回的是**占位卡**，
 	// 见 `view-rules.patternPasteHint` 的读数）⇒ 认得出演示书要 `meta`。
 	const { patterns, busy, onAnalyze, onClose, result, meta } = props;
 	const [text, setText] = useState("");
@@ -919,13 +923,13 @@ export function PatternPanel(props) {
 	);
 }
 
-// ── 读者情况问卷面板（票 `reader-cognition-boundary-build/03`；票 `ui-display-redesign/11` 三态）──
+// ── 读者情况问卷面板（当时三态）──
 //
 // 这条通道只有一次往返：**给出一份 `.md`**（服务端写进书夹 → 这里给一颗下载键，走通用下载路由）
 // → 收卷人填 → **造书用户把整段文字手粘回这个框**（无长度上限）→ 服务端逐字落成书夹一份 `.md`。
 //
-// 票 `ui-display-redesign/11` 把面板拆成**三个互斥态**（spec §4；ADR-0038 决策 3 的「收卷人第一问点选
-// ＋三版问法」由本票取代）：
+// 当时把面板拆成**三个互斥态**（spec §4；ADR-0038 决策 3 的「收卷人第一问点选
+// ＋三版问法」由这一轮取代）：
 //   · 发卷（默认）：说明 ＋ `📄 生成问卷`／`⬇️ 下载问卷（.md）`；**零收卷人控件、零系统默认**。
 //   · 回卷：无上限粘贴框 ＋ **此时才问** `这份是谁填的？` `本人／监护人／老师`（必选、无系统默认）
 //     ＋ `📥 收下这份回卷`（粘贴有字且选了人才亮）。收卷人随 `reader-questionnaire-submit` 一起发出去，
@@ -975,7 +979,7 @@ const READER_QUESTIONNAIRE_STRATEGY_NOTE =
 
 /** 三态都常显的尾注（逐字沿用；⛔ 不改强度：它只留证、不自动改已定内容）。 */
 const READER_QUESTIONNAIRE_FOOT_NOTE =
-	"这份回卷只是收进书夹留证：AI 会逐条读它，再回到图上核对；它不会自动改变任何已经定下的内容。";
+	"这份回卷只是存进这本书的目录里留证：AI 会逐条读它，再回到图上核对；它不会自动改变任何已经定下的内容。";
 
 export function ReaderQuestionnairePanel(props) {
 	const {
@@ -1005,7 +1009,7 @@ export function ReaderQuestionnairePanel(props) {
 			at: typeof answererAt === "string" && answererAt !== "" ? answererAt : null,
 		}
 		: null;
-	// 票 `ui-display-redesign/17`（收口 review S7①）：**盘上事实优先**——`returned`＋`meta.answerer`
+	// 当时（收口 review S7①）：**盘上事实优先**——`returned`＋`meta.answerer`
 	// /`meta.answererAt` 是长命的真事实，会话态 `receipt` 只作「刚收下、快照还没到」那一帧的兜底；
 	// 两格同时在场时按盘上那份说（⛔ 不让短命状态盖掉长命事实）。判据见 `test-component-cards.mjs`。
 	const effectiveReceipt = diskReceipt !== null ? diskReceipt : sessionReceipt;
@@ -1102,7 +1106,7 @@ export function ReaderQuestionnairePanel(props) {
 						createElement(
 							"strong",
 							null,
-							`✅ 已收下，存在书夹里了${receiptAnswerer === null ? "" : `（${receiptAnswerer}${receiptClock === null ? "" : `，${receiptClock}`}）`}`,
+							`✅ 已收下，存进这本书的目录里了${receiptAnswerer === null ? "" : `（${receiptAnswerer}${receiptClock === null ? "" : `，${receiptClock}`}）`}`,
 						),
 					),
 					createElement(

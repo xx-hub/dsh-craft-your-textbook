@@ -1,5 +1,5 @@
 /**
- * 老书维护通路（票 `reader-cognition-boundary-build/10`）：阶段 2 那一屏那颗
+ * 老书维护通路：阶段 2 那一屏那颗
  * 「补一份读者边界」的键 ＋ 补的界面。
  *
  * ## 它是什么（这一票只做：入口 ＋ 可见性 ＋ 能划 ＋ 那句话）
@@ -34,7 +34,7 @@
  * （`meta.readerBoundaryBackfill`）。两句抬头记号也各是各的。
  *
  * ⚠️ **一处要跟的口径**（票面点名）：补图那块给「老书维护只读」的理由是「划卡＝改**前置**、
- * 后置全得重做」；本票按票 `06` 的裁决读：加的是**一条剔除记录**，不触发重做、只影响**还没跑**
+ * 后置全得重做」；这一轮按当时的裁决读：加的是**一条剔除记录**，不触发重做、只影响**还没跑**
  * 的工序 ⇒ 两处**不同轴**。本模块的文件头（上面那段＋这里）把那件事分开说；补图那个文件的
  * 文件头另加了一行 ⚠️ 指针（⛔ 没把两者合成一句）。
  *
@@ -47,12 +47,12 @@
  */
 import { createElement, useState } from "react";
 import { exclusionKeysOf, liveExclusionsOf, parseExclusionsDocument } from "../domain-rules.js";
-// 票 `ui-workflow-seam/04`：读侧改从 `src/` 根级窄门取（界面⛔ 不再知道 `workflow/` 的内部路径）。
+// 读侧改从 `src/` 根级窄门取（界面⛔ 不再知道 `workflow/` 的内部路径）。
 // ⚠️ 那扇门**只给读侧**——写侧（`applyReaderBoundaryBackfillAccount`）与三个 meta 键常量不上根级，
 // 界面这一侧拿不到（判据钉着根级门的导出面里没有它们）。
 import { readerBoundaryBackfillActive } from "../reader-boundary-backfill-read.js";
 import { KnowledgeGraphView } from "./knowledge-graph-map.js";
-import { parseKnowledgeMap } from "./machine-product-folds.js";
+import { graphOfKnowledgeMap } from "./machine-product-folds.js";
 import { S } from "./styles.js";
 
 /** 那颗键的字。一颗键，就这一句。 */
@@ -133,22 +133,11 @@ export function readerBoundaryReadersRemain({ meta, chapterStatus, processSegs }
 export function readerBoundaryBackfillEntry({ meta, knowledgeMapText, chapterStatus, processSegs } = {}) {
 	if (meta === null || typeof meta !== "object") return { show: false, reason: "unknown" };
 	if (meta.exploreConfirmed !== true) return { show: false, reason: "exploring" };
-	if (graphOfText(knowledgeMapText) === null) return { show: false, reason: "graphMissing" };
+	if (graphOfKnowledgeMap(knowledgeMapText) === null) return { show: false, reason: "graphMissing" };
 	if (meta.demo === true) return { show: false, reason: "demo" };
 	const remain = readerBoundaryReadersRemain({ meta, chapterStatus, processSegs });
 	if (remain === true) return { show: true, reason: null };
 	return { show: false, reason: remain === false ? "noReaders" : "unknown" };
-}
-
-/**
- * 合并件里那一份图（`{cards, edges}`）或 `null`——**两个图键都在才算图**。
- * ⚠️ 与补图那块读的是同一个口径（`parseKnowledgeMap` 的 `graph`），本模块不另写一份。
- * @param {string|null} knowledgeMapText
- * @returns {{cards: object[], edges: object[]}|null}
- */
-export function graphOfText(knowledgeMapText) {
-	const parsed = parseKnowledgeMap(typeof knowledgeMapText === "string" ? knowledgeMapText : "");
-	return parsed !== null && parsed.graph !== null ? parsed.graph : null;
 }
 
 /**
@@ -181,7 +170,7 @@ export function ReaderBoundaryBackfillBlock(props) {
 	});
 	if (!entry.show) return null;
 
-	const graph = graphOfText(props.knowledgeMapText);
+	const graph = graphOfKnowledgeMap(props.knowledgeMapText);
 	const exclusions = parseExclusionsDocument(props.knowledgeMapExclusions);
 	// 图上「已否」那一档 ＝ **盘上的史实**（刷新／切书之后仍在）∪ 本会话刚划下去的那一段。
 	// 与两张确认卡同一对纯函数（「一处口径」的那份集合），⛔ 这里不另写一份过滤。

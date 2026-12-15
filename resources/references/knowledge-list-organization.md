@@ -1,3 +1,9 @@
+---
+name: cyt-knowledge-list-organization
+description: 知识点清单何时成形、从一堆证据到一张清单要走哪几步。
+user-invocable: true
+disable-model-invocation: false
+---
 # 知识点清单：何时做、怎么组织
 
 《知识点清单》是设计期与铺章的唯一锚。这份文件只讲两件事：它在一本书的哪个时刻成形，以及从一堆证据到一张清单要经过哪几步。

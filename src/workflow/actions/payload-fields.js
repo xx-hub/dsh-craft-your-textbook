@@ -1,9 +1,9 @@
 /**
- * payload 字段词汇层 · 层一（票 `deep-module-scan/18`）
+ * payload 字段词汇层 · 层一
  *
  * ## 它是什么，不是什么
  *
- * **是**一组共用函数 ＋ **一份具名上限**。<!--r:catalog.canonical-->54<!--/r--> 个动作的 payload 契约写着两处（`agent-tool.js`
+ * **是**一组共用函数 ＋ **一份具名上限**。<!--r:catalog.canonical-->57<!--/r--> 个动作的 payload 契约写着两处（`agent-tool.js`
  * 的 `preValidate` 与 `actions/*` 各 case），而「**哪些数是 interface 事实**」此前**没有任何
  * 一处清单**——风格意见 300 字、驳回说明 500 字、进度叙述 60 字……caller 只能从代码里读出来。
  *
@@ -49,11 +49,11 @@ export const INTERVENE_TEXT_MAX = 500;
 export const INTERVENE_TARGET_MAX = 60;
 /** 豁免时用户手输的原因（放行必要条件）。 */
 export const WAIVER_NOTE_MAX = 300;
-/** 豁免作用域里「哪一条检查」那一格（票 `walkthrough-fixes/23`）：`other` 点名放行的那条检查项名，
- *  形如「无重复标题」「必含板块齐全（契约项）」——按检查项自己的名字逐字比，所以给足一个中文名的长度。 */
+/** 豁免作用域里「哪一条检查」那一格：`other` 点名放行的那条检查项名，
+ *  形如「块组重复」「必含板块齐全（契约项）」——按检查项自己的名字逐字比，所以给足一个中文名的长度。 */
 export const WAIVER_CHECK_MAX = 60;
 /**
- * 一次逐点豁免**最多点名几条**（票 `kn-unowned-silent/02`）。
+ * 一次逐点豁免**最多点名几条**。
  *
  * 它是「放弃哪几条点」的清单，不是整本书的图谱 ⇒ 上限取单章上限的十倍（200）：一本书十章、
  * 每章都顶格 20 条也只有 200 条可放弃，超过这个数就是错把整张图谱塞进来了。
@@ -78,14 +78,16 @@ export const GOLD_REVISE_NOTE_MAX = 500;
 /** 建议样例章的理由 / 交接体积依据 / 抽查意见处置说明（同一档长度，取人读句子）。 */
 export const CHAPTER_SIDE_REASON_MAX = 200;
 /**
- * outline 交工时单章知识点清单的条数上限 —— **原位置再导出**（票 `ui-workflow-seam/01`）。
+ * outline 交工时单章知识点清单的条数上限 —— **原位置再导出**。
  * 声明已搬到 `src/outline-limits.js`（`src/` 根级、零 import）：界面（`magnitudeReading` 的
  * 分母）也要这一个数，而它不该知道 `workflow/actions/` 这种内部路径。
  * ⚠️ **本行不是第二份真值**：`export … from` 是同一个绑定，没有拷贝；下面 6 个本目录 importer
  * （`convert`／`collab-signals`／`chapters`／`deep-modify`／`gold`／`gates`）与 `engine.js`
  * 的 import **一行都不用改**——「搬运票不改 import 面」。
  */
-export { OUTLINE_POINTS_MAX } from '../../outline-limits.js';
+// ADR-0067：教学点预算的文件名／落点与 schema 判据也在根级那一份；这里仍是**同一个绑定**的
+// 原位置再导出（既有 importer 一行不改，`src/outline-limits.js` 的直接入口闭集不因本票变宽）。
+export { OUTLINE_POINTS_MAX, BUDGET_FILE_NAME, BUDGET_REL, budgetProblems } from '../../outline-limits.js';
 /** 进度叙述的一行标签。 */
 export const PROGRESS_LABEL_MAX = 60;
 /** 进度叙述的展开说明。 */

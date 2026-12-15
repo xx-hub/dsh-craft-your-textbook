@@ -1,6 +1,6 @@
 /**
  * 读卷那一档（`questionnaire-analyze`）的**值块正文与三件注入的唯一出处**
- * （票 `reader-questionnaire-ai-authoring/05`）。
+ *。
  *
  * ## 它是什么，不是什么
  *
@@ -20,12 +20,12 @@
  *
  * ## 为什么两档（`resumed` / `rehydrated`）都要存在
  *
- * 票 `01` 实测：同一个 `childId` 跨宿主重启**能**被冷恢复（`resumed`），而唤不醒时工具结果报错
+ * 那一轮实测：同一个 `childId` 跨宿主重启**能**被冷恢复（`resumed`），而唤不醒时工具结果报错
  * （未知 id／历史没了）⇒ 换「上下文干净的一路」重派（`rehydrated`）。**两档的判读口径、结论形状、
  * 落笔路径完全相同**——区别只在它没有上一轮的对话历史，靠三件注入把口径补齐。
  * ⛔ 不退回确定性卷：题面是 AI 写的，判读也必须是 AI 的（否则同一份卷子被两套口径判）。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * - **三件注入的「在场」只按盘上文件存在与否判**：① 那块是**确定性重建**（`assembleDispatchPrompt`
  *   按模板 ＋ 盘上值现算），它的「在场」＝模板能读出来且值拼得出来；②／③ 是两枚路径常量的
@@ -192,17 +192,4 @@ export function questionnaireVerdictProblems(document) {
     })
   }
   return problems
-}
-
-/**
- * 判读件**读数**（盘上那份里两条数组的条数；形状站不住时为 `null`）。
- *
- * 界面与账本按它说「这次读了 N 条要剔、M 条只作读数」——两处读**同一个**函数，⛔ 不各算一份。
- *
- * @param {unknown} document
- * @returns {{drop: number, skip: number}|null}
- */
-export function questionnaireVerdictCounts(document) {
-  if (questionnaireVerdictProblems(document).length > 0) return null
-  return { drop: document.drop.length, skip: document.skip.length }
 }

@@ -1,5 +1,5 @@
 /**
- * 终检五份分报告的**机器无损拼装**（票 `.scratch/context-budget/issues/12` · ADR-0030 决策 18–20）。
+ * 终检五份分报告的**机器无损拼装**（context-budget 那一轮，已结 · ADR-0030 决策 18–20）。
  *
  * ## 它做什么／不做什么（这一段就是本模块的边界，别在别处另写一句）
  *
@@ -13,14 +13,14 @@
  * ## 这一层只断接线与形状（判据声称的强度＝实现强度）
  *
  * {@link judgeFinalAuditSummary} 断的是「这份汇总件是不是那五份的确定函数、条目有没有丢或重、
- * 有没有混进机器裁决」——**不证**五份查得准不准、也不证点名属实（真机层，票 `context-budget/10`）。
+ * 有没有混进机器裁决」——**不证**五份查得准不准、也不证点名属实（真机层，那一轮）。
  *
  * ⚠️ **它是拼装器的性质测试，不是拦 AI 的闸**：`src/**` 里**零调用点**（唯一两个调用方是链上的
  * `test-collab-backend.mjs` 与 `test-final-audit-scatter.mjs`）。生产面今天对五份分报告的硬闸是
  * `stage-submit final` 的 `existsSync` ＋ {@link judgeFinalAuditReports} 那一层内容形状；
- * 拿这份性质测试冒充「生产闸门」＝`docs/测试信任边界.md` 总纲里那第三条边界（票 `pre-gold-build/15`）。
+ * 拿这份性质测试冒充「生产闸门」＝`docs/测试信任边界.md` 总纲里那第三条边界。
  *
- * ## 内容义务（票 `pre-gold-build/15` · 债-21／债-18）
+ * ## 内容义务（那一轮 · 债-21／债-18）
  *
  * 承诺面（`resources/references/audit-and-testing.md` §10.b）逐字要求每一份报告给出
  * 「结论（通过／不通过）＋ 逐条问题 ＋ **每条给证据（文件 / 章 / 位置 / 原文）**，并按
@@ -309,7 +309,7 @@ export function judgeFinalAuditSummary(summaryText, reports) {
   return problems
 }
 
-// ── 内容义务那一层（票 `pre-gold-build/15` · 债-21：每条给证据 ＋ P0/P1/P2 分级）────
+// ── 内容义务那一层（那一轮 · 债-21：每条给证据 ＋ P0/P1/P2 分级）────
 //
 // 病（债-21 的读数）：五份分报告今天只有两道——① `existsSync` 断「在不在」；② 派生汇总件那一族
 // 断「拼装器忠实」（那是**测试链上的性质测试**，见文件头）。报告里**写了什么**没人看：
@@ -323,7 +323,7 @@ export function judgeFinalAuditSummary(summaryText, reports) {
 // - **不断**：证据真不真、分级对不对、结论对不对、点名是否属实——真机层（写那份报告的那一路
 //   才是读了正文的那个，§10.c）。这条与 `judgeFinalAuditSummary` 一样，**只断形状**。
 //
-// ## 窄处（枚举面比现实窄在哪里 —— `AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+// ## 窄处（枚举面比现实窄在哪里 —— `AGENTS.md` 窄处纪律）
 //
 // ① **条目＝`-`／`*`／`+` 开头的列表项**（与 {@link finalAuditItemsOf} **同一份枚举**，
 //    不另写第二份形状）：**把问题写成散文**、或用有序列表 `1.` 开条目的报告**不在扫面里**，
@@ -336,14 +336,21 @@ export function judgeFinalAuditSummary(summaryText, reports) {
 /** 证据字段名（承诺面 §10.b 逐字列的那四个：文件 / 章 / 位置 / 原文）。 */
 export const FINAL_AUDIT_EVIDENCE_LABELS = Object.freeze(['文件', '章', '位置', '原文'])
 
-/** 严重度记号（承诺面 §10.b 逐字列的那三档）。 */
+/**
+ * 严重度记号（承诺面 §10.b 逐字列的那三档）。**三档只在这里列一次**：下面那条正则与两句
+ * 拒收文案都从它现拼——枚举与判据各写一份 `P0/P1/P2` 就是同一件事写成两种样子，多一档
+ * （没人知道它什么意思）、少一档（判据认出一个没登记的档）都不会有人喊。
+ */
 export const FINAL_AUDIT_SEVERITIES = Object.freeze(['P0', 'P1', 'P2'])
+
+/** 上那三档在文案里的写法（用全角斜杠连起来）——从枚举现拼，文案里不再抄一份。 */
+const SEVERITY_HINT = FINAL_AUDIT_SEVERITIES.join('／')
 
 /** 结论行：`结论：通过` / `结论：不通过`（承诺面 §10.b 的「结论（通过／不通过）」）。 */
 export const FINAL_AUDIT_VERDICT_RE = /结论\s*[:：]\s*(通过|不通过)/
 
-/** 严重度记号：`P0`／`P1`／`P2` **作为独立记号**（不被字母数字夹住——`P10` 不算）。 */
-const SEVERITY_RE = /(?:^|[^0-9A-Za-z])P[012](?![0-9])/
+/** 严重度记号：上那三档 **作为独立记号**（不被字母数字夹住——`P10` 不算）。 */
+const SEVERITY_RE = new RegExp(`(?:^|[^0-9A-Za-z])(?:${FINAL_AUDIT_SEVERITIES.join('|')})(?![0-9])`)
 
 /**
  * 报告形状那一份文档的路径（拒收文案指回去的那一份）。
@@ -374,7 +381,7 @@ const FIELD_SEPARATOR_EDGE_RE = /^[\s｜|、,，;；]+|[\s｜|、,，;；]+$/g
 export function finalAuditItemShapeProblems(item) {
   const text = String(item ?? '')
   const problems = []
-  if (!SEVERITY_RE.test(text)) problems.push({ label: '分级', why: '没有严重度记号（P0／P1／P2）' })
+  if (!SEVERITY_RE.test(text)) problems.push({ label: '分级', why: `没有严重度记号（${SEVERITY_HINT}）` })
   const starts = evidenceFieldStarts(text)
   for (const label of FINAL_AUDIT_EVIDENCE_LABELS) {
     const here = starts.find((s) => s.label === label)
@@ -433,13 +440,13 @@ export function judgeFinalAuditReports(reports) {
  * @returns {string} 一句人话（落到 400 的 error 上）
  */
 export function finalAuditReportsRejectReason(problems) {
-  const shape = '每条问题一行「- 」＋一个严重度记号（P0／P1／P2）＋四个证据字段「文件：… 章：… 位置：… 原文：…」（字段名后面跟冒号，冒号后到下一个字段名之间不许为空）'
+  const shape = `每条问题一行「- 」＋一个严重度记号（${SEVERITY_HINT}）＋四个证据字段「文件：… 章：… 位置：… 原文：…」（字段名后面跟冒号，冒号后到下一个字段名之间不许为空）`
   return `五份分报告的内容义务没写全（${problems.length} 处）：${problems.join('；')}。`
     + `报告形状见 ${FINAL_AUDIT_SHAPE_DOC_REL} §10.b：${shape}。`
     + `机器只断这个形状——证据真不真、分级对不对由写那份报告的那一路负责（它才是读了正文的那个）。唤醒那一路补进它自己那份报告，改完重交。`
 }
 
-// ── 风格线去向的**来源**（票 `pre-gold-build/15` · 债-18：交代由五份分报告各自做）────
+// ── 风格线去向的**来源**（那一轮 · 债-18：交代由五份分报告各自做）────
 //
 // 承诺面（同文件 §10.e）逐字：「**交代由五份分报告各自做**……协调员只汇总」。今天机器只断
 // 「每条 active 在 `styleCheck` 里有没有 id 对得上的条目」——**去向文本从哪来机器看不见**：
@@ -526,7 +533,7 @@ export function refreshFinalAuditSummary(projectId) {
  * `meta.finalReport` 那一格的**形状与那句话**（唯一一处；两个生产者都调它）。
  *
  * 生产者在两个地方：真书的 `stage-submit(stage=final)`（`actions/chapters.js`）与演示书的终检支
- * （`engine.js` 的 `runPhase6`）。票 `demo-channel-full/08` 之前只有前者——演示书那一支根本不写这一格，
+ * （`engine.js` 的 `runPhase6`）。此前只有前者——演示书那一支根本不写这一格，
  * 于是认可卡上没有那份汇总件的指针。⚠️ **这一格是一个字段、一种形状**，所以两处都从本函数取，
  * ⛔ 不在任何一侧再写一遍那句话（两句会漂，而漂了没有任何闸门会响：那句话是人读文本）。
  *

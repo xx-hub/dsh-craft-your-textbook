@@ -1,11 +1,11 @@
 /**
- * 造书工作台 · 书级袋子的**声明与构造**（票 `gallery-realign/01`）
+ * 造书工作台 · 书级袋子的**声明与构造**
  *
  * 这个 module 回答一句话：**「递给每一张卡的那本书，有哪些键？」**
  * 答案**只此一处**——`CARD_BOOK_GROUPS`（分组的键名表，冻结）。生产壳
  * （`src/client-entry.js`）与画廊的下钻适配器（`dev/gallery/cards.js`）都经
  * `createCardBook(值来源)` 造那个袋子。
- * ⚠️ 票 `depth-round-3/02` 起：**值**那一侧由旁边那个 module（`src/ui/card-book-derive.js` 的
+ * ⚠️ 此后：**值**那一侧由旁边那个 module（`src/ui/card-book-derive.js` 的
  * `deriveCardBook({ snapshot, shellState, wiring })`）**只算一处**，两侧递的是同一份三个输入；
  * 本 module 仍然只管「键齐 ＋ 没有多余的键」，`createCardBook` 的签名与两道闸一个字未改。
  *
@@ -36,7 +36,7 @@
  *   · **不管生产壳有没有真的用它**：那由 `test/test-card-view.mjs` 的源码级接线断言与整壳渲染
  *     判据兜。
  *   · **不管声明面是否等于生产卡的实际消费面**：`声明 ⇄ 每张卡 fromBook ∪ required` 的逐键
- *     对账是**另一条**判据（`gallery-realign/03` 的链上判据）；这里只冻结「这一袋有哪些键」。
+ *     对账是**另一条**判据（画廊对齐那一轮 的链上判据）；这里只冻结「这一袋有哪些键」。
  *     ⚠️ 它的窄处也在这里：声明改坏（少登记一个键）时，本 module 的闸**看不见**——那要靠那条
  *     对账判据，别把这里的绿读成「声明与卡对上了」。
  *
@@ -106,11 +106,13 @@ export const CARD_BOOK_GROUPS = Object.freeze({
 		"onRemoveSource",
 		"autoSplit",
 		"onDemoNext",
+		// 上传卡那一档开关的回调（壳里绑 `book-set-afk`）。
+		"onAfkToggle",
 		"onResume",
 		"onPreview",
 		"onApprove",
 		"onReject",
-		// 票 `ui-display-redesign/20`：删书改**一步**（点一下直接发 `book-delete`）⇒ 卡袋只剩
+		// 删书改**一步**（点一下直接发 `book-delete`）⇒ 卡袋只剩
 		// 那颗真正发动作的回调；两步确认的「先进确认态」`onDeleteStart` 已从卡面退役（底栏那条
 		// 小条自己的两步确认走壳里的 `deletingId`，不进卡片袋）。
 		"onDeleteConfirm",
@@ -168,7 +170,7 @@ export const CARD_BOOK_GROUPS = Object.freeze({
 /**
  * 拍平的键名数组（冻结）。
  *
- * 画廊适配器与链上判据读它；构造器按它校验与拷贝。⚠️ **不许在别处再写一份**——那正是本票
+ * 画廊适配器与链上判据读它；构造器按它校验与拷贝。⚠️ **不许在别处再写一份**——那正是这一轮
  * 要收掉的第二个表。
  */
 export const CARD_BOOK_KEYS = Object.freeze(Object.values(CARD_BOOK_GROUPS).flat());

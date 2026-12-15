@@ -1,7 +1,7 @@
 /**
  * 造书工作台 · 账本回放列表（焦点区之外那块「之前的过程」）
  *
- * ## 为什么它有自己的文件（票 `depth-review-2026-10/09`）
+ * ## 为什么它有自己的文件
  *
  * 这一块与焦点区那十几张主卡是**两群观众**：焦点卡族答「此刻走到哪一步、轮到你点哪颗键」，
  * 这一块答「之前都发生过什么」。两者**零内部共享**——焦点卡族不 import 它、也不读它任何一个
@@ -9,19 +9,19 @@
  * ＋ react 的元素工厂。原先两者同住 `event-cards.js`，于是「回放行的取词 / 展开 / blocked 灰字」
  * 这份知识要在一个三千行文件里找，而它与同文件的焦点卡族毫无关系。
  *
- * 票 `deep-module-scan/15` 是把它从壳里搬出来（**出壳**）——那一张是起点，不是终点；本文件
+ * 当时是把它从壳里搬出来（**出壳**）——那一张是起点，不是终点；本文件
  * 是那件事的第二段。
  *
  * ## 依赖方向是单向的，这件事本身要守住
  * 本文件**不 import `./event-cards.js`**。反过来那一行过渡再导出**曾经存在过、现已撤掉**
- * （票 `depth-review-2026-10/05` 收尾时壳与四组测试全部改指本文件，垫片连同「改指之后即可删」
+ * （收尾时壳与四组测试全部改指本文件，垫片连同「改指之后即可删」
  * 的注释一并清掉）——所以今天两个文件**互不引用**，边界是干净的。
  * ⚠️ 这条边界现在是**机器闸**不是注释：`test-card-views-coverage.mjs` 断「本文件不许 import
  * `event-cards.js`」且「`event-cards.js` 里那种过渡垫片**零处**」。
  * 方向一旦反过来——回放域回头引用焦点卡族——这份拆分就只是搬了个文件，混杂原样留着。
  *
  * ## 界面词仍走原路径
- * 上屏的字一律经 `./view-rules.js` 取（票 `deep-module-scan/05` 的取词路径闸门：界面不许从
+ * 上屏的字一律经 `./view-rules.js` 取（当时的取词路径闸门：界面不许从
  * `domain-rules` 直连界面词）。这里从 `../domain-rules.js` 只取 `EVENT_META`——那是**事件含义表**
  * （emoji 与机器 label），属机器身份，与界面词区不是同一区。
  *
@@ -35,15 +35,15 @@ import { createElement } from "react";
 import { S } from "./styles.js";
 // 事件含义表（emoji / 机器 label）——**机器身份**，不是界面词区：行首与 `cardIcon` 都取它。
 import { EVENT_META } from "../domain-rules.js";
-// 界面用词表：上屏的字一律经它取（票 `deep-module-scan/05` 的取词路径闸门）。
+// 界面用词表：上屏的字一律经它取（当时的取词路径闸门）。
 import { phaseUi, gateHuman, stageLabelHuman, segmentHuman, eventHuman, checkHuman, STAGE_HUMAN, artifactName, workPathForEvent, workEntryForEvent } from "./view-rules.js";
 import { formatTime } from "./rules.js";
-// 正文出口（票 `ui-systematic-fixes/01`／`03` · spec §3·1）：一段以上的正文只有一个入口。
-// 本文件接的是「提案正文」那一处（`gate.detail` 的**同源第二出口**，焦点区那张关卡卡已由票 01 接上）。
+// 正文出口（`03` · spec §3·1）：一段以上的正文只有一个入口。
+// 本文件接的是「提案正文」那一处（`gate.detail` 的**同源第二出口**，焦点区那张关卡卡已由当时接上）。
 import { bodyOf, BODY_KIND_MARKDOWN } from "./md-render.js";
-// 卡片 props 契约（票 `workbench-card-contract/02`）：声明在**卡自己的域文件**里。
+// 卡片 props 契约：声明在**卡自己的域文件**里。
 import { defineCardView } from "./card-view.js";
-// 回放行的「打开」按钮（票 `deep-module-scan/15`）：只依赖 react 与 view-rules，
+// 回放行的「打开」按钮：只依赖 react 与 view-rules，
 // **不反向依赖 `event-cards.js`** ⇒ 两个文件互不成环。
 import { OpenArtifactButton } from "./open-artifact-button.js";
 
@@ -69,12 +69,12 @@ function cardText(event) {
 		case "textbook/mineru-progress":
 			return `转换 ${data.file ?? ""}：${data.stage ?? ""}`;
 		case "textbook/rollback":
-			// 票 `ui-systematic-fixes/03`（spec §3·2）：原来这里插 `data.snapshot`——那是账本快照的
+			// 按 spec §3·2）：原来这里插 `data.snapshot`——那是账本快照的
 			// **文件名序号**（`过程/存档/<N>.json`，号只增、永不复用），机器账，人拿它做不了什么。
 			// 这一句没有可用的「人读那半」⇒ **不印那个号**（说不清就不印），⛔ 也不印一个「?」占位。
 			return "↩️ 已回退到更早的一份存档";
 		case "textbook/source-added": {
-			// ⚠️ 票 `pre-gold-build/02`：**老事件照旧渲染**（老账本里那一行本来就带角色，⛔ 不改写
+			// ⚠️ **老事件照旧渲染**（老账本里那一行本来就带角色，⛔ 不改写
 			// 老书的历史）；新事件不再带角色（上传那一刻还没有角色）⇒ 没有值时**整块括号不印**，
 			// 不上屏一个空的「（）」。
 			const role = typeof data.role === "string" && data.role !== "" ? `（${data.role}）` : "";
@@ -84,7 +84,7 @@ function cardText(event) {
 			return `💡 ${data.text ?? ""}`;
 		case "textbook/error":
 			// data.task 是**机器 label**（引擎传的是「设计提案·关卡N」「源探查」这类），
-			// 与《过程记录.md》/播报出口同源，必须过同一层翻译（判定线①；票 01 复审 M1）。
+			// 与《过程记录.md》/播报出口同源，必须过同一层翻译（判定线①；当时复审 M1）。
 			return `⚠️ 出错（${stageLabelHuman(data.task ?? "")}）：${data.message ?? ""}`;
 		case "textbook/quality":
 			return `机器检查：${(data.checks ?? []).filter((c) => c.ok === true).length}/${(data.checks ?? []).length} 项通过`;
@@ -97,10 +97,10 @@ function cardText(event) {
 		case "textbook/review":
 			return `👀 抽查意见（${data.title ?? `第${data.chapter ?? "?"}章`}）：${data.comment ?? ""}`;
 		case "textbook/ai-report":
-			// 票 10（判定三 #10）：界面一律说「检查」，「自查」是机器视角（谁查谁？）。
+			// （判定三 #10）：界面一律说「检查」，「自查」是机器视角（谁查谁？）。
 			return `🛡️ AI 检查报告：${data.report ?? ""}`;
 		case "textbook/deep-modify":
-			// 票 10（判定三 #3）：`data.segment` 是 seg.key（`gate-1` / `chapter-03`）——机器身份词，
+			// （判定三 #3）：`data.segment` 是 seg.key（`gate-1` / `chapter-03`）——机器身份词，
 			// 出口处过 `segmentHuman`（domain-rules 的同一份译法，UI 由 view-rules 再导出）。
 			return `✏️ 定点修改：${segmentHuman(data.segment)}`;
 		case "textbook/deep-undo":
@@ -114,13 +114,13 @@ function cardText(event) {
 		case "textbook/final-approve":
 			return `✅ 最后检查认可${data.approved === true ? "" : `：${data.note ?? ""}`}`;
 		case "textbook/submit-rejected":
-			// 交工/提审被拒（票 audit-matrix-contract/01 (d)）：界面上要读得到「交工被拒：<原因>」，
+			// 交工/提审被拒（(d)）：界面上要读得到「交工被拒：<原因>」，
 			// 不能只留 label 一行（这正是用户被「机器报错、AI 说没事」卡住的那条信息）。
 			//
-			// ⚠️ **这里不印阶段**（票 `audit-matrix-contract/06`，2026-09-29 用户拍板选 ②）。
+			// ⚠️ **这里不印阶段**（2026-09-29 用户拍板选 ②）。
 			// 四个出口的逐个点名结论是「三个不印、只有 `replayRowDetail` 印」；这里是**第一个**
 			// 不印的出口。**不印的理由**：这一行是**概览行**——同一屏的横幅与状态条已经说出了
-			// 「此刻在哪一步」，这里再加一个阶段标签只是多一处要跟着改的真相；而且票 02 铺满的
+			// 「此刻在哪一步」，这里再加一个阶段标签只是多一处要跟着改的真相；而且当时铺满的
 			// 20 条拒收里绝大多数 `reason` 本身就带着阶段线索（「范例章审计不合格」「合并前缺跨章
 			// 审计记录」…），少数不带的那几条由展开详情补上。**这不是漏了，是有意的不对称。**
 			return `🚫 交工被拒：${data.reason ?? ""}`;
@@ -138,7 +138,7 @@ function cardIcon(event) {
 	return EVENT_META[event.type]?.emoji ?? "•";
 }
 
-// ── 「之前的过程」回放行：摘要 / 全文 / 重复聚合（票 07，P11·P23·P25·P28·P29·P57）──
+// ── 「之前的过程」回放行：摘要 / 全文 / 重复聚合（P11·P23·P25·P28·P29·P57）──
 //
 // 病灶是**渲染缺口**不是采集缺口：账本 `data` 里早就写好了原因文案（`engine.js` 里的
 // 「交工被拒：<原因>」「出错：<message>」「驳回理由」），人话映射 `cardText()` 早就在，
@@ -173,7 +173,7 @@ const stageNameFromLabel = (label) => {
 const goldOpinionVerbs = { dislike: "不喜欢", drop: "不需要", change: "要改成" };
 
 /**
- * 连续同型的转换进度 → 一条（票 07 的 P23：16 条一模一样的「材料转换」占满前 20 行）。
+ * 连续同型的转换进度 → 一条（当时的 P23：16 条一模一样的「材料转换」占满前 20 行）。
  * 只合并**相邻**的连续段（别的类型夹在中间就断开）；每条仍带 `events`，供摘要与展开用。
  * 合成一行不是把中间那些进度丢掉——`event` 取首条、`events` 留全部，展开看得到每一条。
  */
@@ -239,7 +239,7 @@ export function replayRowSummary(row, ctx = {}) {
 			);
 		// P11：交工被拒的原因（机器解析到的行键/样例/契约行形状都在这一句里）。
 		//
-		// ⚠️ **这里也不印阶段**（票 `audit-matrix-contract/06`，2026-09-29 用户拍板选 ②）。
+		// ⚠️ **这里也不印阶段**（2026-09-29 用户拍板选 ②）。
 		// **不印的理由**：摘要是**折叠行**——60 字上限、且行首那截类型词已经在说「这是一次交工被拒」；
 		// 阶段词塞进来要么把真正要说的原因挤出上限，要么逼它另起一段前缀，折叠态下读起来更挤。
 		// 阶段词落在**展开详情**那一层（`replayRowDetail`），那里用户是主动点开要读全文的。
@@ -291,17 +291,17 @@ export function replayRowSummary(row, ctx = {}) {
  * 账本 `data.stage`（**机器阶段名**：`explore`／`gate`／`outline`／`gold`／`chapters`／`merge`／`final`）
  * → 界面人话阶段词。
  *
- * ⚠️ 票 `audit-matrix-contract/06`（2026-09-29 用户拍板选 ②）**唯一的印字出口**就是下面
+ * ⚠️ 2026-09-29 用户拍板选 ②：**唯一的印字出口**就是下面
  * `replayRowDetail` 这一处；`cardText`／`replayRowSummary`／引擎侧 `announceText` 三处一律不印
  * （各处理由写在那三处的注释里，**别当成漏了去补**）。
  *
- * 取词只用**票 05 补齐的那张表**（`view-rules.STAGE_HUMAN` ＝ domain-rules「界面词」区再导出的
+ * 取词只用**当时补齐的那张表**（`view-rules.STAGE_HUMAN` ＝ domain-rules「界面词」区再导出的
  * 同一份），**不另建一份**、也不走 `stageHuman()` 的兜底：
  *   · `stageHuman()` 对**未登记**的阶段**原样返回那个机器串**（那是 `client-entry.js` 渲染路径上
  *     「宁可露出机器词，也不猜错」的有意取向，见 view-rules 注释）；但这一格是**拼给人看的正文**，
  *     摆一个 `gates` 进去就是把机器身份词端上屏——与同文件 `stageNameFromLabel()`「译不动就整格不出」
  *     同一口径。⇒ 这里查表查不到就**不出这一格**。
- *   · 于是「把 `STAGE_HUMAN.gate` 改回 `gate`」这类改坏**两条判据都会红**（票 05 逐格那条 + 票 06
+ *   · 于是「把 `STAGE_HUMAN.gate` 改回 `gate`」这类改坏**两条判据都会红**（逐格那条 + 当时
  *     正向那条），不存在「改坏了照样出词」的缝。
  */
 const stageWordForEvent = (data) => {
@@ -310,7 +310,7 @@ const stageWordForEvent = (data) => {
 	return Object.hasOwn(STAGE_HUMAN, raw) ? STAGE_HUMAN[raw] : "";
 };
 
-/** 展开详情的第一行补上「这一步卡在哪个阶段」——票 06 的全部落点就是这里。 */
+/** 展开详情的第一行补上「这一步卡在哪个阶段」——当时的全部落点就是这里。 */
 const withStageWord = (body, data) => {
 	const word = stageWordForEvent(data);
 	if (word === "") return String(body ?? "");
@@ -340,7 +340,7 @@ export function replayRowDetail(row) {
 			.join("\n");
 	switch (event.type) {
 		case "textbook/submit-rejected":
-			// 票 06：**唯一印阶段词的那一格**。票 02 把 `rejectSubmit(stage, reason)` 铺到 20 条
+			// **唯一印阶段词的那一格**。当时把 `rejectSubmit(stage, reason)` 铺到 20 条
 			// 拒收路径，其中 6 条 `reason` 本身不带阶段线索（「章节缺少 title」「需要 preface」
 			// 「需要 report」「方案不完整…」「styleCheck 的 status 只能…」「conflict（冲突）必须写一句
 			// 理由…」）——用户在概览行看到这几条，看不出卡在合并还是最后检查。展开详情里补上人话
@@ -378,7 +378,7 @@ export { cardText, cardIcon };
 
 // ── 账本回放列表（焦点区之外那块「之前的过程」）────────────────────────────────────
 //
-// 票 `deep-module-scan/15`：这段此前是 `client-entry.js` 里约 230 行 inline `createElement`，
+// 这段此前是 `client-entry.js` 里约 230 行 inline `createElement`，
 // 是**焦点区 12 个 slot 之外唯一一个「这张东西吃什么」住在壳里的渲染单元**——同屏 12 张卡都有
 // props 契约（声明在卡自己的文件里），唯独这块没有。⇒ 测试只能各测一头：
 // `test-component-cards.mjs` 只测三个纯函数（`replayRowSummary` / `replayRowDetail` /
@@ -422,20 +422,20 @@ export function ReplayList(props) {
 		setGateOpen,
 		onViewRow,
 	} = props;
-	// 票 07（P23）：连续的转换进度**聚合成一条**（16 条一模一样的「材料转换」占满前 20 行）。
+	// （P23）：连续的转换进度**聚合成一条**（16 条一模一样的「材料转换」占满前 20 行）。
 	// 聚合**不是丢弃**——`row.events` 留着全部，那颗纯展开控件展开后逐条可见。
 	return collapseConversionRuns(events).map((row) => {
 		const event = row.event;
 		const isRun = row.events.length > 1;
 		const product = workPathForEvent(event, meta, workFiles);
-		// 票 08（`event-row-entries/spec.md` 决策 8；`workbench-transitions/spec.md`
+		// （`event-row-entries/spec.md` 决策 8；`workbench-transitions/spec.md`
 		// 不变量 14）：判据认得出候选、但那份文件**还没在产物清单里**的行，
 		// 与「本来就没有候选」的行是两种处境——前者给一行灰字，后者什么都不长。
 		// 判据在 `view-rules.workEntryForEvent`（单一出处）：`blocked` 恒不带
 		// `path`/`label`，所以这里**给不出名字**（决策 8「不起名」在判据层就成立）。
 		// ⚠️ 还没拿到产物清单时（首屏 / 切书后）**不判** `blocked`：那时 `workFiles`
 		// 是空数组，"文件不在清单里"与"清单还没到"不可分，判了就会闪一句假灰字。
-		// 票 08 把这格钉在 `work.known` 上（ADR-0021 决策 11/16）：`known` 恒在
+		// 当时把这格钉在 `work.known` 上（ADR-0021 决策 11/16）：`known` 恒在
 		// **ready 与 stale** 时为 true——stale 只是这一轮没读到，last-known 清单
 		// 照旧是真的，所以「结果还没生成」在 stale 下**照判**；只有 unknown（还没到）
 		// 与 error（第一次就没到、没有 last-known）不判。
@@ -447,7 +447,7 @@ export function ReplayList(props) {
 			workEntryForEvent(event, meta, workFiles).kind === "blocked";
 		const isGate = event.type === "textbook/gate-proposal";
 		// **这一行就是展开态的键**（`key` 与 `detailOpen` 都取它，只此一处）。
-		// 票 07（`event-row-entries/spec.md` 决策 12；`workbench-transitions/spec.md`
+		// （`event-row-entries/spec.md` 决策 12；`workbench-transitions/spec.md`
 		// 不变量 2）：不能拿 `event.seq` 当键——真账本里 `seq` **不唯一**
 		//（`restoreSnapshot` 把 `meta.eventCount` 写回 `events.length`、
 		// `deep-modify` 写回 `kept.length`，见 `workflow/engine.js` 与
@@ -460,7 +460,7 @@ export function ReplayList(props) {
 		// 写下的，`appendEvent` 恒写新的 `time: Date.now()`，故这个组合在真账本里唯一。
 		const rowKey = `${event.seq}::${event.type}::${event.time}${isRun ? `::run${row.events.length}` : ""}`;
 		const detailOpen = gateOpen === rowKey;
-		// 票 07（P28/P29/P57）：行首（`<strong>`，事件类型词）**一个字没动**——
+		// （P28/P29/P57）：行首（`<strong>`，事件类型词）**一个字没动**——
 		// 硬天花板见 `smoke-test.mjs` 的行首探针（把行首换回 `cardText` 会立刻红）。
 		// 摘要取账本 `data` 里**早就有**的字段（`label`/`reason`/`reasons`/`note`/
 		// `detail`/`text`…），作为行首**之后**的一个 span 追加；没有对应字段的
@@ -468,7 +468,7 @@ export function ReplayList(props) {
 		const rowSummary = replayRowSummary(row, {
 			converting: meta?.converting === true,
 		});
-		// 票 07（P29）：展开门**按事件类型放开**——原来只认提案行（`isGate`），
+		// （P29）：展开门**按事件类型放开**——原来只认提案行（`isGate`），
 		// 于是「交工被拒 / 出错 / 拍板驳回 / 提示」那几行彻底惰性（行内按钮数 0、
 		// `cursor: auto`、无兄弟节点＝不是折叠了，是不可点、看不全）。
 		// 判据：**摘要之外还有全文**才长那颗纯展开控件（纯展开收起热区，不发动作、
@@ -486,7 +486,7 @@ export function ReplayList(props) {
 			"div",
 			{
 				key: rowKey,
-				// 票 06（`event-row-entries/spec.md` 决策 7；`workbench-transitions/spec.md`
+				// （`event-row-entries/spec.md` 决策 7；`workbench-transitions/spec.md`
 				// 不变量 2）：**整行不可点**。原来这条行挂着一个容器级 `onClick`，把
 				// 「开产物 / 展开提案」两个身份缝在同一条行上、还带 `cursor: pointer` 的
 				// 可点暗示——一个热区只干一件事，行里从此只留行内显式控件（下面那两颗按钮：
@@ -498,7 +498,7 @@ export function ReplayList(props) {
 				null,
 				createElement("span", null, cardIcon(event)),
 				" ",
-				// 票 06（`event-row-entries/spec.md` 决策 10「名字由客户端出」；
+				// （`event-row-entries/spec.md` 决策 10「名字由客户端出」；
 				// `workbench-transitions/spec.md` 不变量 7「UI 不渲染服务端 label」）：
 				// 行首只出**客户端词表**的事件类型词：`EVENT_UI`（界面覆盖）优先、
 				// `EVENT_META.label`（双端含义表）兜底。
@@ -513,11 +513,11 @@ export function ReplayList(props) {
 					null,
 					eventHuman(event.type, EVENT_META[event.type]?.label ?? ""),
 				),
-				// 票 07（P28/P11/P57）：摘要**追加在行首之后**（不是把行首换掉——那是
+				// （P28/P11/P57）：摘要**追加在行首之后**（不是把行首换掉——那是
 				// `smoke-test.mjs` 行首探针守着的硬天花板）。内容取账本 `data` 里早有
 				// 的字段：驳回理由、交工被拒的原因、机器兜底拦下了什么、进度叙述、提示
 				// 正文……截断到与行文本上限同口径；没有对应字段的类型整格不出
-				//（渲染缺口，不是采集缺口——本票不新增任何采集）。
+				//（渲染缺口，不是采集缺口——这一轮不新增任何采集）。
 				rowSummary !== ""
 					? createElement(
 							"span",
@@ -531,14 +531,14 @@ export function ReplayList(props) {
 							rowSummary,
 						)
 					: null,
-				// 票 07（`event-row-entries/spec.md` 决策 7；`workbench-transitions/spec.md`
+				// （`event-row-entries/spec.md` 决策 7；`workbench-transitions/spec.md`
 				// 不变量 2）：行内那颗**纯展开**控件——只干一件事（改展开态），
 				// **不发动作、不开右栏**。它与同行的「打开」是"两个控件、各一个身份"
 				//（整块热区里嵌行内控件合法），不是"同一热区两个身份"。
 				// 必须是真 `<button>` 且文字挂在**第一个文本子节点**上：按文本找按钮的
 				// 辅助件只认这个形状（`assertion-plan.md` §2「findButton」）。
 				// 提案行照旧说「▸ 提案详情」；其余**有全文**的行说「▸ 看详情」/「▸ 看 N 条
-				// 进度」——票 07 把展开门从"只认提案行"按事件类型放开（判据见上面
+				// 进度」——当时把展开门从"只认提案行"按事件类型放开（判据见上面
 				// `expandable` 那几行）。热区身份＝**纯展开收起**（不变量 2）。
 				isGate || expandable
 					? createElement(
@@ -564,10 +564,10 @@ export function ReplayList(props) {
 					: null,
 				product !== null
 					? createElement(OpenArtifactButton, {
-							// 票 02 导出的同一颗按钮（spec 决策 9：不新造控件）。
-							// 名字取**客户端按路径判**的 `artifactName`（票 05）：不读服务端
+							// 当时导出的同一颗按钮（spec 决策 9：不新造控件）。
+							// 名字取**客户端按路径判**的 `artifactName`：不读服务端
 							// label、不把路径原文摆上屏；悬浮提示同源——按钮内部自己按
-							// `artifactName(item.path)` 拼（票 06 第 5 条：不另造第二套提示语）。
+							// `artifactName(item.path)` 拼（第 5 条：不另造第二套提示语）。
 							item: product,
 							label: `${artifactName(product.path)} 打开`,
 							// 只开这一个：交给既有收口 `viewWork`（产物判据 → DSH 右栏），
@@ -575,7 +575,7 @@ export function ReplayList(props) {
 							onOpen: () => onViewRow(product),
 						})
 					: blocked
-						? // 票 08（决策 8）：**灰字，不是灰按钮**。三条理由（spec 原文）：
+						? // 决策 8：**灰字，不是灰按钮**。三条理由（spec 原文）：
 							// ①不可点的控件摆进可点那一列会撞不变量 2 的「同一排可点性一致」；
 							// ②它要给**还不存在的产物**起名字，与「产物名」口径别扭；
 							// ③真账本上这事只发生在一本书、而且是同一对控件重复 195 次。
@@ -614,9 +614,9 @@ export function ReplayList(props) {
 								? createElement(
 										"div",
 										{ style: { margin: "4px 0 0" } },
-										// 票 `ui-systematic-fixes/03`（spec §3·1／§3·2）：这一份是 AI 交的**提案正文**
+										// 按 spec §3·1／§3·2）：这一份是 AI 交的**提案正文**
 										// （md：`## 标题`／`**加粗**`／`- 列表`），⛔ 不再 `pre-wrap` 逐字吃原文。
-										// 票 01 已把焦点区关卡卡上的**同一份** `gate.detail` 接进正文出口，这里是
+										// 当时已把焦点区关卡卡上的**同一份** `gate.detail` 接进正文出口，这里是
 										// 它的同源第二出口 ⇒ 走**同一条路**（`bodyOf` 的 md 那档）。
 										...bodyOf(event.data.detail, BODY_KIND_MARKDOWN),
 									)
@@ -630,7 +630,7 @@ export function ReplayList(props) {
 							)
 						: null
 				: null,
-			// 票 07（P29）：非提案行的展开态——给的是这一行的**全文**
+			// （P29）：非提案行的展开态——给的是这一行的**全文**
 			//（驳回理由原文 / 交工被拒的原因 / 机器兜底那条 / N 条转换进度…）。
 			// 纯展开收起：只改这一行的可见性，不发动作、不开右栏、不换屏。
 			expandable && detailOpen

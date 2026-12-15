@@ -24,11 +24,22 @@
 - `resources/references/subagent-prompts/audit-agent-prompt.md`：什么时候该读：派章级审计小助手时按模板填｜产出：machine
 - `resources/references/subagent-prompts/gold-audit-prompt.md`：什么时候该读：派范例章审计小助手时按模板填｜产出：machine
 - `resources/references/subagent-prompts/cross-audit-prompt.md`：什么时候该读：合并前派跨章审计小助手时按模板填｜产出：machine
+- `resources/references/subagent-prompts/novel-audit-prompt.md`：什么时候该读：审计三档派单时随选中体裁内联或指路｜产出：machine
 - `resources/references/subagent-prompts/alignment-prompt.md`：什么时候该读：全部精读分片落盘之后再派对齐小助手时按它填｜产出：machine
 - `resources/references/subagent-prompts/graph-review-prompt.md`：什么时候该读：派图审校小助手时按它填｜产出：machine
 - `resources/references/subagent-prompts/questionnaire-author-prompt.md`：什么时候该读：探查交工之后、发卷之前派写卷小助手时按它填｜产出：machine
 - `resources/references/subagent-prompts/questionnaire-analyze-prompt.md`：什么时候该读：问卷回卷件落盘之后派读卷小助手时按它填｜产出：machine
-- `resources/references/workflow-scripts/chapter-audit.md`：什么时候该读：审计那一跳要调 workflow 时｜产出：machine
+- `resources/references/subagent-prompts/style-sample-prompt.md`：什么时候该读：站 5 拍板卡选好卡、要拼样式样例时按它填｜产出：machine
+- `resources/references/subagent-prompts/pattern-select-prompt.md`：什么时候该读：站 7 交工之后派选卡小助手时按它填｜产出：machine
 - `resources/references/anti-patterns.md`：什么时候该读：关卡交办里点名它时、或要判某句话是不是流程级反模式时｜产出：machine
+- `resources/references/board-contract.md`：什么时候该读：要判「必含板块」这一行该读成什么、或加一种声明写法之前｜产出：machine
 - `resources/references/depth.md`：什么时候该读：判某一条知识点的讲授深度档位时｜产出：machine
 - `resources/package-map.md`：什么时候该读：找某一层该读哪份、或要一份按路径的索引时｜产出：machine
+- `resources/references/forms/README.md`：什么时候该读：任何一族要选包之前｜产出：machine
+- `resources/references/forms/exam-paper.md`：什么时候该读：按四轴选中它的站｜产出：machine
+- `resources/references/forms/novel.md`：什么时候该读：按四轴选中它的站｜产出：machine
+- `resources/references/forms/study-guide.md`：什么时候该读：按四轴选中它的站｜产出：machine
+- `resources/references/routes/human.md`：什么时候该读：按四轴选中它的站｜产出：machine
+- `resources/references/styles/terse-prose.md`：什么时候该读：按四轴选中它的站｜产出：machine
+- `resources/references/sizes/terse.md`：什么时候该读：按四轴选中它的站｜产出：machine
+- `resources/references/stages/novel-gold.md`：什么时候该读：按四轴选中它的站｜产出：machine

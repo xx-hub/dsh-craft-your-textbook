@@ -1,13 +1,13 @@
 /**
- * 造书工作台 · 读面 C：`ConversationNodeDefinition` 注册面兜底（票 `dsh-contract-drift/11`）
+ * 造书工作台 · 读面 C：`ConversationNodeDefinition` 注册面兜底
  *
- * 父票 05 的设计裁决第 3 条要「三条读面，主路径 A、兜底 C」：A（`props.useChat` 的聊天快照 →
+ * 父当时的设计裁决第 3 条要「三条读面，主路径 A、兜底 C」：A（`props.useChat` 的聊天快照 →
  * 按 `callId` 找结算块）只覆盖**当前已加载窗口**；窗口外的结算块回读不到，工作台只能发
  * `unread: true`（协调员据此重问用户）。C 走宿主的公开注册面
  * `ctx.uiConversation.events.register(definition)`，让宿主在 `tool/result` 落库那一下把事件
  * 交给本 Definition，**不依赖那条调用还在不在已加载窗口里**。
  *
- * ## 读出来的宿主事实（别照猜的写；来源与版本见票面 `## Answer`）
+ * ## 读出来的宿主事实（别照猜的写；来源与版本见收口记录 `## Answer`）
  *
  * 1. **Definition 拿不到会话身份**：`match(event)` 只收 `SessionEventLike`，
  *    `ConversationNodeContext` 只有 `key/kind/id/matches/start/state/current`，
@@ -165,7 +165,7 @@ function publish() {
  *
  * 为什么要一个函数：`Map.size` 是「条数」的实现，而界面层那道体积预检闸按字面 `*.size > …`
  * 抓「第二道体积比较」——它看不出这里量的是**调用条数**还是**字节数**。给它一个说清量纲的
- * 名字，闸门就不必为一句同形不同义的代码背一次误命中（票 `dsh-contract-drift/12`）。
+ * 名字，闸门就不必为一句同形不同义的代码背一次误命中。
  *
  * ⚠️ 量的是**条目**不是「还在等结果的条数」：这个 Map 也收 `settled` 的条目
  * （`readQuestionAnswerFromFeed` 读的正是它们），叫 pending 反而比旧名更不准。

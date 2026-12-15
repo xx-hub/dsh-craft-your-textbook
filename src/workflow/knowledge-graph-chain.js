@@ -1,5 +1,5 @@
 /**
- * 「知识链」——**写作面两个既有槽**的机填物（票 `.scratch/knowledge-graph-build/issues/10`；口径来源
+ * 「知识链」——**写作面两个既有槽**的机填物（git 历史里那一轮的收口记录；口径来源
  * `.scratch/knowledge-graph-step/spec.md` §4「写作那一格」＋ §3「合并＝去重不是断料」那一节）。
  *
  * ## 它做什么／不做什么（这一段就是本模块的边界，别在别处另写一句）
@@ -22,12 +22,12 @@
  * - `alias`（spec §2：同一件事两个名字）**不是方向**，所以它既不进闭包也不进后继——只印在它那两张卡
  *   被别人点名的地方，让写作者知道「材料里另一个说法指的是同一件事」。
  * - ⚠️ `alias` 那句「状态联动」本模块**不做传播**：`notInBookMarkOf(key, keys)` 只问**这张卡自己的键**
- *   （票 09 留的出口就是这么给的），⛔ 不替人把同义的那张也判成划掉（划掉是人的裁决，机器只是代笔）。
+ *   （那一轮留的出口就是这么给的），⛔ 不替人把同义的那张也判成划掉（划掉是人的裁决，机器只是代笔）。
  *
- * ## 被划掉的卡正好是前置时：**保留 ＋ 挂标记**（票 09 §D 的追加一档）
+ * ## 被划掉的卡正好是前置时：**保留 ＋ 挂标记**（那一轮的 §D 的追加一档）
  *
  * 那张卡**留在链上**、只是带一句 `NOT_IN_BOOK_MARK`（出处只有一处：`domain-rules.js`）——⛔ 不剪、
- * ⛔ 不硬传播、⛔ 不提前拦。⚠️ 问的是「键在不在那份件里」这个**史实**（票 09 的 `exclusionKeysOf` 那
+ * ⛔ 不硬传播、⛔ 不提前拦。⚠️ 问的是「键在不在那份件里」这个**史实**（当时的 `exclusionKeysOf` 那
  * 把前向兼容尺子），⛔ **不问陈旧**：陈旧那一档是读取侧的软读数，写作面照旧挂标记。
  *
  * ## 合并卡：**N 处原文都要在手**（spec §3：合并是去重、不是断料）
@@ -42,7 +42,7 @@
  * {@link knowledgeChainFeed} **一个字节都不碰盘**（同输入同输出、不读时钟、不写随机数）——「读图那一
  * 步在调用方做」这条硬约束靠它兑现；读盘只有 {@link readKnowledgeChainGraph} 这一个**读侧入口**。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * - **章归属与章内序只有一个读数**：`outline.chapters[].points` 的**数组下标**（spec §4 逐字：
  *   「今天唯一现成的章内序读数」），而「哪张卡归第几章」＝**卡名与那一章的 points 项归一化后逐字相等**
@@ -60,19 +60,20 @@
  *   `readable:false` 记进读数（形状闸管这一类坏图——见 `knowledge-map-gate.js`）——本模块**不当闸门**。
  */
 import { exclusionKeysOf, normalizeKnowledgePointTitle, notInBookMarkOf, productFamilyPath } from '../domain-rules.js'
-// 票 `quality-review-2026-10-29/07`：`isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
+// `isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
 // 逐字抄件之一；判据＝`test-book-shape.mjs` 的「单点 · 对象判据」那一格）。
 import { isPlainObject } from '../plain-object.js'
-// 闭包／后继只走票 02 的唯一入口（⛔ 本模块不自己写 filter、也不自己走图）。
+import { isNonEmptyText } from '../plain-text.js'
+// 闭包／后继只走当时的唯一入口（⛔ 本模块不自己写 filter、也不自己走图）。
 import { prereqDirectSuccessors, prereqEdges, prereqUpstreams } from './knowledge-graph.js'
 // 把握档那一档的名字只有一处声明（`src/knowledge-confidence.js` 的三档表；经 `knowledge-map-gate.js`
 // 再导出取词）——⛔ 本模块不另写一个同义字面量，也⛔ 不从**审校那一档的模块**借那个名字（那一面的
-// import 闭包被票 13 的判据按**正文提及**钉成「只有拼装器 ＋ 动作层」两个消费者 ⇒ 连提一句文件名
+// import 闭包被当时的判据按**正文提及**钉成「只有拼装器 ＋ 动作层」两个消费者 ⇒ 连提一句文件名
 // 都算第三个，别去踩）。
 import { PENDING_CONFIDENCE, isDecided } from './knowledge-map-gate.js'
-// 章认领／章内序／位置索引三把尺子与跨章审计那一档**共用同一份**（票 11 落的出口；⛔ 别在这里再写一份）。
+// 章认领／章内序／位置索引三把尺子与跨章审计那一档**共用同一份**（那一轮落的出口；⛔ 别在这里再写一份）。
 import { chapterPointIndex, claimOfCard, locationsText } from './cross-audit-ledger.js'
-// 那份**人的裁决**的唯一读侧入口（票 09）——本模块⛔ 不自己读／解析那份 JSON。
+// 那份**人的裁决**的唯一读侧入口——本模块⛔ 不自己读／解析那份 JSON。
 import { readCoverageCollection } from './knowledge-map-exclusions.js'
 
 /** 图那一份在书里的落点（**从产物清单派生**，⛔ 不手写第二份路径）。 */
@@ -97,14 +98,10 @@ export const CHAIN_SECTION_HEADING = '## 知识链（机器现算）'
 export const CHAIN_TRAILER = '（本格只给**名字与位置索引**：⛔ 不抄原文，要读照索引回材料；⛔ 它是**提示不是约束**——'
   + '`outline` 的 `points` 与章节一个字都不许因此改；哪条前置真讲过由写作者与跨章审计判，本格不替谁下结论。）'
 
-function nonEmptyText(value) {
-  return typeof value === 'string' && value.trim() !== ''
-}
-
 /**
- * 「方向已定」的 `prereq` 边（票 02／11 的唯一入口 ＋ 去掉把握档最弱那一档）。
+ * 「方向已定」的 `prereq` 边（那几轮的唯一入口 ＋ 去掉把握档最弱那一档）。
  *
- * ⚠️ 那一句**不在这里手写**（票 `depth-round-3/03`）：走词表的 `isDecided()`——与知识点图的门槛
+ * ⚠️ 那一句**不在这里手写**：走词表的 `isDecided()`——与知识点图的门槛
  * 过滤是**同一句**（改名第三档时两侧一起跟）。
  *
  * ⚠️ 坏边表**不抛到派单那一跳**：退化成「只认显式 `kind: 'prereq'` 的那几条」并把 `readable:false`
@@ -129,8 +126,8 @@ function aliasPartnerKeys(edges, key) {
   for (const edge of Array.isArray(edges) ? edges : []) {
     if (!isPlainObject(edge) || edge.kind !== ALIAS_KIND) continue
     if (!isDecided(edge.confidence)) continue
-    if (edge.from === key && nonEmptyText(edge.to)) out.push(edge.to)
-    else if (edge.to === key && nonEmptyText(edge.from)) out.push(edge.from)
+    if (edge.from === key && isNonEmptyText(edge.to)) out.push(edge.to)
+    else if (edge.to === key && isNonEmptyText(edge.from)) out.push(edge.from)
   }
   return out
 }
@@ -139,7 +136,7 @@ function aliasPartnerKeys(edges, key) {
 function cardsByName(cards) {
   const byName = new Map()
   for (const card of cards) {
-    if (!isPlainObject(card) || !nonEmptyText(card.key) || !nonEmptyText(card.name)) continue
+    if (!isPlainObject(card) || !isNonEmptyText(card.key) || !isNonEmptyText(card.name)) continue
     const key = normalizeKnowledgePointTitle(card.name)
     if (key === '' || byName.has(key)) continue
     byName.set(key, card)
@@ -155,7 +152,7 @@ function chapterText(claim) {
 
 /** 归一化后的名字 → 原样名字（印的是**卡自己写的那个串**，⛔ 不拿归一化串糊人）。 */
 function nameOf(card, fallback) {
-  return nonEmptyText(card?.name) ? card.name : fallback
+  return isNonEmptyText(card?.name) ? card.name : fallback
 }
 
 /**
@@ -203,7 +200,7 @@ function cardOfKey(cards, key) {
  * @param {object|null} [input.merged] 合并件（`工作区/knowledge-map.json` 解析出来的那一份；缺传 `null`）
  * @param {unknown[]} [input.chapters] `outline.chapters`（章归属与章内序的唯一读数）
  * @param {number} [input.chapter] 章号（1 起）
- * @param {Iterable<string>|null} [input.excludedKeys] 票 09 那份人产物里 `items[].key` 的集合
+ * @param {Iterable<string>|null} [input.excludedKeys] 那一轮那份人产物里 `items[].key` 的集合
  * @returns {{chapter: number|null, text: string, readings: object, notes: string[]}}
  */
 export function knowledgeChainFeed(input = {}) {
@@ -244,7 +241,7 @@ export function knowledgeChainFeed(input = {}) {
   const sameChapterIndex = (card) => {
     if (chapter === null || card === null) return null
     const row = chapterIndex.find((entry) => entry.n === chapter)
-    if (row === undefined || !nonEmptyText(card.name)) return null
+    if (row === undefined || !isNonEmptyText(card.name)) return null
     const hit = row.entries.find((entry) => entry.key === normalizeKnowledgePointTitle(card.name))
     return hit === undefined ? null : hit.index
   }
@@ -255,7 +252,7 @@ export function knowledgeChainFeed(input = {}) {
     return {
       key,
       name: nameOf(card, key),
-      testable: nonEmptyText(card?.testable) ? card.testable : '（这张卡没有一句 `testable`——那是形状闸的事）',
+      testable: isNonEmptyText(card?.testable) ? card.testable : '（这张卡没有一句 `testable`——那是形状闸的事）',
       claim: claimOfCard(card ?? { key }, chapterIndex),
       locations: locationsText(card ?? { key }),
       aliases: aliasPartnerKeys(edges, key).map((partner) => nameOf(cardOfKey(cards, partner), partner)),
@@ -316,7 +313,7 @@ export function knowledgeChainFeed(input = {}) {
     lines.push(CHAIN_TRAILER)
     return { chapter, text: lines.join('\n'), readings, notes }
   }
-  const chapterLabel = `第 ${chapter} 章《${nonEmptyText(chapterRow.title) ? chapterRow.title : ''}》`
+  const chapterLabel = `第 ${chapter} 章《${isNonEmptyText(chapterRow.title) ? chapterRow.title : ''}》`
   if (!graphPresent) {
     lines.push(`（这本书今天**看不到知识点图**：\`${KNOWLEDGE_MAP_REL}\` 不在场，或里面没有 \`cards[]\`——`
       + '本格没有可铺的知识链。⚠️ 这不是「一条前置都没有」：机器看不到图，所以它不说这句话。）')
@@ -374,8 +371,8 @@ export function knowledgeChainFeed(input = {}) {
  * {@link knowledgeChainFeed} 的那两样**当值**传进去的东西。
  *
  * ⚠️ 读盘只住在这里（{@link knowledgeChainFeed} 与 `dispatchValues()` 一个字都不许读盘）。图那一份走
- * 票 09 的**唯一读侧入口** `readCoverageCollection()`（⛔ 本模块不另写一份读盘）；那张被划掉的卡的键走
- * `domain-rules.exclusionKeysOf`（票 09 的出口，⛔ 本模块不自己 `JSON.parse` 那份件）。
+ * 当时的**唯一读侧入口** `readCoverageCollection()`（⛔ 本模块不另写一份读盘）；那张被划掉的卡的键走
+ * `domain-rules.exclusionKeysOf`（当时的出口，⛔ 本模块不自己 `JSON.parse` 那份件）。
  *
  * @param {string} projectId
  * @returns {{merged: unknown, excludedKeys: Set<string>}}

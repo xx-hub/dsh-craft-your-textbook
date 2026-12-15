@@ -1,3 +1,9 @@
+---
+name: cyt-chapter-grammar-starter
+description: 从模式卡组合章结构的走查示例：教怎么设计板块语法，而不是照抄结构。
+user-invocable: true
+disable-model-invocation: false
+---
 # 章节语法起点——从模式卡组合章结构的走查示例
 
 > 这不是硬模板，是一个"怎么从模式卡组合出章节语法"的示范走查。
@@ -69,9 +75,9 @@ pmbok7_anchor: ...
 ### 速判脚本：[四选一短情境]（quick-judgment）
 ```
 
-> ⚠️ **这个「AI 老师提问脚本」块住在章末 H2 教学区里**（human 档的带读手册就是这个教学区本身；
-> blueprint 档是教学区内部第一块的四个子项）。`### 探索脚本`／`### 速判脚本` 这类块名只属于
-> 手册内部，⛔ 不进正文（正文是给人读的散文）。human 档的教学区**零改动**：原样保留三层问题链
+> ⚠️ **这个「AI 老师提问脚本」块住在章末 H2 教学区里**（给人自己读的书，带读手册就是这个教学区本身；
+> 给 AI 老师带读的书，它是教学区内部第一块的四个子项）。`### 探索脚本`／`### 速判脚本` 这类块名只属于
+> 手册内部，⛔ 不进正文（正文是给人读的散文）。给人自己读的书，教学区**零改动**：原样保留三层问题链
 > 与内嵌提示，⛔ 不因为这张卡另加段落。契约的 H2 那一份：本仓 dsh＝`resources/references/invariants.md`／
 > skill 侧＝`references/invariants.md`；「带读手册」见 `file-contracts.md`。
 
@@ -89,9 +95,4 @@ pmbok7_anchor: ...
 4. **每章有可选板块的弹性**——声明哪些板块可略去，避免硬凑
 5. **整书级卡（foundation-chapter/multi-source-arbitration/appendix-compilation）不进章骨架**，它们是章节骨架层面的设计
 
-用同样的走查方法，CPA 一章的骨架会映射为：
-- scenario-hook + character-protagonist → 章首老周视角叙事
-- precise-definition → `### Definition: X`
-- misconception → `### Common Misconception`
-- application-problem + worked-example → 章末 Exercises（Concept Check/Application Problems/Think Deeper 三级）
-- recurring-leitmotif → prose 里行内点题
+用同样的走查方法，CPA 一章的骨架会映射为：老周视角叙事（scenario-hook + character-protagonist）→ `### Definition: X` → `### Common Misconception` → 章末 Exercises 三级（application-problem + worked-example）→ prose 里行内点题（recurring-leitmotif）。第二个例子只到这一步，细节照上面 PMP 那份走查自己推。

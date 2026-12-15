@@ -1,11 +1,11 @@
 /**
- * 老书维护通路（票 `reader-cognition-boundary-build/10`）：**补一份读者边界**的那笔独立账。
+ * 老书维护通路：**补一份读者边界**的那笔独立账。
  *
  * ## 它是哪一件事
  *
  * 边界（下沿／上沿）在站 2 那张知识点图上定（划子递 `已经会`／框里那颗键递 `不需要`，
  * 落 `工作区/knowledge-map-exclusions.json` 那一份**同一份记录**）。本书跑过站 2 之后，
- * 那两张入口都回落（站 2 的卡只在书停在那一步时才在场）⇒ 票 `11`／spec §4.6 给老书开一条
+ * 那两张入口都回落（站 2 的卡只在书停在那一步时才在场）⇒ 那一轮／spec §4.6 给老书开一条
  * **维护通路**：在阶段 2 那一屏再摆一颗「补一份读者边界」的键，人在图上逐卡划，补的是**同一份**
  * 剔除记录。
  *
@@ -15,7 +15,7 @@
  * **「这份边界是补的、从什么时候起生效」**——供界面印那句**独立**抬头记号
  * （与补图那句 `GRAPH_BACKFILL_NOTE` 不共用），⛔ 不复制任何一条裁决。
  *
- * 形状照 `meta.knowledgeGraphBackfill`（票 04 的先例）：
+ * 形状照 `meta.knowledgeGraphBackfill`（当时的先例）：
  * ```
  * meta.readerBoundaryBackfill = { at, by }                                  // 补过且生效中
  * meta.readerBoundaryBackfill = { at, by, withdrawnAt, withdrawnReason }   // 撤回之后（键不删）
@@ -33,11 +33,13 @@
  * ## ⚠️ 与补图那块「只读」注释是**两处不同轴**（⛔ 别合成一句）
  *
  * `src/ui/knowledge-graph-backfill.js` 文件头给「老书维护只读」的理由是「**在图上划掉一张卡
- * ＝改前置**，后置（已写的章、章节方案）全都得重做」。本票按票 `06` 的裁决读：这里加的是
+ * ＝改前置**，后置（已写的章、章节方案）全都得重做」。本票按当时的裁决读：这里加的是
  * **一条剔除记录**，⛔ 不改前置、⛔ 不改图、⛔ 不改闸门——它只让**还没跑**的工序（站 3／4／5
  * 的交办件与合并前跨章审计）少讲那些卡，**已写／已交付的章一个字没动**。
  * 两件事都真，但说的不是同一条轴：那边禁止的是「改图」，这边允许的是「补记录」。
  */
+
+import { isPlainObject } from '../plain-object.js'
 
 /**
  * 那笔独立账在 `meta` 上的键名——**登记单点**（写侧在动作层、读侧在界面都从这里取）。
@@ -62,7 +64,7 @@ export function readerBoundaryBackfillOf(meta) {
 	const record = meta === null || typeof meta !== 'object'
 		? null
 		: meta[READER_BOUNDARY_BACKFILL_META_KEY]
-	return record !== null && typeof record === 'object' && !Array.isArray(record) ? record : null
+	return isPlainObject(record) ? record : null
 }
 
 /**

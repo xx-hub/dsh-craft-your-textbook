@@ -1,5 +1,5 @@
 /**
- * 造书工作台 · 交工事件的索引与四档语义（engine 内部子模块 4/4，票 `depth-round-3/01`）
+ * 造书工作台 · 交工事件的索引与四档语义（engine 内部子模块 4/4，那一轮）
  *
  * 本簇只答**一个问题**：「这一步／这一章／合并／范例章**交过工没有**」。
  * 此前它由四个函数（`goldSubmitCount`／`chapterHasSubmitEvent`／`stepSubmitRecorded`／
@@ -38,29 +38,31 @@
  * 于是「合并这一步的环节状态」（`stepSubmitRecorded`）与「合并那一跳交过工」（`mergeSubmitRecorded`）
  * 在今天账本上同值——全部生产写入点里含这个身份词的 label 都以它开头（`test-step-submit-evidence.mjs`
  * 第四节盯着这一条）。方向上**只严不宽**：不会因为某个 label 把「合并成书」写在中间就放宽跳步闸门。
- * ⚠️ **我的枚举面比现实窄在哪里**（`AGENTS.md` 的 `dev-gate-scan/17` 纪律）：账本事件只认
+ * ⚠️ **我的枚举面比现实窄在哪里**（`AGENTS.md` 的窄处纪律）：账本事件只认
  * `type === 'textbook/agent-end'` 与 `data.label`／`data.outcome` 两个字段；`data.stage` **不读**
- * （票 `premature-announce/03`：生产一处都不写它，按它认是结构性不命中）。label 由变量拼出来的
+ * （生产一处都不写它，按它认是结构性不命中）。label 由变量拼出来的
  * 写入点照样按**运行时取值**判（这里不像源码扫描那样只认字面量）；但「label 之外的身份来源」
  * （例如将来真加了字段）不在本模块的视野里——那时要改的是这张表，而不是在调用点再写一段匹配。
  */
 import { STAGE_LABELS, stageLabel } from './labels.js'
+// 章档的**结构词**读法收在领域模块一处：`src/ui/rules.js` 的
+// `deriveDoneSet` 与 `engine.js` 的 `deepStartSeq` 也吃这一格，而 `src/ui/` 够不着 `src/workflow/`。
+import { machineLabelChapterNo } from '../../domain-rules.js'
 
 
 /** 交工事件的类型（机器身份词，与写入点同源）。 */
 const EVENT_TYPE = 'textbook/agent-end'
 
 /**
- * label 里**第一处**章号（没有＝`null`）——章档的身份来源就是这个**结构词**，不从词表取。
+ * 章档的身份来源是 label 里**第一处**章号（没有＝`null`）这个**结构词**，不从词表取。
  *
  * ⚠️ 必须取**第一处**再与 n 严格比对，不能用 `label.includes('第N章')`：真实 label 是
  * 「第3章《…》完成」，**标题里只要出现「第5章」字样**（如「第1章《第2章的秘密》完成」），
- * 用 includes 就会把第 5 章误判成已交工 → 过目闸门放行未交工的章（票 14 ／票 05 裁决 A）。
+ * 用 includes 就会把第 5 章误判成已交工 → 过目闸门放行未交工的章（那一轮／那次裁决A）。
+ *
+ * ⇒ 实现本身就是这条病史的落地：它住在 `domain-rules.machineLabelChapterNo`（三条机器面共用），
+ * 本文件只调它；⛔ 不在这里再写一份私有解析。
  */
-function chapterNumberOf(label) {
-  const first = /第(\d+)章/.exec(label)
-  return first === null ? null : Number(first[1])
-}
 
 
 /**
@@ -68,7 +70,7 @@ function chapterNumberOf(label) {
  *
  * 每一档三件：`identity`（身份来源的**取词函数**；`null`＝身份是结构词，不从词表取）、
  * `match`（`includes`｜`startsWith`）、`requiredOutcome`（查不查 `outcome === 'ok'`）。
- * `chapter` 那一档的匹配由 {@link chapterNumberOf} 负责（正则取码 ＋ 与 n 严格相等），
+ * `chapter` 那一档的匹配由 {@link machineLabelChapterNo} 负责（正则取码 ＋ 与 n 严格相等），
  * 所以它**连 `match` 这一格都没有**（收口 review B3：一个没人消费的 `'chapterNo'` 会被读成
  * 「还有第二种匹配写法」）。
  */
@@ -133,7 +135,7 @@ export function submissionIndex(events) {
     const ok = event?.data?.outcome === 'ok'
     if (matchesIdentity(TIERS.example, label, ok)) example += 1
     if (passesOutcome(TIERS.chapter, ok)) {
-      const number = chapterNumberOf(label)
+      const number = machineLabelChapterNo(label)
       if (number !== null) chapter.set(number, true)
     }
     // 步档逐档试：身份词表有哪几档就试哪几档（⛔ 不在这里手写第二份阶段清单）。

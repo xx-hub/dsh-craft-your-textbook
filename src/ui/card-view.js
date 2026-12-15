@@ -1,5 +1,5 @@
 /**
- * 造书工作台 · 卡片 props 契约（票 `workbench-card-contract` 02）
+ * 造书工作台 · 卡片 props 契约（那一轮）
  *
  * 这个 module 回答一句话：**「这张卡吃什么？」**——答案写在**卡自己的域文件**里（locality），
  * 壳只负责把「当前这本书」递过来。`src/client-entry.js` 里 12 个 `createElement(主卡, {…})`
@@ -15,12 +15,12 @@
  * 加卡就得改它，locality 当场退化回中央文件。形态对标 `stage-step-model.js`（同样是零依赖
  * 的只读模型 module）。
  *
- * 它治的病（票 01 查出来的）：卡片在给自己防「壳忘了传」——**6 处静默守卫**（其中 1 处经查证
+ * 它治的病（查出来的）：卡片在给自己防「壳忘了传」——**6 处静默守卫**（其中 1 处经查证
  * 不是病，是正常状态机分支，结构上不是 prop，本 module 碰不到它）。5 处守卫在生产里**不可达**，
  * 真正的用途是让组件测试能省略 props 才长出来的（`dead-gates` 不变量 7 禁的形状）。
  * 收编之后，契约在**装配期**校验：漏传当场抛并点名是哪张卡、缺哪个字段，不等到用户点那颗键。
  *
- * ⚠️ **白屏级崩是已裁决的代价**（票面 `## Comments`，2026-10）：与
+ * ⚠️ **白屏级崩是已裁决的代价**（2026-10 的收口记录 `## Comments`）：与
  * `src/workflow/registration.js:8-9` 同一条道理——「装配错了就在这里响着抛，而不是等到某个
  * 动作在生产里回一个 400」。静默降级在这个仓里有前科（`.scratch/dsh-contract-drift/` 两次
  * 界面零变化、某条通路悄悄死掉）。**但只对「装配期」生效**：卡片体内**运行时**的静默降级
@@ -28,7 +28,7 @@
  * 不许动**——那是两条正当的、逐字不同的错误策略，不归这里统一。
  *
  * 继承的不变量（只编码、不重决）：
- *   · 缺省三规则：`undefined` 才走缺省；**`null` 是显式的「没有」，永不被缺省覆盖**（票 28：
+ *   · 缺省三规则：`undefined` 才走缺省；**`null` 是显式的「没有」，永不被缺省覆盖**（
  *     上下文占用读不到就绝不显示 0%）；空引用是**模块级同一引用**。
  *   · 袋是**扁平**的——卡片体内 `const { … } = props` 一行不改（`test-component-cards.mjs`
  *     70 例 / `test-phase-page.mjs` 32 例照旧跑）。
@@ -150,7 +150,7 @@ export function defineCardView(spec) {
 	// 第 2 条变成空转——两个集合不相交 ⇒ 缺省键压根不进 ① 那一步 ⇒ 「只在 undefined 时填」
 	// 恒真。于是「书给 null 就原样保留 null」这件事**没法声明**，而它恰恰是票面验收判据 6
 	// 的字面形状（`defaults: { contextPercent: 50 }` ＋ 书上的 `null` ⇒ 袋里必须是 `null`，
-	// 绝不显示 0%，票 28）。
+	// 绝不显示 0%）。
 	//
 	// 重名**不是**第二来源：`defaults` 在这里是显式的「书上没给才用这个」，与壳里今天写的
 	// `sources: meta.sources ?? []` 是同一句话，只是从内联挪到了契约里。
@@ -164,7 +164,7 @@ export function defineCardView(spec) {
 		for (const key of bookKeys) bag[key] = src[key];
 
 		// ② 缺省：**只**在 undefined 时填。`null` 是显式的「没有」——
-		//    票 28（`contextPercent: null` 绝不显示 0%）就靠这一格成立。
+		//    （`contextPercent: null` 绝不显示 0%）就靠这一格成立。
 		for (const key of defaultKeys) {
 			if (bag[key] === undefined) bag[key] = defaults[key];
 		}
@@ -236,7 +236,7 @@ export function defineCardView(spec) {
 
 		// ⑤ 必填校验：**这一条是本 module 存在的理由**。今天缺了它，卡片用
 		//    `if (postAction === undefined) return;` 自己吞掉——用户在界面上点一颗键，
-		//    什么都没发生，没人看得见（票 01 查实：5 处守卫生产不可达，纯粹是为测试省略
+		//    什么都没发生，没人看得见（查实：5 处守卫生产不可达，纯粹是为测试省略
 		//    props 而长出来的）。改成装配期抛，当场可见、并且点名是谁、缺哪个字段。
 		//
 		// ⚠️ 原文说的是「必填输入」而不是「必填 props」：`required` 装的是**契约声明的键名**，

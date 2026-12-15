@@ -6,29 +6,41 @@
  */
 
 import { createElement, useEffect, useState } from "react";
+// 产物正文的取数口（身份 → rel 与挂载三态的唯一归属；错误呈现仍归本卡）。
+import { useProductText } from "./product-text.js";
 import { defineCardView } from "./card-view.js";
 import { S } from "./styles.js";
-// 票 `ui-display-redesign/07`：两屏的卡头问句＋派生事实句复用票 01 落的共用卡头行小件。
+// 两屏的卡头问句＋派生事实句复用当时落的共用卡头行小件。
 // ⚠️ 问句那一行必须在本文件里用 `<strong>` 字面量构造好再传进去（理由见 `card-head.js` 文件头：
 // `test-context-vocabulary` 的焦点区卡标题取证面只认卡片自己文件里的 `<strong>` 字面量）。
 import { CardHead, CARD_HEAD_QUESTION_STYLE } from "./card-head.js";
+// 每站卡上那**一行**（自动跑代拍过的站才有）——取与翻的唯一出口。
+import { afkLineOf } from "./afk-surface.js";
 import {
 	splitParagraphs,
 	paragraphHint,
 	diffParagraphs,
 	REVIEW_REVOKED_TEXT,
-	// 票 02：意见 kind 词的**唯一一份**正名在 `rules.js`——谈判桌与章节卡说同一件事，不各写一份
+	// 意见 kind 词的**唯一一份**正名在 `rules.js`——谈判桌与章节卡说同一件事，不各写一份
 	// （此前这里逐字抄了一份，与 `rules.js` 的 `REVIEW_KIND_TEXT` 恒等）。
 	REVIEW_KIND_TEXT,
-	// 票 `ui-systematic-fixes/02`：兜底方向只在一处决定（spec §2）——意见 kind／状态两张表都走它。
+	// 兜底方向只在一处决定（spec §2）——意见 kind／状态两张表都走它。
 	fallbackWord,
 } from "./rules.js";
-import { chapterRel, goldChapterNo } from "../domain-rules.js";
-// 票 `audit-gate-semantics/01`：审计结论的**唯一计算**（issues 的 level＋status 现算）。
+// 下面这 6 个名字的**定义**搬进了领域规则的「拍板键文案」区
+// （下方那行 `export { … } from` 只为测试与契约的取词路径不变）；卡内渲染仍要读本地绑定。
+import {
+	goldChapterNo,
+	GOLD_STATION9_NOT_DECIDED,
+	GOLD_DRAFT_ACCEPT_LABEL, GOLD_DRAFT_REWRITE_LABEL, GOLD_SEAL_LABEL, GOLD_WRITE_TARGETS_LABEL,
+	GOLD_WRITE_TARGETS_HINT,
+} from "../domain-rules.js";
+// 审计结论的**唯一计算**（issues 的 level＋status 现算）。
 // 徽章与卡头事实句都读它，⛔ 不在这里再判一次 `audit.passed`（那份自报值机器不采信）。
 import { auditVerdict } from "../audit-semantics.js";
+import { isNonEmptyText } from "../plain-text.js";
 import { READER_PARA_STYLE, renderInline } from "./md-render.js";
-// 票 `demo-channel-full/25`：段落三键确认层那句「这一下会发生什么」的**两个取值**收在 view-rules
+// 段落三键确认层那句「这一下会发生什么」的**两个取值**收在 view-rules
 // （唯一出口），本文件只渲染它、⛔ 不自己拼措辞。`GoldReader` 因此要吃 `meta`（两个宿主
 // ——谈判桌 `GoldTable` 与过目态章节卡 `ChaptersCard`——手上都有 `meta`，各传一次）。
 import { paraMarkConfirmNote, goldRewriteHint, goldRewriteConfirmNote } from "./view-rules.js";
@@ -45,13 +57,13 @@ export const OPINION_STATUS_TEXT = {
 	pending: "待处理",
 	sent: "AI 修订中",
 	applied: "AI 已改",
-	// 票 09：`revoked` 一个状态在界面上**只此一种说法**（`CONTEXT.md`「撤回（意见）」的正名）。
+	// `revoked` 一个状态在界面上**只此一种说法**（`GLOSSARY.md`「撤回（意见）」的正名）。
 	// 取词走 `rules.js` 那一个出口，不在本文件另写一份（此前意见单与章节卡各写了一份同义说法）。
 	revoked: REVIEW_REVOKED_TEXT,
 };
 
 /**
- * 一条 `sent` 意见在**第 N 稿已经回到盘上、还没交工**时的那句话（票 `walkthrough-2026-10/04`，B6）。
+ * 一条 `sent` 意见在**第 N 稿已经回到盘上、还没交工**时的那句话（B6）。
  *
  * 病（票面 :22-:23）：`sent → applied` 的**唯一**写回点在交工那一刻
  * （`actions/chapters.js` 的 `stage-submit gold`：`if (o.status === 'sent') o.status = 'applied'`），
@@ -79,12 +91,12 @@ export const DELIVERED_AWAITING_SEAL_TEXT = "已交付·待定稿";
  */
 export function opinionStatusText(status, { draftLanded = false } = {}) {
 	if (status === "sent" && draftLanded === true) return DELIVERED_AWAITING_SEAL_TEXT;
-	// 票 `ui-systematic-fixes/02`：闭集未登记 ⇒ `null`＝不印（不再是 `?? status` 那种原样露值）。
+	// 闭集未登记 ⇒ `null`＝不印（不再是 `?? status` 那种原样露值）。
 	return fallbackWord(OPINION_STATUS_TEXT, status);
 }
 
 /**
- * 展示期里、有意见躺在「待处理」时那句提示（唯一出口）——票 `gold-display-period/01`。
+ * 展示期里、有意见躺在「待处理」时那句提示（唯一出口）——当时。
  *
  * 病：`gold-opinion` 提交后**只是落盘排队**（`meta.goldOpinions` 追加 `status:'pending'`），
  * 而消费它的那一轮**已经定死了**——正在跑的那一轮检查读不到它（审计的必读矩阵里没有意见通道，
@@ -93,14 +105,14 @@ export function opinionStatusText(status, { draftLanded = false } = {}) {
  * 界面却把「提意见」画成一个当即生效的动作，而提完之后屏上**什么解释都没有**（原式在
  * `pending > 0` 时返回 `null`）——用户以为有人接了。
  *
- * 措辞里那句「等检查收工就能点这颗键」不是客套：那颗键此刻**正禁着**（票 `.../02` 的展示期闸），
+ * 措辞里那句「等检查收工就能点这颗键」不是客套：那颗键此刻**正禁着**（当时的展示期闸），
  * 所以这句话必须说成「等」，不能说成「点」。
  */
 export const DISPLAY_PERIOD_PENDING_HINT =
 	"记下了；这一轮检查不会读这些意见，等检查收工就能点这颗键让 AI 照它们改";
 
 /**
- * 意见全是 `applied` 时那句提示（票 `pre-gold-build/08` 的承诺面③）——**唯一出口**。
+ * 意见全是 `applied` 时那句提示（当时的承诺面③）——**唯一出口**。
  *
  * ── 病（依据 `.scratch/pre-gold-processes/spec.md` 债-25，弱候选）──────────────────
  * **承诺面**：界面文案（给用户）。原句是「这些意见这一稿**都改过了**」。
@@ -114,31 +126,31 @@ export const DISPLAY_PERIOD_PENDING_HINT =
  * 债-25 写的还弱：连「逐条点名」都没有。
  *
  * ── 口径（票面完成判据第 3 条要求写进注释）──────────────────────────────────────
- * **给了可核的原话 ≠ 有判据**。判据＝**机器拦**（收口票 10 裁的口径）：一条意见满足什么条件会被
+ * **给了可核的原话 ≠ 有判据**。判据＝**机器拦**（收口当时裁的口径）：一条意见满足什么条件会被
  * 机器打回／不推进，才叫判据。屏上给一句「AI 怎么改的」原话，只是让**用户能自己核**——它**只降低
  * 严重度**，不改变「承诺面说『改到了』、机器判的是『状态被翻过了』」这个落差。这一屏连那句原话都
  * 没有（`how` 不在 gold 意见上），所以连「降低严重度」都不成立 ⇒ 句子必须降到机器真判得到的强度。
  *
  * ── 处置（票面二选一：收敛文案／补足机制）＝收敛文案 ────────────────────────────
  * 补足机制要真的验「这一稿有没有改到这条意见上」（读正文与 `target` 的对应），那是**另一件事、
- * 另一个 effort 的面**（票 08 的射程是「承诺面与实现面对齐」，不是新增内容判据）。
- * ⚠️ 同屏的状态词「AI 已改」（`OPINION_STATUS_TEXT.applied`）**不在本票射程**：它是 `CONTEXT.md`
+ * 另一个 effort 的面**（当时的射程是「承诺面与实现面对齐」，不是新增内容判据）。
+ * ⚠️ 同屏的状态词「AI 已改」（`OPINION_STATUS_TEXT.applied`）**不在这一轮射程**：它是 `GLOSSARY.md`
  * 「界面用词表」登记在册的**条目状态词**（与「待处理／AI 修订中／已撤回」同一栏），改它＝改一个
- * 登记过的词，须另一张票裁决；本票只动这一句「这一稿都改过了」。
+ * 登记过的词，须另一张票裁决；这一轮只动这一句「这一稿都改过了」。
  */
 export const APPLIED_HINT_TEXT = "这些意见这一稿都处置过了（AI 交回了新稿；改没改到机器不核）";
 
 /**
- * 意见单旁的**状态提示**（票 gold-revision-flow/01）：按真实状态说话。
+ * 意见单旁的**状态提示**：按真实状态说话。
  *
  * 原式只有一种话——`pendingCount === 0` 就说「先标记至少一条意见（段旁三键或笼统便签）」。
  * 可屏上明明挂着意见：只是它们已经「AI 修订中」/「AI 已改」/「已撤回」，按钮该灰（服务端只把
  * `pending` 交给 AI），提示却像在问用户「你还没标意见」。四态各说一句，**真空手时**才说「先标记」。
  *
- * 票 `walkthrough-2026-10/04`（B6）给 `sent` 那一支补了同一件事实：这一稿**已经在盘上**时，
+ * 当时（B6）给 `sent` 那一支补了同一件事实：这一稿**已经在盘上**时，
  * 「等它改完」与前一行那个「已交付·待定稿」自相矛盾——说这一稿改回来了、只差定稿。
  *
- * 票 `gold-display-period/01` 给 `pending > 0` 那一支补了**第二件事实**：展示期里那句话必须说，
+ * 当时给 `pending > 0` 那一支补了**第二件事实**：展示期里那句话必须说，
  * 因为此刻没有任何人读得到这些意见（见 `DISPLAY_PERIOD_PENDING_HINT` 的注释）。
  *
  * ⚠️ **我的枚举面比现实窄在哪里**：`displayPeriod` 这一位只覆盖「章稿在盘、检查记录读不到」，
@@ -180,14 +192,14 @@ export function GoldOpinionList(props) {
 			createElement(
 				"p",
 				{ style: { margin: "0" } },
-				// 票 gold-revision-flow/01：空态也不许用「本稿」限定——这份清单是历次累积的。
+				// 空态也不许用「本稿」限定——这份清单是历次累积的。
 				"📋 意见单还空着：读下面的稿子随手标记，或用最底下的「笼统提一条」。",
 			),
 		);
 	}
 	let seq = 0;
 	const rows = list.map((o) => {
-		// 票 `ui-systematic-fixes/02`：意见 kind 的词走兜底出口（spec §2 的**闭集**那一半）——
+		// 意见 kind 的词走兜底出口（spec §2 的**闭集**那一半）——
 		// 未登记 ⇒ `null`＝**不印**（不是原样露机器词）；登记过的一格措辞不变。
 		const kindText = fallbackWord(REVIEW_KIND_TEXT, o.kind);
 		if (o.status === "revoked") {
@@ -210,7 +222,7 @@ export function GoldOpinionList(props) {
 			o.target == null
 				? "笼统（不指哪段）"
 				: `第${o.target.para}段${o.target.hint ? `「${o.target.hint}」` : ""}`;
-		// 票 gold-revision-flow/01：已改过的条目**默认收成一行摘要**（可展开）——它不再是待办，
+		// 已改过的条目**默认收成一行摘要**（可展开）——它不再是待办，
 		// 占着一整张卡只会让人以为还要再点一次「让 AI 照这些改」。
 		// 「撤销」在这条上改叫「撤回这条意见」并说清它不回滚正文（原词很容易被读成"撤销那次修改"）。
 		if (o.status === "applied") {
@@ -305,7 +317,7 @@ export function GoldOpinionList(props) {
 		createElement(
 			"p",
 			{ style: { margin: "0 0 6px", fontWeight: 600 } },
-			// 票 gold-revision-flow/01：标题改成如实说法——`meta.goldOpinions` 是**全书累积**、
+			// 标题改成如实说法——`meta.goldOpinions` 是**全书累积**、
 			// 不分稿的（`gold-revise` 只追加、不记稿号），写「本稿」是名不副实，
 			// 也正是"最新版还带着上一轮意见单"的直接来源。
 			`📋 历次意见（${activeCount} 条${pendingCount > 0 ? `，${pendingCount} 条待处理` : ""}）`,
@@ -320,7 +332,7 @@ export function GoldOpinionList(props) {
 						{
 							style: S.disabled(S.bigBtn(true), busy || pendingCount === 0 || displayPeriod !== null),
 							onClick: onRevise,
-							// 票 gold-display-period/02（展示期的闸）：这一颗**会作废在跑的工作**——
+							// 当时（展示期的闸）：这一颗**会作废在跑的工作**——
 							// `gold-revise` 先把 `chapter-NN.md`/`style-spec.md`/`audit-NN.md` 三份归档挪走、
 							// 再重开一轮 gold，而对**正在读这一份稿**的检查小助手没有任何 `interrupt`
 							// （全仓 `src/**` 零处生产调用 `interrupt_agent`）⇒ 这一轮检查的产出当场作废。
@@ -332,7 +344,7 @@ export function GoldOpinionList(props) {
 							? `🔁 让 AI 照这些改（${pendingCount} 条）`
 							: "🔁 让 AI 照这些改",
 					),
-					// 票 gold-revision-flow/01：提示按**真实状态**分四种说法（意见ActionHint），
+					// 提示按**真实状态**分四种说法（意见ActionHint），
 					// 只有真的空手（连一条都没有）才说「先标记至少一条意见」。
 					hint !== null
 						? createElement(
@@ -346,7 +358,7 @@ export function GoldOpinionList(props) {
 					createElement(
 						"p",
 						{ style: S.hint },
-						// 票 14（承诺账 A2）：机器**没有段落级校验**（只把标过的意见交给 AI，
+						// （承诺账 A2）：机器**没有段落级校验**（只把标过的意见交给 AI，
 						// 见 engine.js 的 gold 分支）——「只改你标过的地方，其余原样保留」是结果承诺，
 						// 查无机制；收成机制真做的那件事。
 						"只把你标过的意见交给 AI",
@@ -366,7 +378,7 @@ export function GoldReader(props) {
 		onOpinion,
 		readOnly,
 		onRevokeOpinion = () => {},
-		// 票 `demo-channel-full/25`：确认层那句话的取值只看「这是不是演示书」（`view-rules.paraMarkConfirmNote`
+		// 确认层那句话的取值只看「这是不是演示书」（`view-rules.paraMarkConfirmNote`
 		// 里复用现成的 `isDemoBook`）。缺省 `undefined` ⇒ 按**真书**那一句渲染（本文件与
 		// `smoke-test.mjs` 里那些只喂正文的渲染点照旧说真书的话，一个字未变）。
 		meta,
@@ -378,16 +390,16 @@ export function GoldReader(props) {
 	const [generalKind, setGeneralKind] = useState("change");
 	const [generalText, setGeneralText] = useState("");
 	const [generalError, setGeneralError] = useState(null);
-	// 票 08：段落三键（😕/🗑）的**提交前确认层**。这两个键原先一击直发（handler 直接调
+	// 段落三键（😕/🗑）的**提交前确认层**。这两个键原先一击直发（handler 直接调
 	// `onOpinion`），而它们恰恰是这 13 章里唯一会被连点几十次的那一类动作——误点一次，
 	// AI 就已经收到并在处理这条意见了。
 	// ⚠️ 这里**另起一个 state**，不复用 `GoldFinalize` 那个 `confirming`：定稿/重写的渲染块
 	// 讲的是「会把意见变成全书风格线」，对一条段落意见完全不成立（段落意见不进风格线）。
 	// `markConfirm = { kind, para, hint } | null`；`markWish` 是那一句**可选**理由。
-	// ✏️ change 键**已经有**理由框（`formPara` + `submitWish`），本票不给它再加一层。
+	// ✏️ change 键**已经有**理由框（`formPara` + `submitWish`），这一轮不给它再加一层。
 	const [markConfirm, setMarkConfirm] = useState(null);
 	const [markWish, setMarkWish] = useState("");
-	// 判据 7（票 05）：首段三键的首次引导脉冲已删——三键安静常显（悬停才亮），
+	// 判据 7：首段三键的首次引导脉冲已删——三键安静常显（悬停才亮），
 	// 不再 setTimeout 闪两下、放大、套 2px 光环。状态靠 hover 与「已选」底色表达。
 	const paras = splitParagraphs(text);
 	// 段号 -> 已挂意见的标签（#N 表情），给人看「这段已标过」。
@@ -430,7 +442,7 @@ export function GoldReader(props) {
 		setGeneralText("");
 		setGeneralError(null);
 	};
-	// 票 08：点键只**记下待提交的那一条**（不发动作），确认层里才真正发出去。
+	// 点键只**记下待提交的那一条**（不发动作），确认层里才真正发出去。
 	const openMarkConfirm = (kind, n, para) => {
 		setMarkConfirm({ kind, para: n, hint: paragraphHint(para) });
 		setMarkWish("");
@@ -448,13 +460,13 @@ export function GoldReader(props) {
 		onOpinion(target.kind, markWish.trim(), target.para, target.hint);
 		closeMarkConfirm();
 	};
-	// 票 `ui-systematic-fixes/02`：确认层那句里的 kind 词同走兜底出口（未登记 ⇒ 不印机器值）。
+	// 确认层那句里的 kind 词同走兜底出口（未登记 ⇒ 不印机器值）。
 	const markConfirmKind = markConfirm === null ? null : fallbackWord(REVIEW_KIND_TEXT, markConfirm.kind);
 	// 左右留白：右 68px 给三键浮出腾地方，左 34px 给段号/已标标签的装订线腾地方。
 	return createElement(
 		"div",
 		{ style: { paddingLeft: "34px", paddingRight: "68px" } },
-		// 票 08：确认层摆在正文**顶部**（不是贴着被点的那一段）——用户读的是一整章，
+		// 确认层摆在正文**顶部**（不是贴着被点的那一段）——用户读的是一整章，
 		// 刚点的那段可能在第 188 段，贴着它弹等于弹到屏幕外。
 		markConfirm !== null
 			? createElement(
@@ -475,10 +487,10 @@ export function GoldReader(props) {
 						"p",
 						{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.85 } },
 						// 真书那一句（＝出口里的 `PARA_MARK_CONFIRM_NOTE`）是**兑现的**、不是承诺
-						// （`CONTEXT.md`「承诺过度」那条账）：AI 真的会照这条改这一章（这段意见随交办
+						// （`GLOSSARY.md`「承诺过度」那条账）：AI 真的会照这条改这一章（这段意见随交办
 						// 任务送给主笔 AI），这一章交工前也真的必须先处置它（交工校验会直接拒收没处置的
 						// pending 意见）。
-						// ⚠️ 票 `demo-channel-full/25`：**这两句对演示书都不成立**（演示通道零 LLM ＋
+						// ⚠️ **这两句对演示书都不成立**（演示通道零 LLM ＋
 						// 过目态提不出段落意见，读数见那个出口的注释）⇒ 取值改由
 						// `view-rules.paraMarkConfirmNote(meta)` 给，本行不再持有措辞；真书那一句逐字未变。
 						paraMarkConfirmNote(meta),
@@ -510,10 +522,10 @@ export function GoldReader(props) {
 						),
 						createElement(
 							"button",
-							// 🎯 票 `gold-display-period/05`：这一颗**有意不禁用**（#2 的逐处复核）——
+							// 🎯 这一颗**有意不禁用**（#2 的逐处复核）——
 							// `onClick` 只收起这张表单（`closeMarkConfirm()`＝两个 setState），**不发任何东西**，
 							// 所以 `busy` 里挡住它只会造出一个「看着能点却点不动」的键（先例见 `event-cards.js`
-							// 的「❌ 不满意，让 AI 改」上方）。逐处理由登记在 `D-禁用不给理由.md` 的「票 05 #2」那一节。
+							// 的「❌ 不满意，让 AI 改」上方）。逐处理由登记在 `D-禁用不给理由.md` 的「当时 #2」那一节。
 							{ style: S.smallLink, onClick: closeMarkConfirm },
 							"再想想",
 						),
@@ -606,7 +618,7 @@ export function GoldReader(props) {
 						)
 					: null,
 				// 三键浮出（absolute 定在段右上角、不占正文宽度）：F36 常显淡态 0.3（可感知、不占位），
-				// 悬停时全亮；三键常显淡态 0.55（票 05：删掉首段脉冲，键始终可点）。
+				// 悬停时全亮；三键常显淡态 0.55（删掉首段脉冲，键始终可点）。
 				!readOnly
 					? createElement(
 							"div",
@@ -672,7 +684,7 @@ export function GoldReader(props) {
 									);
 								};
 								return [
-									// 票 08：这两个键**不再一击直发**——只打开确认层；确认层里点「提交这条」
+									// 这两个键**不再一击直发**——只打开确认层；确认层里点「提交这条」
 								// 才真正调 `onOpinion`（理由可留空，留空发空串＝今天的行为）。
 								keyWith("😕", "dislike", "这种写法不喜欢", () =>
 										openMarkConfirm("dislike", n, para),
@@ -824,7 +836,7 @@ export function GoldCompare(props) {
 		createElement(
 			"p",
 			{ style: { margin: "0 0 8px", fontSize: "12px", opacity: 0.75 } },
-			// 票 10（判定四③）：原句 96 字压到 90 字内——「AI 会对号入座」属客套（意见单里就写着哪条
+			// （判定四③）：原句 96 字压到 90 字内——「AI 会对号入座」属客套（意见单里就写着哪条
 			// 是哪条），删掉后只留三种颜色/编号各自什么意思。
 			`对照方式：红底划掉的是旧稿删掉的；绿底是新稿改成的；#号对应意见单里的第几条${generalCount > 0 ? `（另有 ${generalCount} 条笼统意见）` : ""}。`,
 		),
@@ -835,55 +847,26 @@ export function GoldCompare(props) {
 // ── 谈判桌·定稿沉淀（字数 + AI 建议 + 定稿/重写确认层） ─────────────────────
 
 /**
- * 站 9 的**软提示**：站 8 重拍之后，这一屏那份体量结论就旧了（票 `confirm-points-redesign-build/08`
- * ／规划票 07 §4，Q14 甲）。
+ * 站 9 的**软提示**：站 8 重拍之后，这一屏那份体量结论就旧了（
+ * ／规划当时 §4，Q14 甲）。
  * ⚠️ **只有这一句**：⛔ 机器不给硬边——不打回、不拦、不把站 9 那份结论删掉。
  * 「重做上游把下游打回」那一档（Q17 甲）**已裁不做**，所以这里不许长出第二道闸。
- * 票 `ui-display-redesign/07`：保存键改名后，句子里点名的键名跟着改（否则指向一颗不存在的键）。
+ * 保存键改名后，句子里点名的键名跟着改（否则指向一颗不存在的键）。
  */
 export const DRAFT_CHANGED_HINT =
 	"这一稿换了，体量得重拍一次（改完字数再点一次「💾 保存各章字数」；不改也走得下去——机器不拦）。";
 
-/**
- * 定稿键的前置（票 08 逐条落点：从「先写回再定稿」换成「**站 9 已拍板**」）——**只给契约面**。
- *
- * 票 `ui-display-redesign/07`（spec §7.7#5）把卡上那句「站 9 还没拍板：先在下面点…」整句删了：
- * 写回键（现已改名「保存各章字数」）自身可用就是软提示，定稿键灰着不再另给一句。
- * ⇒ 这句只剩一个消费点：`view-rules.blockedOf` 的 `blocked.reason`（AI 工具面／下一层渲染的输入）。
- * ⛔ 别把它当成卡上可见文案（`test-component-cards` 反过来钉住它**不在**屏上）。
- */
-export const GOLD_STATION9_NOT_DECIDED =
-	"定稿的前置是站 9 已拍板：先去站 9 点「💾 保存各章字数」把各章字数定下来。";
-
-// ── 票 `ui-systematic-fixes/11`：谈判桌两站那四颗键的**文案出口**（拍板契约的 `options[].label`／
-// `keysAt` 取这几个绑定）＋ 两站各一句后果说明。⛔ 不在 `view-rules.js` 再抄一份原文。
-export const GOLD_DRAFT_ACCEPT_LABEL = "✅ 就用这一稿";
-export const GOLD_DRAFT_REWRITE_LABEL = "🔁 不满意，重写这一章";
-export const GOLD_SEAL_LABEL = "✅ 就按这章的风格写全书";
-// 票 `ui-display-redesign/07`（spec §2.8 第 8 块）：站 9 的保存键改名——它写的是「各章字数」，
-// 不是抽象地「写回章节安排」；`meta.targetWords` 兜底字段保留、界面不再编辑它。
-export const GOLD_WRITE_TARGETS_LABEL = "💾 保存各章字数";
-// 同一块的提示（唯一出口：卡上那句与 `view-rules` 契约的 effect 都取它）。
-export const GOLD_WRITE_TARGETS_HINT =
-	"手动改动与 AI 建议都先预填；点「保存」才落盘。";
-
-/**
- * 「✅ 就用这一稿」那颗主键的**后果说明**（票 11 补的六句之一 · 站 8）。
- *
- * ⚠️ 与卡上既有那句小字（「「就用这一稿」只表态这一稿行；字数还要在下一屏另拍一次。」）
- * **不是同一句**：那句讲的是**这一次表态的范围**（哪一半被定了），本句讲的是**点时会发生什么**。
- * 两句都在，各答一件事——⛔ 不要把两句合成一句（那会删掉卡上那句已经上屏的话）。
- */
-export const GOLD_DRAFT_PASS_EFFECT =
-	"点了它这一稿就此定下，当全书的最佳范例章；各章字数还要在下一屏另定一次。";
-
-/**
- * 「✅ 就按这章的风格写全书」那颗主键的**后果说明**（票 11 补的六句之一 · 站 9）。
- *
- * ⚠️ 它说的是**这一步**的后果；「之后还能不能改」不在本句（那由定点修改与回退那两张卡各说各的）。
- */
-export const GOLD_SEAL_EFFECT =
-	"点了它这一章就此定稿，AI 照这一章的风格与体量写完整本。";
+// ── 谈判桌两站那几颗键与后果句的**文案出口**────────────────────
+//
+// ⚠️ 这些名字的**定义**住在 `../domain-rules.js` 的「拍板键文案」区：
+// 那边是唯一真源。这里**再导出**是为了让卡自己的取词路径一个字不变（7 个测试文件的 25 处 import
+// 不用改），并且让 `view-rules.js` 的 `decisionOf` 继续从卡这一侧拿到同一批绑定。
+// ⛔ 别把原文抄回来——抄回来就是本仓 `src/ui/**` 那个 7 文件环的成因（票面「问题」一节）。
+export {
+	GOLD_STATION9_NOT_DECIDED,
+	GOLD_DRAFT_ACCEPT_LABEL, GOLD_DRAFT_REWRITE_LABEL, GOLD_SEAL_LABEL, GOLD_WRITE_TARGETS_LABEL,
+	GOLD_WRITE_TARGETS_HINT, GOLD_DRAFT_PASS_EFFECT, GOLD_SEAL_EFFECT,
+} from "../domain-rules.js";
 
 export function GoldFinalize(props) {
 	const {
@@ -906,7 +889,7 @@ export function GoldFinalize(props) {
 	const goldNo = goldChapterNo(meta);
 	const canEditTargets = meta?.canEditTargetWords === true;
 	/**
-	 * 不能就地调逐章目标时，**为什么**不能（票 gold-revision-flow/03 的「承诺过度」修法）。
+	 * 不能就地调逐章目标时，**为什么**不能（当时的「承诺过度」修法）。
 	 *
 	 * 原式只有一句「写完整本已经开始，逐章目标请到「定点修改：章节安排」调整」，可它在
 	 * **最佳范例章生成/修订**（阶段 4、铺章根本没开始）与**已定稿**那一瞬也说这句——
@@ -928,16 +911,16 @@ export function GoldFinalize(props) {
 		.join("|");
 
 	/**
-	 * 票 31 / ADR-0026（grilling Q2 ＋ Q3）：谈判桌上把「实测」与「逐章目标」点破成
+	 * ADR-0026（grilling Q2 ＋ Q3）：谈判桌上把「实测」与「逐章目标」点破成
 	 * **独立一整行**的一句话：
 	 *
 	 *   样章实测 10,119 汉字。按样章实测与原定的比例外推，其余 12 章合计约 149,000 汉字——要调吗？
 	 *
 	 * 「按样章实测与原定的比例外推」＝把最佳范例章的**实测/原定之比**乘到其余各章的现有目标上：
 	 * 母版章实际写了多少，其余章就照这个比例算——这样那个 +69% 的超标基准第一次被摆到台面上。
-	 * 字数一律标「汉字」口径（CONTEXT.md「字数」词条，grilling Q3）。
+	 * 字数一律标「汉字」口径（GLOSSARY.md「字数」词条，grilling Q3）。
 	 *
-	 * ⚠️ 票 31 的代理判读（2026-10-12，第 3 条）补的那半句：原句只写「按这个标定」，
+	 * ⚠️ 当时的代理判读（2026-10-12，第 3 条）补的那半句：原句只写「按这个标定」，
 	 * **没说按什么推**——读者看不出这个数是外推的、更看不出推的是哪两个数的比。
 	 * 所以「按这个标定」改成逐字点明两个操作数的「按样章实测与原定的比例外推」；
 	 * ⛔ 别把它写回「实测」二字（2026-10-12 读数：其余 11 章口径低报 ≈19.7%／全书口径 ≈17.8%，
@@ -947,7 +930,7 @@ export function GoldFinalize(props) {
 	 * **退回旧两行**（母版行里「原定 · 实测」那个既有形状）：不要空句，
 	 * 旧形状不需要新词表，也少一处「界面上凭空少了一句话」说不清的差异。
 	 *
-	 * ⚠️ 票 `ui-display-redesign/17`（收口 review S2）：派生**只此一处**——本行与卡头事实句都调
+	 * ⚠️ 收口 review S2：派生**只此一处**——本行与卡头事实句都调
 	 * {@link goldRestProjection}（`实测 / 母版原定 × 其余原定`），⛔ 不许任一处在本地再算一份
 	 * （修前事实句拿「当前目标之和」冒充，同屏两个「合计约」打架）。
 	 */
@@ -1035,7 +1018,7 @@ export function GoldFinalize(props) {
 			.catch((err) => setError(String(err instanceof Error ? err.message : err)))
 			.finally(() => setWriting(false));
 	};
-	// 票 `ui-display-redesign/07`（spec §2.8 第 9 块）：兜底统一值那一整块删除——只用逐章目标。
+	// 按 spec §2.8 第 9 块）：兜底统一值那一整块删除——只用逐章目标。
 	// `meta.targetWords` 字段**保留**（旧书仍可用：标定行与卡头事实句对未填章沿用它的值），
 	// 但界面不再编辑、不再单独显示那一行、也不再随定稿一起发出去。
 	return createElement(
@@ -1044,15 +1027,15 @@ export function GoldFinalize(props) {
 		createElement(
 			"p",
 			{ style: { margin: "0 0 6px", fontWeight: 600 } },
-			// 票 10（判定一 #4）：「样板」是界面词表外的第三套叫法，统一成「最佳范例章」。
-			// 票 `confirm-points-redesign-build/08`：抬头从「满意了就定稿」改成**站 9** 的名字——
+			// （判定一 #4）：「样板」是界面词表外的第三套叫法，统一成「最佳范例章」。
+			// 抬头从「满意了就定稿」改成**站 9** 的名字——
 			// 「这一稿行不行」已经在上一屏拍过（`GoldDraftStage`），这一屏只管**体量**。
 			"📐 定体量（这一章就是全书的最佳范例章）",
 		),
 		createElement(
 			"div",
 			{ style: { display: "flex", gap: "8px", alignItems: "center", margin: "0 0 6px", flexWrap: "wrap" } },
-			// 票 07 §2：站 9 屏**不放全文**；要看正文走这个入口——它点开的就是站 8 那一套
+			// 当时 §2：站 9 屏**不放全文**；要看正文走这个入口——它点开的就是站 8 那一套
 			// 读／对比区（⛔ 不复制正文，一个入口而已）。
 			createElement("button", { style: S.smallLink, onClick: onReviewDraft }, "📖 回看这一稿"),
 		),
@@ -1060,7 +1043,7 @@ export function GoldFinalize(props) {
 			? createElement(
 					"p",
 					{ style: { ...S.hint, margin: "0 0 6px" } },
-					// ⚠️ **软提示，机器不给硬边**（票 07 §4，Q14 甲）：站 8 重拍之后站 9 那份结论
+					// ⚠️ **软提示，机器不给硬边**（§4，Q14 甲）：站 8 重拍之后站 9 那份结论
 					// 在界面上只是提醒重拍一次，⛔ 不打回、不拦（「重做上游把下游打回」那一档已裁不做）。
 					DRAFT_CHANGED_HINT,
 				)
@@ -1068,7 +1051,7 @@ export function GoldFinalize(props) {
 		createElement(
 			"div",
 			{ style: { margin: "6px 0" } },
-			// 票 31 / ADR-0026：那句点破「实测」与「逐章目标」关系的话独立占一整行，
+			// ADR-0026：那句点破「实测」与「逐章目标」关系的话独立占一整行，
 			// 不塞进下面输入区的标题（那是「只在样章后报一次」的那一次，塞进去会像输入框的标签）。
 			// 读不到标定所需数据时 calibratedLine 为 null ⇒ 退回旧两行，不留空句。
 			calibratedLine !== null
@@ -1098,7 +1081,7 @@ export function GoldFinalize(props) {
 				const original = Number.isFinite(chapter.targetWords)
 					? `原定 ${chapter.targetWords}`
 					: "原定未定";
-				// 票 31 / ADR-0026：独立那一行已经说过实测了，母版行这里只留「原定」
+				// ADR-0026：独立那一行已经说过实测了，母版行这里只留「原定」
 				// （不再把两个数字并排摆着、也不说它们的关系）；读不到时退回旧两行。
 				const measured =
 					calibratedLine !== null
@@ -1163,7 +1146,7 @@ export function GoldFinalize(props) {
 						: null,
 				);
 			}),
-			// 票 `ui-display-redesign/07`（spec §2.8 第 8 块）：**保存各章字数**（由「写回章节安排」
+			// 按 spec §2.8 第 8 块）：**保存各章字数**（由「写回章节安排」
 			// 改名）＋ **AI 建议挪到它旁边**（原先住在兜底区）＋「点『保存』才落盘」一行提示。
 			canEditTargets && onWriteTargets !== undefined
 				? createElement(
@@ -1204,11 +1187,11 @@ export function GoldFinalize(props) {
 				: createElement(
 						"p",
 						{ style: { ...S.hint, margin: "6px 0 0" } },
-						// 票 gold-revision-flow/03 复审：文案按**真实状态**说，别把「不可编辑」
+						// 当时复审：文案按**真实状态**说，别把「不可编辑」
 						// 一律说成「写完整本已经开始」——阶段 4 改稿、刚定稿那几态铺章都还没开始。
 						targetEditHint,
 					),
-			// 票 `ui-display-redesign/07`（spec §2.8 第 8 块）：建议结果〔折〕——它只是预填的
+			// 按 spec §2.8 第 8 块）：建议结果〔折〕——它只是预填的
 			// 依据，不该把主键推走；`<details>` 默认不展开。
 			suggestion !== null
 				? createElement(
@@ -1217,7 +1200,7 @@ export function GoldFinalize(props) {
 						createElement(
 							"summary",
 							{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.8 } },
-							// 建议结果〔折〕的折叠口文案（票 07 新写）。
+							// 建议结果〔折〕的折叠口文案（新写）。
 							"🤖 AI 建议结果（还没保存）",
 						),
 						createElement(
@@ -1244,7 +1227,7 @@ export function GoldFinalize(props) {
 						),
 					)
 				: null,
-			// 票 `ui-display-redesign/07`（spec §2.8 第 10 块 −1 句）：兜底那句校验随兜底块删除。
+			// 按 spec §2.8 第 10 块 −1 句）：兜底那句校验随兜底块删除。
 			!targetRowsOk
 				? createElement(
 						"p",
@@ -1253,7 +1236,7 @@ export function GoldFinalize(props) {
 					)
 				: null,
 		),
-		// 票 `ui-display-redesign/07`（spec §2.8 第 11 块）：未拍板提示整句删除——写回键自身可用
+		// 按 spec §2.8 第 11 块）：未拍板提示整句删除——写回键自身可用
 		// 就是软提示（设计稿 §7.7#5）。`GOLD_STATION9_NOT_DECIDED` 只给契约面（`blocked.reason`）。
 		error !== null
 			? createElement("p", { style: S.error }, `⚠️ ${error}`)
@@ -1273,12 +1256,12 @@ export function GoldFinalize(props) {
 				{
 					// 前置＝**站 9 已拍板**（那颗「💾 保存各章字数」落 `决策/09.json`），
 					// 外加同一条路的安全网「没有未保存的改动」。
-					// 票 `ui-display-redesign/07`（spec §2.8 第 14 块）：**定稿键直接生效**——
+					// 按 spec §2.8 第 14 块）：**定稿键直接生效**——
 					// 不再弹确认层（代价已由设计稿 §7.6#6 登记：有未处置意见时那句预告不再出现）。
 					style: S.disabled(S.bigBtn(true), busy || writing || !targetRowsOk || targetsDirty || !station9Decided),
 					onClick: () => onApprove(true, null),
 					disabled: busy || writing || !targetRowsOk || targetsDirty || !station9Decided,
-					// 票 `auto-walkthrough/04`：关键键的语义钩子（站 9 定稿／六闸门之一）。
+					// 关键键的语义钩子（站 9 定稿／六闸门之一）。
 					"data-gold-seal": "1",
 				},
 				GOLD_SEAL_LABEL,
@@ -1287,15 +1270,15 @@ export function GoldFinalize(props) {
 	);
 }
 
-// ── 谈判桌·检查徽章（票 gold-revision-flow/02：从 GoldTable 里抽出的纯函数） ─────
+// ── 谈判桌·检查徽章（从 GoldTable 里抽出的纯函数） ─────
 // ⚠️ 票面勘误②：初值**不许**落在「已附检查记录」上。原式只在 `auditText != null` 时改写，于是三种
 // "其实没有"的情形全落在默认句上——① 还没读到（undefined 初值）② 读不到/没有（拉取失败 → null）
 // ③ 拿到但形状不对。三种都不许说「已附」。抽成纯函数是为了能直调断言（渲染级要 stub fetchText + 异步 effect）。
 // `auditText` 形状：**undefined = 还没读到**、null = 没有／读不到、string = 读到了（内容自己判）。
 export function auditBadgeText(auditText) {
-	// 票 10（判定三 #9）：界面一律说「检查」——「质检」（质量门系机器词）与「自查」（机器视角）
+	// （判定三 #9）：界面一律说「检查」——「质检」（质量门系机器词）与「自查」（机器视角）
 	// 都不上人眼。文件仍是 `工作区/audit-NN.md`（机器身份词，不改）。
-	// 票 gold-display-period/01：这一格说的是**本卡**在拉这个文件，不是「检查小助手正在读」——
+	// 这一格说的是**本卡**在拉这个文件，不是「检查小助手正在读」——
 	// 原句「正在读这一稿的检查记录」紧挨着顶栏那句「🔎 N 个小助手在跑」，读者只会读成后者。
 	// 2026-10-12 代理判读（3 个独立观察者 **3/3**）把 2026-10-08 那版「记录读取中…」也否了——
 	// 判据逐字指着三样：**进行时动词 ＋ 无主语 ＋ 省略号**。
@@ -1304,7 +1287,7 @@ export function auditBadgeText(auditText) {
 	//      动词在右，读者分不出谁是主语）；
 	//   ② 去掉动词后写「`检查：记录未知`」⇒ 另一个观察者把 **`记录` 读成了动词**（「检查正在记录」）——
 	//      「记录」在中文里名动同形，紧跟在一个标签后面时动词读法更顺手。
-	// ⇒ 两处一起治：**标签用词表里的复合名词**（`CONTEXT.md`「界面用词表」：`审计文件` → **检查记录**），
+	// ⇒ 两处一起治：**标签用词表里的复合名词**（`GLOSSARY.md`「界面用词表」：`审计文件` → **检查记录**），
 	// 于是「检查记录：」整体是名词、后面紧跟的 `未知` 只能是状态词，没有动词可挂。
 	// 用「未知」这一档而不是「未到/还没有」——后两种都带「在等它来」的意思，而本仓已经有一族
 	// 同形的读数（`book-readings.js` 的「字数未知」「知识点数未知」：读不到就停在未知，⛔ 不写 0）。
@@ -1322,7 +1305,7 @@ export function auditBadgeText(auditText) {
 /**
  * 审计记录 → 界面那五档**唯一判据**（徽章 `auditBadgeText` 与卡头事实句 `goldDraftHeadFacts` 共用）。
  *
- * 票 `audit-gate-semantics/01`：**不再读 `audit.passed` 自报值**——它由 `auditVerdict` 从 issues
+ * **不再读 `audit.passed` 自报值**——它由 `auditVerdict` 从 issues
  * （level＋status）现算；缺 status／accepted-risk 缺理由的旧记录归 `malformed`（说「记录格式待完善」，
  * ⛔ 不许说「通过」）。五档：`unknown`（还没读到）／`missing`（没有记录）／`malformed`（格式待完善）／
  * `passed`／`issues`（现算未通过）。
@@ -1346,9 +1329,9 @@ function auditDisplayState(auditText) {
 	}
 }
 
-// ── 票 `ui-display-redesign/07`：两屏卡头的**派生事实句**（纯函数，判据直调）──────────────
+// ── 两屏卡头的**派生事实句**（纯函数，判据直调）──────────────
 
-// ── 票 `ui-display-redesign/17`（收口 review S1／S2）：站 9 那两个读数的**唯一派生**──────────
+// ── 当时（收口 review S1／S2）：站 9 那两个读数的**唯一派生**──────────
 //
 // 病（S1）：`Number(null) === 0` ⇒ `goldMeasuredHanzi` 读不到时印成「样章实测 0 汉字」——
 //   spec §7「缺数据登记 1」逐字写着 ⛔ 不显示 0；0 是**一个读数**，不是「没读到」。
@@ -1366,7 +1349,7 @@ function measuredHanziOf(meta) {
 }
 
 /**
- * 站 9 的「按实测标定外推」读数——**事实句与标定行共用的唯一派生**（票 17 · 收口 review S2）。
+ * 站 9 的「按实测标定外推」读数——**事实句与标定行共用的唯一派生**（收口 review S2）。
  *
  * `projected ＝ round(其余各章现有目标之和 × 实测 / 母版章原定)`：母版章实际写了多少，其余章就
  * 照这个比例算（与标定行逐字同一句口径）。**任一前提不成立 ⇒ `null`**（⛔ 不拿现有目标之和顶替、
@@ -1413,11 +1396,11 @@ export function goldRestProjection(meta = {}) {
  * @returns {string}
  */
 export function goldDraftHeadFacts({ goldDraftVersion, goldAuditText, opinions } = {}) {
-	// 票 `ui-display-redesign/17`（收口 review S3）：稿次**不是正安全整数时不编数**——
+	// 收口 review S3：稿次**不是正安全整数时不编数**——
 	// 修前默认印成「第 1 稿」（编一个不存在的稿次）；现在整段省掉，保留检查结论与意见数。
 	const versionKnown = Number.isSafeInteger(goldDraftVersion) && goldDraftVersion > 0;
 	const pending = (opinions ?? []).filter((o) => o?.status === "pending").length;
-	// 票 gold-display-period/01（2026-10-25）：`undefined` 那格与徽章 `auditBadgeText(undefined)`
+	// 当时（2026-10-25）：`undefined` 那格与徽章 `auditBadgeText(undefined)`
 	// **同一口径**——原句「检查记录读取中」是进行时＋无主语（3/3 判「读者会等」）；中间两版分别被
 	// 读成「检查还在读」（动词在标签后）与「检查正在记录」（`记录` 名动同形）⇒ 这一版走同族既有那一档
 	// （「未知」：读不到就停在未知，⛔ 不编一个状态），且**一个动词都不留**。
@@ -1443,7 +1426,7 @@ export function goldDraftHeadFacts({ goldDraftVersion, goldAuditText, opinions }
  * 读不到哪件就不说哪半句（不编数）：最后永远以「还没定稿。」收尾（这一屏就是定稿之前的那一步）。
  *
  * ⚠️ 与下面「标定行」（`样章实测 N 汉字。按样章实测与原定的比例外推，其余 M 章合计约 P 汉字——要调吗？`）
- * **是同一个 P**（票 17）：两处都调 {@link goldRestProjection}，所以同屏不会出现两个不同的
+ * **是同一个 P**：两处都调 {@link goldRestProjection}，所以同屏不会出现两个不同的
  * 「合计约」。
  */
 export function goldMeasureHeadFacts(meta = {}) {
@@ -1456,31 +1439,29 @@ export function goldMeasureHeadFacts(meta = {}) {
 	return `${parts.join("，")}。`;
 }
 
-// ── 谈判桌·展示期（票 walkthrough-2026-10/04，2026-10-06 裁决甲） ───────────────
+// ── 谈判桌·展示期（2026-10-06 裁决甲；commit 1ff887a3） ───────────────
 //
 // **展示期**：这一章的稿子已经在盘上（`engine.js:1730-1733` 只看文件在不在就置 `awaiting-gold`，
-// 于是稿子连同验收面一起提前亮给用户——这一步**是有意的**，出处 `gold-revision-flow/02` 的
+// 于是稿子连同验收面一起提前亮给用户——这一步**是有意的**，出处意见修订流那一轮的
 // Out of scope：它逐字把「未审稿不进阅读器」那道门判为不可达、不新增），**而这一稿的检查记录
 // 还没落盘**（审计小助手还在跑）。
 //
 // 裁决甲要的两件事都落在这里：
 //   ① 一句**明确状态**（不新造第四个状态词：状态词那一半归状态条／活性行出「我正在做」，
 //      判据 `view-rules.goldDraftDisplayed`；这一句是**不占三词名额的 fact line**，
-//      与「上下文已用 51%」同一类登记，见 `CONTEXT.md`「工作台状态词」）；
+//      与「上下文已用 51%」同一类登记，见 `GLOSSARY.md`「工作台状态词」）；
 //   ② 「暂不可定稿」落在**定稿键的能力**上：禁用 ＋ 把理由写在脸上（⛔ 不许亮着点了无效）。
 //
 // ⛔ 这里**不是**乙：判据只问「这份检查记录读得到／读不到」，**不比任何文件时间**，
 // 也**不改** `engine.js:1730-1733` 那一道闸门（乙要先推翻本裁决）。
 
-/** 「这一稿已经在盘上」的**唯一判据**（读回来了、且不是空文件）——展示期那句与意见单标签共用它。 */
-export function goldDraftLanded(draftText) {
-	return typeof draftText === "string" && draftText.trim() !== "";
-}
-
+// 「这一稿已经在盘上」的**唯一判据**（读回来了、且不是空文件）住零依赖叶子 `src/plain-text.js`
+// 的 `isNonEmptyText`（本文件原先自己抄了一份 `goldDraftLanded`；
+// 判据＝`test-book-shape.mjs` 的「单点 · 『非空 trimmed 文本』谓词」那一格）。
 /**
- * 展示期那句**唯一**的状态：卡内 fact line（票 `walkthrough-2026-10/04` 裁决甲）。
+ * 展示期那句**唯一**的状态：卡内 fact line（裁决甲）。
  *
- * ⚠️ 票 `ui-display-redesign/07`（spec §7.7#4）**取代** `gold-display-period/02` 的 UI 落法：
+ * ⚠️ 按 spec §7.7#4）**取代** 展示期那一轮的旧落法 的 UI 落法：
  * 原先返回的 `finalizeReason`／`rewriteReason` 两句按键盘理由**整段删除**——两颗键仍禁用，
  * 但禁用的**唯一解释**是这一句 fact line。所以本函数只回 `{ factLine }`；⛔ 别再长出第二句。
  *
@@ -1495,9 +1476,9 @@ export function goldDraftLanded(draftText) {
  * @returns {{ factLine: string } | null} 不是展示期时回 `null`（照旧放行）
  */
 export function goldDisplayPeriod({ draftText, auditText } = {}) {
-	if (!goldDraftLanded(draftText)) return null; // 还没稿子：验收面此刻也没东西可展
+	if (!isNonEmptyText(draftText)) return null; // 还没稿子：验收面此刻也没东西可展
 	if (auditText !== null) return null; // 记录在盘（或还没读到）⇒ 照旧放行，不加任何新闸
-	// 票 gold-display-period/01：原句「**这一稿还在检查**，暂不可定稿」是**关于进程的断言**，
+	// 原句「**这一稿还在检查**，暂不可定稿」是**关于进程的断言**，
 	// 而这条判据只问**文件**（检查记录读不到）——检查小助手崩了、被暂停收走了、或这本书走了
 	// `engine.js` 的 `auditWaived` 豁免时，它照旧说「还在检查」，用户会一直等一个不存在的人。
 	// 改成它真知道的那件事（记录还没出来）。
@@ -1507,14 +1488,14 @@ export function goldDisplayPeriod({ draftText, auditText } = {}) {
 // ── 谈判桌·总装（稿页签 + 读/对比 + 意见单 + 定稿区） ────────────────────────
 
 /**
- * 谈判桌总装（`GoldTable`）的 props 契约（票 `workbench-card-contract` 02）
+ * 谈判桌总装（`GoldTable`）的 props 契约（那一轮）
  *
  * **这张卡吃什么**：八件——书级只读两件（`meta` / `goldDrafts`）、书级派生两件
  * （`goldDraftVersion` / `goldAuditText`）、壳级可变一件（`busy`）、壳注入的回调三件
  * （`postAction` / `fetchText` / `onSuggestWords`）。
  * 收编前由 `client-entry.js:1929-1964` 逐项手抄。
  *
- * ⚠️ **票 `gold-finalize-blocked/01` 从这里拿掉了一件、又加回了一件**：原先本卡在挂载 effect 里
+ * ⚠️ **当时从这里拿掉了一件、又加回了一件**：原先本卡在挂载 effect 里
  * 自己去读 `工作区/audit-NN.md`（经 `fetchText` → `/textbook/file`），而那份文件被判 `'machine'`
  * ⇒ 该路由对它**必然 403**，检查记录被记成「没有」，卡永远停在展示期、两颗键永远灰、刷新无效。
  * 现在检查记录原文由壳随 payload 递进来（`goldAuditText`），本卡**不再读机器产物**；
@@ -1525,12 +1506,12 @@ export function goldDisplayPeriod({ draftText, auditText } = {}) {
  * · `meta` —— `:1404` 的 `meta.goldOpinions` 与 `:1405` 的 `goldChapterNo(meta)` 都**没有** `?.`：
  *   缺了当场 TypeError，连降级的机会都没有。
  * · `goldDraftVersion` —— 缺了 `Math.min`（`:1427`）算出 `NaN`，`pathOf` 找不到路径，`:1438` 永远
- *   是「加载中…」——**不崩，但整张卡的主区静默死在加载态**，而这正是本票要拆的那个形状。
+ *   是「加载中…」——**不崩，但整张卡的主区静默死在加载态**，而这正是这一轮要拆的那个形状。
  * · `postAction` —— 本卡所有业务动作都从它发：`:1456`（gold-opinion）、`:1571` 与 `:1590`
  *   （gold-opinion-revoke）、`:1593`（gold-revise）、`:1601`（gold-approve）、`:1605`
  *   （gold-target-words-set）。⚠️ **本文件里没有一处 `if (postAction === undefined)` 守卫**——
  *   `grep -n "postAction" src/ui/gold-table.js` 的 7 处命中里，1 处是解构、6 处是调用，**没有一处
- *   是守卫**。（票 01 查实的那三处 `=== undefined` 守卫在 `chapters-map.js:671/780/793`，
+ *   是守卫**。（查实的那三处 `=== undefined` 守卫在 `chapters-map.js:671/780/793`，
  *   **不在本文件**；那张卡才需要「守卫保留」的说明，本卡没有守卫可保留。）缺了它 = 用户点段旁那颗
  *   键当场 TypeError。
  * · `fetchText` —— 挂载 effect 里发一次（`:1413` 当前稿），换页签/对比态各再发一次。缺了当场
@@ -1555,9 +1536,9 @@ export function goldDisplayPeriod({ draftText, auditText } = {}) {
  * ### 两处不许被「顺手统一」的地方
  *
  * 1. **`fetchText` 是产物读取，不是宿主钩子。** 它就是 `ui/artifact-read.js` 的 `readText`
- *    （票 03 收编的那一份），照常进 `fromBook`；它不匹配 `/^use[A-Z]/`，这份契约里也没有任何
+ *    （收编的那一份），照常进 `fromBook`；它不匹配 `/^use[A-Z]/`，这份契约里也没有任何
  *    宿主钩子下沉。⚠️ 壳那侧 `client-entry.js:1957-1962`「`fetchText` 刻意不加 capture 守卫」
- *    那段注释是**契约的一部分**（票 05 的隔离边界：StrictMode 的 effect 重放会让「挂载时 capture
+ *    那段注释是**契约的一部分**（当时的隔离边界：StrictMode 的 effect 重放会让「挂载时 capture
  *    的守卫」当场失效，正文被换成一条错误条），**一个字不许动、也不许因为收编而顺手统一掉**。
  * 2. **段旁那些键（标意见／撤回／让 AI 改／定稿／写逐章字数）不是本卡的 props。** 它们是本卡用
  *    `postAction` 包出来的闭包（`:1455-1462` 的 `addOpinion` 等），壳只递一个会发动作的函数进来
@@ -1574,6 +1555,9 @@ export const goldTableView = defineCardView({
 		"postAction",
 		"fetchText",
 		"onSuggestWords",
+		// 产物形状报告（只读 `contract` 一格）：当前稿走哪一版名字归解析器，
+		// `shapeReport` 早就在 `CARD_BOOK_KEYS` 里（⛔ 不新增袋键）。
+		"shapeReport",
 	],
 	required: ["meta", "goldDraftVersion", "postAction", "fetchText", "onSuggestWords"],
 	defaults: {},
@@ -1582,21 +1566,21 @@ export const goldTableView = defineCardView({
 	derive: () => ({}),
 });
 
-// ── 站 8 屏：这一稿行不行（票 `confirm-points-redesign-build/08`）──────────────
+// ── 站 8 屏：这一稿行不行──────────────
 /**
- * 站 8「这一稿行不行」**一屏**（口径出处＝规划票 `confirm-points-redesign/07` 的 `## Answer`
+ * 站 8「这一稿行不行」**一屏**（口径出处＝规划git 历史里那一轮的 `## Answer`
  * §2／§3／§5；拆屏的实现落在 [`GoldTable`] 那个总装那一层）。
  *
  * **这一屏装什么**：稿页签（第 N 稿／旧稿）· 正文（读）· 对比 · 意见单（整章意见／段落意见／
- * 撤回）·「让 AI 改」，**键行＝「✅ 就用这一稿」＋「🔁 不满意，重写这一章」**两颗。
+ * 撤回）·「让 AI 改」，**键行＝「✅ 这一稿行，下一步定字数」＋「🔁 不满意，重写这一章」**两颗。
  * 谈判桌（定体量）与定稿键**不在这里**——它们住站 9 那一屏（[`GoldFinalize`]）。
  *
- * ⚠️ **为什么拆**（票 07 §0／§1）：今天这两件事同屏同卡，且时序是「谈判桌（写回）→ 定稿」；
+ * ⚠️ **为什么拆**（§0／§1）：今天这两件事同屏同卡，且时序是「谈判桌（写回）→ 定稿」；
  * 新结构是「**这一稿行 → 谈判桌 → 定稿**」——倒置是「站 9 吃 `决策/08.json`」那张边表的必然结果。
  * **有意付的代价**：用户要**两屏各点一下**，换来的是「**稿子行、但字数还要调**」这个中间态。
  * 本屏把这句话**写在界面上**（见下面那两行小字），⛔ 不藏进文档。
  *
- * ⚠️ **展示期**（票 07 §5）：`goldDisplayPeriod` 一个字不改，落在**这一屏**——
+ * ⚠️ **展示期**（§5）：`goldDisplayPeriod` 一个字不改，落在**这一屏**——
  * 稿子已在盘上、检查记录还没出来时，这一屏照旧可见（读／对比／意见单都能用），
  * 只是**两颗键都禁用 ＋ 理由写在脸上**（`finalizeReason` 挂拍板键、`rewriteReason` 挂重写键）。
  * ⚠️ 票面点名的那条实现面：⛔ **不许漏出一个能点的窗口**——两颗键、以及重写那层的「确认重写」，
@@ -1611,6 +1595,10 @@ export function GoldDraftStage(props) {
 		busy,
 		postAction,
 		fetchText,
+		// 产物形状报告（`/textbook/process` 的 `shape`）：本卡只读它的 `contract` 一格，
+		// 交 `ui/product-text.js` 决定当前稿走哪一版名字（老书 `工作区/chapter-NN.md`／新书 `书稿/第NN章.md`）。
+		// ⚠️ 不是新增袋键：`shapeReport` 早就在 `CARD_BOOK_KEYS` 里。
+		shapeReport = null,
 		// 站 8 拍板之后这一屏还能回来（「📖 回看这一稿」）——`reviewing` 只影响抬头那半句。
 		reviewing = false,
 	} = props;
@@ -1618,56 +1606,49 @@ export function GoldDraftStage(props) {
 	// ⚠️ 原先这里是挂载 effect 里的一次 `fetchText('工作区/audit-NN.md')`——那条路走
 	// `/textbook/file`，而该路由只放行 `productOpenMode === 'preview'` 的产物，`工作区/audit-NN.md`
 	// 被判 `'machine'` ⇒ **每次必然 403**，`.catch` 把它记成 `null`，卡于是永远停在展示期、
-	// 两颗键永远灰、**刷新无效**（票 `gold-finalize-blocked/01` 的病因，2026-02-11 真机实撞）。
+	// 两颗键永远灰、**刷新无效**（当时的病因，2026-02-11 真机实撞）。
 	// 现在它和知识地图／章节安排同一条路（`/textbook/events` 的 `goldAudit`）。
 	// 三态口径一个字不改：`undefined`＝还没读到、`null`＝没有／读不到、字符串＝读到了。
 	const auditText = goldAuditText;
-	const [texts, setTexts] = useState({});
 	const [view, setView] = useState({ tab: goldDraftVersion, mode: "read" });
 	const [loadError, setLoadError] = useState(null);
 	// 站 8 的负向出口那层**确认**（「🔁 不满意，重写这一章」→「确认重写」）。
-	// ⚠️ 票 07 §3：重写＝站 8 **内部**再拍一次（`决策/08.json` 的 `version` ＋1），⛔ 不新开确认点。
+	// ⚠️ 当时 §3：重写＝站 8 **内部**再拍一次（`决策/08.json` 的 `version` ＋1），⛔ 不新开确认点。
 	const [confirming, setConfirming] = useState(null); // 'rewrite' | null
 	const opinions = meta.goldOpinions ?? [];
 	const goldNo = goldChapterNo(meta);
-	// 当前稿路径（票 `depth-review-2026-10/05`：构造只此一份，住在 `domain-rules.chapterRel`；
-	// 此前这里内联一份模板，与客户端另外三处各拼各的）。⚠️ `工作区/audit-NN.md` 那一行**还没有**
-	// 收编（它是 `audit` 族的契约，不是本章正文的形状），两行别看成同一件事。
-	const currentPath = chapterRel(goldNo);
-	const pathOf = (version) =>
-		version === goldDraftVersion
-			? currentPath
-			: ((goldDrafts ?? []).find((d) => d.version === version)?.path ?? null);
-	const load = (path) => {
-		if (texts[path] !== undefined) return;
-		fetchText(path)
-			.then((t) => setTexts((prev) => ({ ...prev, [path]: t })))
-			.catch((err) =>
-				setLoadError(String(err instanceof Error ? err.message : err)),
-			);
+	// 三类正文（当前稿／翻到的旧稿／对比稿）的取数都走**唯一取数口**（`ui/product-text.js`）：
+	// 身份 → rel 与挂载三态都归它，本卡只把 `status` 映射成**自己既有的**呈现策略（`loadError`）。
+	// · 当前稿用 `chapter` 身份：老书 `工作区/chapter-NN.md`／新书 `书稿/第NN章.md` 的取法归解析器
+	//   （此前这里手拼 `chapterRel(goldNo)`，老契约书因此读新名、字数落未知）。
+	// · 旧稿用 `rel` 身份：`goldDrafts[].path` 是数据来的路径，解析器原样返回。
+	//
+	// 缓存＝本卡原来那本 `texts` 表（键从路径字面量换成解析出来的 `rel`）：换稿页签命中缓存不重取
+	// （决定 11），两处对比／回看共用同一本。
+	const [textCache] = useState(() => new Map());
+	const currentIdentity = { kind: "chapter", n: goldNo };
+	const identityOfVersion = (version) => {
+		if (version === goldDraftVersion) return currentIdentity;
+		const path = (goldDrafts ?? []).find((d) => d.version === version)?.path;
+		return typeof path === "string" && path !== "" ? { kind: "rel", rel: path } : null;
 	};
-	useEffect(() => {
-		load(currentPath);
-		// ⚠️ 这里**原先还有一次** `fetchText('工作区/audit-NN.md')`（把结果写进 `setAuditText`）——
-		// 那正是票 `gold-finalize-blocked/01` 的病因那一步：该路径被判 `'machine'`，
-		// `/textbook/file` 对它必然 403，于是这次读取**每次都失败**（不是缓存、刷新没用），
-		// 检查记录被记成「没有」⇒ 卡永远停在展示期。现在它随 payload 来（见函数头 `goldAuditText`），
-		// 本卡不再自己去读机器产物。
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, []);
-	// 展示稿：当前稿或旧稿
+	// 当前稿：挂载即读（展示期那句与意见单那条标签都吃它，⛔ 不跟着页签翻走）。
+	const currentDraft = useProductText({
+		identity: currentIdentity,
+		contract: shapeReport?.contract,
+		read: fetchText,
+		cache: textCache,
+	});
+	// 展示稿：当前稿由上面那一支提供，翻到旧稿时这一支才真读（`null` 身份＝没有可读的路径）。
 	const showTab = Math.min(view.tab, goldDraftVersion);
-	const showPath = pathOf(showTab);
-	// 换稿也要**加载**（2026-09-23 代码审查补）：原来只有挂载时加载当前稿（上面那个 effect 的
-	// `load(currentPath)`）与对比态加载对照稿（下面那个 effect），谁都没加载"切过去的那一稿"——
-	// 于是点「第 N 稿」切到旧稿后 `showText` 恒为 `undefined`，正文永远停在「加载中…」。
-	// spec §3 转场矩阵的 `E 焦点区·「现在」 × 页内换内容` 格（「点 `第 N 稿` → 正文换成那一稿」）
-	// 此前只有渲染级覆盖（只断稿页签在不在），这条漏网正是"渲染级冒充点击级"的典型。
-	useEffect(() => {
-		if (showPath !== null) load(showPath);
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [showPath]);
-	const showText = showPath === null ? null : (texts[showPath] ?? null);
+	const showIdentity = showTab === goldDraftVersion ? null : identityOfVersion(showTab);
+	const showDraft = useProductText({
+		identity: showIdentity,
+		contract: shapeReport?.contract,
+		read: fetchText,
+		cache: textCache,
+	});
+	const showText = showTab === goldDraftVersion ? currentDraft.text : showDraft.text;
 	// 对比对象：当前稿比上一稿；旧稿比它的下一稿
 	const compareWith =
 		view.mode === "compare"
@@ -1675,20 +1656,30 @@ export function GoldDraftStage(props) {
 				? showTab - 1
 				: showTab + 1
 			: null;
-	const comparePath = compareWith !== null ? pathOf(compareWith) : null;
+	const compareIdentity = compareWith === null ? null : identityOfVersion(compareWith);
+	const comparedDraft = useProductText({
+		identity: compareIdentity,
+		contract: shapeReport?.contract,
+		read: fetchText,
+		cache: textCache,
+	});
+	const compareText = comparedDraft.text;
+	// 错误挂在**真发过请求的那几格**上：`null` 身份（没有可读的路径）不算失败，⛔ 别把
+	// 「这一稿没有 path」显示成「稿子打开失败」。
+	const activeLoadError =
+		(currentDraft.status === "failed" ? currentDraft.error : null)
+		?? (showIdentity !== null && showDraft.status === "failed" ? showDraft.error : null)
+		?? (compareIdentity !== null && comparedDraft.status === "failed" ? comparedDraft.error : null);
 	useEffect(() => {
-		if (comparePath !== null) load(comparePath);
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [comparePath]);
-	const compareText =
-		comparePath === null ? null : (texts[comparePath] ?? null);
-	// 票 gold-revision-flow/02：徽章取词走那个纯函数（三态如实说，缺文件不说「已附」）。
+		if (activeLoadError !== null) setLoadError(activeLoadError);
+	}, [activeLoadError]);
+	// 徽章取词走那个纯函数（三态如实说，缺文件不说「已附」）。
 	const auditBadge = auditBadgeText(auditText);
-	// 票 walkthrough-2026-10/04（裁决甲）：展示期那两件事取一次、共用一处判据——
+	// 当时（裁决甲）：展示期那两件事取一次、共用一处判据——
 	// `draftLanded`（这一稿在不在盘上）既喂展示期那句，也喂意见单那条标签（B6）；
-	// ⚠️ 只看**当前稿**这一格（`currentPath`），不看用户翻到的旧稿页签。
-	const draftLanded = goldDraftLanded(texts[currentPath]);
-	const displayPeriod = goldDisplayPeriod({ draftText: texts[currentPath], auditText });
+	// ⚠️ 只看**当前稿**这一格（`currentDraft`），不看用户翻到的旧稿页签。
+	const draftLanded = isNonEmptyText(currentDraft.text);
+	const displayPeriod = goldDisplayPeriod({ draftText: currentDraft.text, auditText });
 	const addOpinion = (kind, wish, para, hint) => {
 		void postAction({
 			action: "gold-opinion",
@@ -1711,8 +1702,8 @@ export function GoldDraftStage(props) {
 	return createElement(
 		"div",
 		null,
-		// 展示期那句**明确状态**（票 walkthrough-2026-10/04 裁决甲）——它现在住在**站 8 这一屏**
-		// （票 07 §5：展示期落在站 8 之前：这一屏可见、两颗键禁用 ＋ 理由写在脸上）。
+		// 展示期那句**明确状态**（裁决甲）——它现在住在**站 8 这一屏**
+		// （§5：展示期落在站 8 之前：这一屏可见、两颗键禁用 ＋ 理由写在脸上）。
 		displayPeriod !== null
 			? createElement(
 					"p",
@@ -1804,14 +1795,14 @@ export function GoldDraftStage(props) {
 								void postAction({ action: "gold-opinion-revoke", id });
 							},
 							readOnly: showTab !== goldDraftVersion,
-							// 票 `demo-channel-full/25`：确认层那句话的取值要认得出演示书（本卡手上的就是这一份）。
+							// 确认层那句话的取值要认得出演示书（本卡手上的就是这一份）。
 							meta,
 						}),
 			showTab !== goldDraftVersion && view.mode === "read"
 				? createElement(
 						"p",
 						{ style: { fontSize: "12px", opacity: 0.7, margin: "4px 0" } },
-						// 票 10（判定四①）：与上面「想在这一稿上继续挑毛病？点『只看这一稿』」是同一件事
+						// （判定四①）：与上面「想在这一稿上继续挑毛病？点『只看这一稿』」是同一件事
 						// 的两种说法（一条讲怎么改、一条讲为什么不能改），收敛成这一句——它信息量大
 						// （说清了"旧稿只能回顾"这个原因）。两处不会同屏（mode 互斥），故只留一份字。
 						"这是旧稿，只能回顾；要挑毛病请回到「最新」那稿。",
@@ -1821,9 +1812,9 @@ export function GoldDraftStage(props) {
 		createElement(GoldOpinionList, {
 			opinions,
 			busy,
-			// 票 walkthrough-2026-10/04（B6）：标签与提示吃的是**同一件事实**（这一稿在不在盘上）
+			// 当时（B6）：标签与提示吃的是**同一件事实**（这一稿在不在盘上）
 			draftLanded,
-			// 票 gold-display-period/01＋02：展示期**两件事共用这一位**——① `pending > 0` 时
+			// 当时的02：展示期**两件事共用这一位**——① `pending > 0` 时
 			// 提示那一句必须说话（`DISPLAY_PERIOD_PENDING_HINT`）；②「让 AI 照这些改」那颗键禁用。
 			displayPeriod,
 			onRevoke: (id) => {
@@ -1833,37 +1824,48 @@ export function GoldDraftStage(props) {
 				void postAction({ action: "gold-revise" });
 			},
 		}),
-		// ── 拆屏小字〔常显／两键上方〕（票 `ui-display-redesign/07` §2.7 第 9 块）──────────────
-		// ⚠️ **有意付的代价**照实说在界面上（票 07 §8 末）：拆开之后要两屏各点一下。
+		// ── 拆屏小字〔常显／两键上方〕（§2.7 第 9 块）──────────────
+		// ⚠️ **有意付的代价**照实说在界面上（§8 末）：拆开之后要两屏各点一下。
 		createElement(
 			"p",
 			{ style: { ...S.hint, margin: "8px 0 0" } },
-			"「就用这一稿」只表态这一稿行；字数还要在下一屏另拍一次。",
+			"「这一稿行」只表态这一稿可以；字数还要在下一屏另拍一次。",
 		),
-		// ── 站 8 的两颗键（票 07 §3；⛔ 文案不带「定稿」二字——定稿是站 9 之后那一下）──────────
+		// ── 站 8 的两颗键（§3；⛔ 文案不带「定稿」二字——定稿是站 9 之后那一下）──────────
 		// 展示期禁用面**同时**盖住这两颗 ＋ 下面重写那层的「确认重写」＝三处，⛔ 不许漏出一个
 		// 能点的窗口（票面点名的那条实现面）。
-		// 票 `ui-display-redesign/07`（spec §2.7 第 8 块，取代 `gold-display-period/02` 的 UI 落法）：
+		// 按 spec §2.7 第 8 块，取代 展示期那一轮的旧落法 的 UI 落法）：
 		// 原先分挂两颗的按键盘理由**整段删除**——禁用的唯一解释是顶部那条 fact line。
 		createElement(
 			"div",
-			// 票 `walkthrough-fixes/38`：这两颗（就用这一稿／不满意重写）是站 8 的**主推进键行**——
+			// 这两颗（这一稿行／不满意重写）是站 8 的**主推进键行**——
 			// 它跟着卡片滚，而站 8 的正文（spec §2.7 第 6 块「首屏、不折叠」426px）一铺，初始不滚动时
 			// 主键就整颗落在焦点区可视带下方（实测键顶距带顶 679.7px、带高 425.5px）。
 			// ⇒ 用公共那一格 `S.stickyActions` 贴住带底。
 			// ⚠️ 同屏**不新增**任何可点区域：贴上来的就是**本来这两颗**（同一颗 `<button>`、同一句文案、
-			// 同一个 `onClick`），只是让这一行在卡滚时停在带底。⛔ 不是票 18 删掉的那条「在卡外另起一条、
+			// 同一个 `onClick`），只是让这一行在卡滚时停在带底。⛔ 不是当时删掉的那条「在卡外另起一条、
 			// 条上放同名副本」的吸底条——「同一个放行动作同屏只许一颗键」那条判据照旧成立。
 			// 口径与「为什么不是把卡自动滚进去」（底对齐会把读稿的用户拽到几千字下面）写在 `styles.js`
 			// 的 `stickyActions` 头注释里。
-			{ style: { ...S.stickyActions, display: "flex", gap: "8px", marginTop: "8px", alignItems: "center", flexWrap: "wrap" } },
+			{ style: {
+					...S.stickyActions,
+					display: "flex",
+					gap: "8px",
+					marginTop: "8px",
+					alignItems: "center",
+					flexWrap: "wrap",
+					// **居中**——这张卡内容区的可点键住在**右缘**
+					// （段旁三键 `😕／🗑／✏️`），靠右会与它们同列；居中让这一行的右端停在那一列之前。
+					marginLeft: "auto",
+					marginRight: "auto",
+				} },
 			createElement(
 				"button",
 				{
 					style: S.disabled(S.bigBtn(true), busy || displayPeriod !== null),
 					onClick: () => void postAction({ action: "gold-draft-approve", approved: true }),
 					disabled: busy || displayPeriod !== null,
-					// 票 `auto-walkthrough/04`：关键键的语义钩子（站 8 这一稿行不行）。
+					// 关键键的语义钩子（站 8 这一稿行不行）。
 					"data-gold-approve": "1",
 				},
 				GOLD_DRAFT_ACCEPT_LABEL,
@@ -1886,8 +1888,8 @@ export function GoldDraftStage(props) {
 				GOLD_DRAFT_REWRITE_LABEL,
 			),
 		),
-		// ── 重写后果＋确认层〔隐〕（票 `ui-display-redesign/07` §2.7 第 11 块）──────────────
-		// 后果句原先常显在两键下方；票 07 把它收进确认层——没点重写键时整块不出现。
+		// ── 重写后果＋确认层〔隐〕（§2.7 第 11 块）──────────────
+		// 后果句原先常显在两键下方；当时把它收进确认层——没点重写键时整块不出现。
 		confirming === "rewrite"
 			? createElement(
 					"div",
@@ -1901,14 +1903,14 @@ export function GoldDraftStage(props) {
 					createElement(
 						"p",
 						{ style: { ...S.hint, margin: "0 0 6px" } },
-						// 票 14（承诺账 A2）＋票 `demo-channel-full/26`：两取值，出口＝`view-rules.goldRewriteHint`。
+						// （承诺账 A2）＋两取值，出口＝`view-rules.goldRewriteHint`。
 						goldRewriteHint(meta),
 					),
 					createElement(
 						"p",
 						{ style: { margin: "0 0 6px" } },
-						// 票 14（承诺账 A2）：归档是「尽力」语义，「不丢」是全集承诺——收掉。
-						// 票 `demo-channel-full/26`：演示取值只把「AI」换成「演示书自己」（重写真发生）。
+						// （承诺账 A2）：归档是「尽力」语义，「不丢」是全集承诺——收掉。
+						// 演示取值只把「AI」换成「演示书自己」（重写真发生）。
 						goldRewriteConfirmNote(meta),
 					),
 					createElement(
@@ -1944,11 +1946,11 @@ export function GoldDraftStage(props) {
 
 // ── 谈判桌·总装（站 8／站 9 **两屏**的切换） ─────────────────────────────────
 /**
- * 总装：**站 8 一屏、站 9 一屏**（票 `confirm-points-redesign-build/08`）。
+ * 总装：**站 8 一屏、站 9 一屏**。
  *
  * ## 两屏怎么切换（机器上**没有**新状态值）
  *
- * ⛔ **不加新的 `awaiting-*` 值**（票 07 §4，Q11 甲）：`awaiting-gold` 照旧一个值覆盖两站，
+ * ⛔ **不加新的 `awaiting-*` 值**（§4，Q11 甲）：`awaiting-gold` 照旧一个值覆盖两站，
  * 两站的区分由**账本折出**——服务端把 `工作区/决策/08.json`／`09.json` 折成
  * `meta.stationDecisions`（`workflow.js` 的 `stationDecisionsOf`，照关卡 `foldGate` 那一档先例）。
  *   · **站 8 未拍板**（`决策/08.json` 不在，或 `approved !== true`）⇒ 只出**站 8 那一屏**，
@@ -1960,9 +1962,9 @@ export function GoldDraftStage(props) {
  * ## 「这一稿换了」只是**软提示**
  *
  * 站 8 重拍之后站 9 那份体量结论就旧了——界面提示一句（`DRAFT_CHANGED_HINT`），
- * ⛔ **机器不给硬边**：不打回、不拦（票 07 §4，Q14 甲档；「重做上游把下游打回」已裁不做）。
+ * ⛔ **机器不给硬边**：不打回、不拦（§4，Q14 甲档；「重做上游把下游打回」已裁不做）。
  *
- * ⚠️ **我的枚举面比现实窄在哪里**：`meta.stationDecisions` 今天只折**站 8／9**（本票射程）；
+ * ⚠️ **我的枚举面比现实窄在哪里**：`meta.stationDecisions` 今天只折**站 8／9**（这一轮射程）；
  * 这个键不在 ⇒ 一律读成「**没拍过板**」（拦着不放行，不会误判成拍过）。
  */
 export function GoldTable(props) {
@@ -1975,6 +1977,8 @@ export function GoldTable(props) {
 		postAction,
 		fetchText,
 		onSuggestWords,
+		// 只读一格 `contract`：当前稿走哪一版名字由 `ui/product-text.js` 解析（站 8 那一屏读正文）。
+		shapeReport = null,
 	} = props;
 	const decisions = meta?.stationDecisions ?? {};
 	const draft = decisions[8] ?? decisions["8"] ?? null;
@@ -1999,14 +2003,14 @@ export function GoldTable(props) {
 				goldAuditText: auditText,
 				opinions: meta?.goldOpinions ?? [],
 			});
-	// 票 `decision-provenance/01`：把服务端 apply 过纠偏的那一句「谁拍的」接在事实句后面。
+	// 把服务端 apply 过纠偏的那一句「谁拍的」接在事实句后面。
 	// 服务端给空／旧投影没有这一格 ⇒ **一个字不加**（既有夹具与旧书的长相不变）。
 	const provenanceText = (showStation9 ? measured : draft)?.provenanceText ?? "";
 	const headFacts = `${headFactsBase}${provenanceText === "" ? "" : ` ${provenanceText}`}`;
 	return createElement(
 		"div",
 		{ style: S.focus },
-		// ── 卡头行（票 `ui-display-redesign/07`；spec §2.7 第 1／2 块、§2.8 第 1／2 块）──────────
+		// ── 卡头行（spec §2.7 第 1／2 块、§2.8 第 1／2 块）──────────
 		// 问句＝存量 `decisionOf` 那句（逐字不改，⛔ 不进 `decisionOf` 的第二份）；事实句按这一屏的
 		// 现有读数现算。⚠️ 问句的 `<strong>` **字面量必须写在本文件里**再作为 `question` 传给共用件
 		// （理由见 `card-head.js` 文件头「API」：焦点区卡标题的取证面只认卡片自己文件里的字面量）。
@@ -2023,6 +2027,8 @@ export function GoldTable(props) {
 						"这一稿能当全书的最佳范例章吗？",
 					),
 			facts: headFacts,
+			// 站 8／9 住同一张卡——`showStation9` 就是「此刻问的是站 9」那一位。
+			trace: afkLineOf(meta, showStation9 ? 9 : 8),
 		}),
 		createElement(
 			"div",
@@ -2036,7 +2042,7 @@ export function GoldTable(props) {
 				},
 			},
 			// ⚠️ **这一段是纯字面量、⛔ 不许写成条件表达式、也不许在实参里夹注释**：
-			// `test-context-vocabulary.mjs` 的逐字性判据（票 07 契约①）从源码里抠**焦点区卡标题**
+			// `test-context-vocabulary.mjs` 的逐字性判据（契约①）从源码里抠**焦点区卡标题**
 			// ——它认的是「`<strong>` 的最后一个实参是**一个**字符串字面量」且祖先是卡根（`S.focus`）。
 			// 写成 `cond ? "a" : "b"`、或在实参里夹一句注释，这一串就从清单里消失（那一格当场红）。
 			// 「现在是哪一屏」另起一格说（下面那个 span）。
@@ -2044,7 +2050,7 @@ export function GoldTable(props) {
 			createElement(
 				"span",
 				{ style: { fontSize: "12px", opacity: 0.8 } },
-				showStation9 ? "站 9：定体量" : "站 8：这一稿行不行",
+				showStation9 ? "定字数" : "这一稿行不行",
 			),
 			createElement(
 				"span",
@@ -2056,7 +2062,7 @@ export function GoldTable(props) {
 			? createElement(GoldFinalize, {
 					meta,
 					busy,
-					// 票 07 §5：展示期落在**站 8 之前**——站 9 屏到得了就说明这一稿早过了检查，
+					// 当时 §5：展示期落在**站 8 之前**——站 9 屏到得了就说明这一稿早过了检查，
 					// 所以这一屏不再吃 `displayPeriod`（那颗键的能力改由 `station9Decided` 说话）。
 					station9Decided,
 					draftChanged,
@@ -2076,6 +2082,7 @@ export function GoldTable(props) {
 					busy,
 					postAction,
 					fetchText,
+					shapeReport,
 					reviewing,
 				}),
 	);

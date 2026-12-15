@@ -1,5 +1,5 @@
 /**
- * 动作族 seam：一次动作请求进、一次应答出（票 `workflow-seams/03`）。
+ * 动作族 seam：一次动作请求进、一次应答出。
  *
  * 本 module 只做两件事，其余全部留在缝后面：
  *   1. **回包词汇**：`reject(status, error)` / `accept(fields)`——136 处 `sendJson(res, N, B)` 里
@@ -22,7 +22,7 @@
  * **今天没有例外路径**：本 module 的唯一调用方是 `workflow.js` 里那个不导出的
  * `dispatchAction`，它只被 `handleAction` 调，落盘照旧跟着那次 `sendJson` 走。
  * 把这条写成明文不变量，是为了让下一个想提前落盘、或者想把 seam 提成测试面的人
- * **先撞到它**（票 03 第 4 步试过一次，已撤回，见 `src/workflow.js` 的 `dispatchAction`）。
+ * **先撞到它**（第 4 步试过一次，已撤回，见 `src/workflow.js` 的 `dispatchAction`）。
  */
 
 /**
@@ -30,7 +30,7 @@
  *
  * ⚠️ 字段名是 `json` 不是 `body`——`workbench-fake-host.mjs` 今天就已经
  * `return { status: finished.status, json }`，而 `test-flow-transitions.mjs`
- * （票 `test-chain-latency/04` 起按**实测耗时**拆成 `test-flow-transitions-matrix.mjs` 与
+ * （从那一轮起按**实测耗时**拆成 `test-flow-transitions-matrix.mjs` 与
  * `test-flow-transitions-chapters.mjs` 两半，**两半合计**才是这里说的那个面）有 120 处
  * `.json` 断言与 140 处 `callAction(` 调用点（写这条注释时的读数；读数会漂，今天两半合计
  * 按词边界数是 164 处 `.json`／154 处 `callAction(`，取样：
@@ -47,15 +47,20 @@
  * @property {object} ctx        宿主上下文。`ctx.get` 的读取点按**文件路径**登记在宿主契约门禁里
  *                               （`dev/host-contract-gate/catalog/web-chat.js` 的 `dynamicHostEntries`
  *                               ＋ `web-target.js` 按路径扫源码），**本票一个都不挪**。
- * @property {string} action      规范动作名（`src/contract-actions.js` 的 <!--r:catalog.canonical-->54<!--/r--> 个之一）。
+ * @property {string} action      规范动作名（`src/contract-actions.js` 的 <!--r:catalog.canonical-->57<!--/r--> 个之一）。
  * @property {string} sessionId   会话身份，已过 `requireSession`（非空）。
  * @property {string|undefined} project 书夹 id；`no-book` 的动作上它可以是 undefined。
  * @property {object} body        `readBody(req)` 之后那一份，**原样透传**：实现继续读
  *                               `body.gate` / `body.files` / `body.note`。
  * @property {{eventId: string, at: string}|null} [humanEvent] HTTP adapter 落下的人工动作事件
- *                               （票 `decision-provenance/01` D3=A）。只有工作台通道会带；AI 的
+ *                               （那一轮 D3=A）。只有工作台通道会带；AI 的
  *                               `agent-tool` 通道恒为 `null` ⇒ 动作族把它透传给
  *                               `recordStationDecision`，后者据此决定 human／machine。
+ * @property {boolean} [machine]  **机器自己发起**的动作。
+ *                               今天只有一个调用点带它：`stale-reaudit.js` 替「正文改过、检查记录变旧」
+ *                               的章派审计时直接调 `actChapters`（不经 HTTP）。它只影响账本那一笔的
+ *                               `by`（`machine` 而不是 `agent`）与派单事件的 `reaudit.by`——
+ *                               ⛔ 它不参与任何判据、也不改动作本身的检查强度。HTTP 通道从不带它。
  */
 
 /**
@@ -146,14 +151,14 @@ export async function runAction(handler, request) {
  * 且 import 自 `./workflow/actions/<族>.js`；另有 `test-context-vocabulary.mjs:101`
  * 把「探查」钉在 `gates.js`、`test-gate-write-points.mjs:158-159` 点名读四个族文件。
  * ⇒ 族 module 不能删、不能合、不能改名。改完之后它们会变成**近乎空壳的文件**——
- * **那是承重件不是忘了删**，见 `.scratch/workflow-seams/issues/03` 约束 3。
+ * **那是承重件不是忘了删**，见 git 历史里那一轮的收口记录 约束 3。
  *
  * @param {string} family 族 id，必须与本 module 文件名同源。
  * @param {(request: ActionRequest) => Promise<ActionReply|undefined>} impl 族实现。
  * @returns {ActionHandler}
  */
 export function familyOf(family, impl) {
-	// 族实现只认一种形状：一个请求对象。**本 module 不碰 `res`**（票 03 第 3 步起
+	// 族实现只认一种形状：一个请求对象。**本 module 不碰 `res`**（第 3 步起
 	// `handleAction` 经 `dispatchAction` 传请求对象，响应由分发那一处写）。
 	const handler = async (request) => impl(request)
 	// 不可枚举：族归属只是给装配期与诊断看的，不许混进函数自己的可枚举属性里。

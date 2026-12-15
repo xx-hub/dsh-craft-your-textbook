@@ -1,5 +1,5 @@
 /**
- * 把握档（知识点的「这一条判得有多实」）—— **零依赖**模块（票 `depth-round-3/03`）。
+ * 把握档（知识点的「这一条判得有多实」）—— **零依赖**模块。
  *
  * 三档 `强`／`中`／`待核`，**唯一声明处就是本文件**。它从 `src/workflow/knowledge-map-gate.js`
  * 整段搬来（`LEVELS` ← `KNOWLEDGE_CONFIDENCE_LEVELS`、`PENDING` ← `PENDING_CONFIDENCE`），
@@ -26,7 +26,7 @@
  * 面＝「**用作判据／阈值／取值键**的字面量」。**不含**：夹具数据（`dev/gallery/fixtures/*.json` 里
  * `待核` 是**值**，不是判据——当时读数是 57 份里 25 处）、演示数据（`src/content-lib.js` 的合并件样例）、
  * 派单模板散文（`resources/references/subagent-prompts/*`）、文档与 ADR 引文（`docs/**`）、注释散文。
- * 那些地方改名后**不会**跟着变，也不该由本模块的判据去管（`CONTEXT.md`「把握档」词条是词义的出处）。
+ * 那些地方改名后**不会**跟着变，也不该由本模块的判据去管（`GLOSSARY.md`「把握档」词条是词义的出处）。
  */
 
 /**

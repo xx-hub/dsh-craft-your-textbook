@@ -1,5 +1,5 @@
 /**
- * 读者情况问卷的**题面**（AI 写的那一份）——形状闸与它的读侧（票 `reader-questionnaire-ai-authoring/02`）。
+ * 读者情况问卷的**题面**（AI 写的那一份）——形状闸与它的读侧。
  *
  * ## 它是什么，不是什么
  *
@@ -7,14 +7,14 @@
  *   1. `readerQuestionnaireProblems()` —— 题面的**形状闸**：不合形状逐条点名（哪一片、哪一条、错在哪），
  *      ⛔ 静默归一、⛔ 静默丢弃。生产那一跳（`stage-submit` 的 `stage=explore`）就在**写盘之前**调它，
  *      坏形状当场 400、一个字节都不写；
- *   2. `readReaderQuestionnaireText()` —— 盘上那一份的**唯一读侧**（渲染层在票 `03` 只经它读）。
+ *   2. `readReaderQuestionnaireText()` —— 盘上那一份的**唯一读侧**（渲染层在那一轮只经它读）。
  *
  * **不是**：不是第二份事实源（问法与提示是 AI 的内容，机器只验形状）；⛔ 不是放行条件
  * （不交题面＝合法：卷子退回今天的确定性版，`degraded` 先例照旧）；⛔ 不是渲染器
- * （把题面印进固定行型是票 `03` 的事，行型一个字不由本模块碰）；也不是判定「问得像不像人话」的判据
+ * （把题面印进固定行型是当时的事，行型一个字不由本模块碰）；也不是判定「问得像不像人话」的判据
  * ——措辞进人工边界（`docs/测试信任边界.md`）。
  *
- * ## 形状（本模块**只认**这一种；规格出处＝spec「结构面」第 1 条与票 02）
+ * ## 形状（本模块**只认**这一种；规格出处＝spec「结构面」第 1 条与那一轮）
  *
  * ```json
  * {
@@ -34,7 +34,7 @@
  * }
  * ```
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * - **只认对象形状**：`items` 里塞字符串、`slice` 写成对象、`slices` 写成对象，各自落在
  *   「不是对象／不是字符串」那几格，⛔ 不去猜它想指哪一条。
@@ -50,7 +50,7 @@
  * - **禁问项**是一张**固定黑名单**（今天四条）：它只咬这几条字面，换个说法问「理解到哪一层」
  *   扫不出来——语义真假归真机层。
  * - **纸面暗示**同样是固定词表（今天四个词）：同义词（「纸上」「动笔」）不在表上，扫不出来。
- * - 本模块**看不见**的事：AI 交没交（交工那一跳的接线面）、渲染层有没有把题面印上去（票 `03`）、
+ * - 本模块**看不见**的事：AI 交没交（交工那一跳的接线面）、渲染层有没有把题面印上去、
  *   每一条题面写得对不对（人工边界）。
  */
 import { existsSync, readFileSync } from 'node:fs'
@@ -58,10 +58,11 @@ import { join } from 'node:path'
 
 import { READER_QUESTIONNAIRE_TEXT_FILE_NAME } from '../domain-rules.js'
 import { workDir } from './engine/paths.js'
+import { isPlainObject } from '../plain-object.js'
 import { normalizeTitle } from '../reader-questionnaire-vocab.js'
 
 /**
- * 题面**一行**的上限（票 02 判据 3）：`ask` 与 `hint` 各 ≤ 60。
+ * 题面**一行**的上限（判据 3）：`ask` 与 `hint` 各 ≤ 60。
  *
  * ⚠️ 它与渲染层的「合计 ≤ 30 条」（`READER_QUESTIONNAIRE_ITEM_LIMIT`）是**两个不同的量**：
  * 那一个数的是卷上印几条，本常量数的是**一条问话有多长**。⛔ 别把其中一个读成另一个。
@@ -69,7 +70,7 @@ import { normalizeTitle } from '../reader-questionnaire-vocab.js'
 export const READER_QUESTIONNAIRE_ASK_MAX = 60
 
 /**
- * `why`（「为什么问这个」）的上限（票 02 判据 4）：≤ 25 字。
+ * `why`（「为什么问这个」）的上限（判据 4）：≤ 25 字。
  *
  * 它比 `ask` 还短是**有意的**：这一行买的是「认真答」，写长了就变成第二句问话
  * （`hint` 买「答得准」——两件不是一件，⛔ 不许合并成一句）。
@@ -77,7 +78,7 @@ export const READER_QUESTIONNAIRE_ASK_MAX = 60
 export const READER_QUESTIONNAIRE_WHY_MAX = 25
 
 /**
- * **禁问项**（票 02 判据 6 的落点；理由出处＝`ADR-0038` 决策 3 与 spec 硬约束 4）。
+ * **禁问项**（判据 6 的落点；理由出处＝`ADR-0038` 决策 3 与 spec 硬约束 4）。
  *
  * 为什么是这几条：收卷人（本人／监护人／老师）**答得了「会不会」，答不了「理解到哪一层」**
  * ——后者要他先猜这本书的层次模型，答了也是编造；而编造出来的答案会一路落进剔除记录
@@ -94,11 +95,11 @@ export const READER_QUESTIONNAIRE_BANNED_ASKS = Object.freeze([
 ])
 
 /**
- * **纸面暗示**词表（票 02 判据 5；spec 硬约束 3）。
+ * **纸面暗示**词表（判据 5；spec 硬约束 3）。
  *
  * 回卷只有一条路：在文件上改完、粘回工作台。卷面上任何「打印出来／在方框边上写／手写」这类
- * 纸面指引都在教人走一条本产品**没有**的通道（上传受理面不含 `.md`，语义是源材料），
- * 收卷人照做之后那份卷子就回不来了。⇒ 这三个词加上「打印」整条不收。
+ * 纸面指引都在教人走一条本产品**没有**的通道（材料上传通道**收** `.md`，但它的语义是**源材料**，
+ * 不收回卷件——两件事别混），收卷人照做之后那份卷子就回不来了。⇒ 这三个词加上「打印」整条不收。
  *
  * ⚠️ 同为固定词表：同义词（「纸上」「动笔」）扫不出来。
  */
@@ -122,7 +123,7 @@ function paperHintProblem(at, field, text) {
  * 题面的**形状闸**——**唯一出处**（生产交工那一跳与判据都调它；⛔ 不在别处另写一份「相似的量法」）。
  * 空数组＝站得住。
  *
- * 七条判据（票 02 面；每条都有反证格，见 `test/test-reader-questionnaire-authoring.mjs`）：
+ * 七条判据（那一轮面；每条都有反证格，见 `test/test-reader-questionnaire-authoring.mjs`）：
  * 1. `slice` 必须是这张图上**在册的片名**（对不上 ⇒ 点名第几片、那个片名对不上）；
  * 2. `items[].title` 必须是该片成员，且按 `normalizeTitle` 归一化后能对上（⛔ `kp.id` 不当身份）；
  * 3. `items[].ask` 非空、≤ {@link READER_QUESTIONNAIRE_ASK_MAX} 字（**超一个字就拒收**，⛔ 不截断）；
@@ -145,7 +146,7 @@ export function readerQuestionnaireProblems(questionnaire, { slices } = {}) {
   }
   const problems = []
 
-  // `estimate`（可选）：非空字符串。它是**卷头那一句预计用时**的素材（票 03 印它），
+  // `estimate`（可选）：非空字符串。它是**卷头那一句预计用时**的素材（那一轮印它），
   // ⛔ 机器不替它编一个数（编出来的数不是 AI 读过内容之后的估计）。
   if (Object.hasOwn(questionnaire, 'estimate') && questionnaire.estimate !== undefined && questionnaire.estimate !== null) {
     if (typeof questionnaire.estimate !== 'string' || questionnaire.estimate.trim() === '') {
@@ -319,7 +320,7 @@ function registeredSlices(slices) {
  * 把过闸的题面收成**落盘那一份**（键序固定、可选格缺席时不长出来）。
  *
  * 为什么要有这一跳而不是原样 `JSON.stringify(questionnaire)`：
- * - 落盘件是**下游唯一的读侧输入**（票 `03` 的渲染），键序固定让「重写同一个输入逐字相同」
+ * - 落盘件是**下游唯一的读侧输入**（当时的渲染），键序固定让「重写同一个输入逐字相同」
  *   （同 `expectedKnowledgeMap` 的确定函数口径）；
  * - 可选格（`estimate`／`lead`／`hint`）**缺席就不长出来**：⛔ 不注空串、⛔ 不注 `null`
  *   （「没有这一格」与「交了个空的」是两件事，后一种是坏形状、已被闸拒收）。
@@ -354,7 +355,7 @@ export function normalizeReaderQuestionnaire(questionnaire) {
 }
 
 /**
- * 盘上那份题面（**唯一读侧**：渲染层在票 `03` 只经这里读）。无件／读不出 ⇒ `null`。
+ * 盘上那份题面（**唯一读侧**：渲染层在那一轮只经这里读）。无件／读不出 ⇒ `null`。
  *
  * ⚠️ 读不出**不抛**：题面是可选件，读不到就说读不到（卷子照今天的确定性版发，同
  * `effectiveReaderSlices` 的 `degraded` 先例）。也不校验形状——盘上那份是交工那一刻过闸写下的，
@@ -368,7 +369,7 @@ export function readReaderQuestionnaireText(projectId) {
     const file = join(workDir(projectId), READER_QUESTIONNAIRE_TEXT_FILE_NAME)
     if (!existsSync(file)) return null
     const parsed = JSON.parse(readFileSync(file, 'utf8'))
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+    return isPlainObject(parsed) ? parsed : null
   } catch {
     return null
   }

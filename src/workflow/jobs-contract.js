@@ -6,16 +6,19 @@
  * 来源路径／上游版本／快照日期）。本模块只是那份快照的**消费面**：生产
  * （`src/workflow/actions/collab-signals.js` 的暂停路径）与测试探针
  * （`workbench-fake-host.mjs` 的 `makeJobsProbe`）都从这里读词表，谁也不手抄第二份
- * （票 `chapter-audit-orchestration/04` 收口：原先是**两处**——一处是注释里的枚举，
+ * （那一轮收口：原先是**两处**——一处是注释里的枚举，
  * 一处是数组字面量——而两边的形状都逐条引安装树行号现造，正是 AGENTS.md「宿主契约」
  * 第 2 条点名的病因「照代码的形状造出来的绿」）。
  *
- * ⚠️ **本模块的枚举面比现实窄**（票 `dev-gate-scan/17` 那条纪律）：
+ * ⚠️ **本模块的枚举面比现实窄**（那一轮那条纪律）：
  *  · `JOB_VIEW_FIELDS` 是 `JobView` 的**全部**字段，但生产与探针今天只读
  *    `JOB_CONSUMED_VIEW_FIELDS` 那四位——其余七位登记在这里只为「快照 ↔ 单点对得上」，
  *    **不代表**有人消费它们（快照 §3 与那道判据都这样写着）。
  *  · `JOB_CALLER_SEMANTICS` 只登记本仓消费的 `list` / `kill` 两个方法的 caller 规范词；
  *    另外七个方法的 caller 语义写在快照里，本模块不复制（复制了就是第二份会漂的清单）。
+ *    它的**键面**同时就是「本仓真调哪两个方法」的唯一清单——原先另有一份 `JOB_CONSUMED_METHODS`
+ *    与它逐字同义（同一件事的第二种写法，零消费者）；那份副本已删，改由
+ *    `test/test-host-contract-static.mjs` 拿真实源码里的 `ctx.jobs.<方法>` 与这里双向对账。
  *  · `JobOutcome.status` 那三枚与 `JOB_TERMINAL_STATUSES` 逐字相同（快照 §1 注明），
  *    所以**不另立一份**；`JobChunk` / `JobEvent` / `JobSettleCause` 那些面本仓今天一条都不读，
  *    整片不进这个模块。
@@ -46,9 +49,6 @@ export const JOB_METHOD_NAMES = [
   'list', 'kill', 'get', 'read', 'readAt', 'wait', 'remove', 'start', 'attachController',
 ]
 
-/** 本仓**真调**的那两个方法（快照 §2b 的 caller 规范词射程就是它们）。 */
-export const JOB_CONSUMED_METHODS = ['list', 'kill']
-
 /** `JobView` 的字段名（快照 §3／`view.d.ts:55-94`），十一枚。 */
 export const JOB_VIEW_FIELDS = [
   'id', 'kind', 'label', 'owner', 'outputLimitBytes', 'status',
@@ -65,5 +65,5 @@ export const JOB_CALLER_SEMANTICS = {
 }
 
 /** owner fence 的性质那一句（快照正文逐字写着它）：id 可预测 ⇒ 它是**授权边界，不是保密边界**。
- *  正是这句话让「插件把 owner 的 session id 当 caller 递进去」成立（票 04 的结论）。 */
+ *  正是这句话让「插件把 owner 的 session id 当 caller 递进去」成立（当时的结论）。 */
 export const JOB_OWNER_FENCE_QUOTE = 'authorization, not secrecy'

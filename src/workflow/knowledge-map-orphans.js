@@ -1,6 +1,6 @@
 /**
  * 「知识点图里的点没有任何一章认领、也没有一条豁免」这件事的**只读读数**。
- * （票 `.scratch/chapter-skeleton/issues/03-旧书孤儿卡对账.md`；口径见 spec §甲-4 与 §B3。）
+ * （git 历史里那一轮的收口记录；口径见 spec §甲-4 与 §B3。）
  *
  * ## 它做什么／不做什么（本模块的边界就写在这一段，别在别处另写一句）
  *
@@ -11,9 +11,9 @@
  *   （`outlinePointsCoverage` 一个字不动）、⛔ 不进 `runQualityChecks`、⛔ 不判「这本书合格／不合格」。
  *   它只报**今天盘上是什么状态**；「补豁免还是补章」是维护者的裁决（票面 §Answer 只给建议）。
  *
- * ## 与票 01 的 `readings.isolated` **不是一件事**
+ * ## 与当时的 `readings.isolated` **不是一件事**
  *
- * 票 01 的 `isolated` 讲**排序**（没有 `prereq` 入/出边）；本模块讲**认领**（没有任何一章的
+ * 当时的 `isolated` 讲**排序**（没有 `prereq` 入/出边）；本模块讲**认领**（没有任何一章的
  * `points` 认领，也没有豁免）。一张卡可以「有前置边」却「没被任何章认领」（真书正是这样：5 张
  * 孤儿卡里 3 张在 `prereq` 边上）⇒ ⛔ 两个读数不许合并、不许互相顶替。
  *
@@ -46,12 +46,15 @@ import {
   liveExclusionsOf,
   normalizeKnowledgePointTitle,
 } from '../domain-rules.js'
+// 当时的同一条纪律：`isPlainObject` 住在零依赖叶子
+// `src/plain-object.js`，⛔ 不再在本文件抄一份（2026-11-23 扩面后的「单点 · 对象判据」
+// 那一格把箭头形态也数进来，这一份箭头抄件当场红过）。
+import { isPlainObject } from '../plain-object.js'
 import { MERGED_MAP_NAME } from './knowledge-graph-build.js'
 
-const OUTLINE_NAME = 'outline.md'
-
-const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
-const nonEmptyText = (value) => typeof value === 'string' && value !== ''
+// 章节安排的新名是 `outline.json`（老书仍是 `outline.md`）——
+// 这里只读、拿不到 projectId 签名，所以**两个名字都试**（先新后老）。
+const OUTLINE_NAMES = Object.freeze(['outline.json', 'outline.md'])
 
 /** 读一份 JSON（缺件／读不出／不是 JSON 都翻成一句原因，⛔ 不抛）。 */
 function readJsonFile(path) {
@@ -152,7 +155,8 @@ export function orphanPointsReadingOf(input = {}) {
 export function readOrphanPointsReading(bookDir) {
   const paths = {
     map: join(bookDir, WORK_DIR_NAME, MERGED_MAP_NAME),
-    outline: join(bookDir, WORK_DIR_NAME, OUTLINE_NAME),
+    outline: OUTLINE_NAMES.map((name) => join(bookDir, WORK_DIR_NAME, name)).find((path) => existsSync(path))
+      ?? join(bookDir, WORK_DIR_NAME, OUTLINE_NAMES[0]),
     exclusions: join(bookDir, WORK_DIR_NAME, KNOWLEDGE_MAP_EXCLUSIONS_FILE_NAME),
   }
   const problems = []
@@ -169,7 +173,7 @@ export function readOrphanPointsReading(bookDir) {
 
   const outline = readJsonFile(paths.outline)
   if (outline.error !== null) problems.push(outline.error)
-  if (outline.present === false) problems.push(`${WORK_DIR_NAME}/${OUTLINE_NAME} 不在：这本书还没有章节骨架，全部知识点都算未认领`)
+  if (outline.present === false) problems.push(`${WORK_DIR_NAME}/${OUTLINE_NAMES.join(' 或 ')} 不在：这本书还没有章节骨架，全部知识点都算未认领`)
 
   const exclusions = readJsonFile(paths.exclusions)
   if (exclusions.error !== null) problems.push(exclusions.error)

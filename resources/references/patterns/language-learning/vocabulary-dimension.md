@@ -1,4 +1,24 @@
+---
+name: cyt-vocabulary-dimension
+description: 词汇分层维度：必背／识别／复用怎么分，避免生词堆砌。
+user-invocable: true
+disable-model-invocation: false
+---
 # 词汇分层维度（Vocabulary Dimension）
+
+## 机器面
+
+```json
+{
+  "satisfies": [
+    "I1"
+  ],
+  "checks": [
+    "词汇按必背、识别、复用分层",
+    "每层给出使用场景，不只列词表"
+  ]
+}
+```
 
 ## 解决什么教学问题
 语言类教材的词汇量怎么分层管理——哪些必背、哪些识别、哪些复用——避免生词堆砌或词汇量不足。
@@ -37,9 +57,8 @@
 - ❌ 非语言类教材用这张卡 → 术语用 precise-definition + deterministic-anchor 管
 
 ## 变体
-- **blueprint 路线**：🎯弹药库板块里用表格；音标用英式 RP
+- **blueprint 路线**：🎯弹药库板块里用表格
 - **human 路线**：词汇融入叙事，章末附词汇表
 
 ## 不要这样用
-- ❌ 非语言类用这个卡——术语管理是 precise-definition + deterministic-anchor 的职责
 - ❌ 词汇分层脱离语境——词汇要在 scenario-hook 场景里出现，不是孤立词表

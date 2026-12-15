@@ -1,4 +1,25 @@
+---
+name: cyt-capstone-chapter
+description: 总结/收网章：最后用一章把偏好、思维模式与应试策略收网。
+user-invocable: true
+disable-model-invocation: false
+---
 # 总结/收网章（Capstone Chapter）
+
+## 机器面
+
+```json
+{
+  "satisfies": [],
+  "checks": [
+    "收网章在全书只出现一次且位于书末",
+    "收网章把各章结论收成一张总图",
+    "收网章的判断动作能回到前面各章"
+  ]
+}
+```
+
+`satisfies` 为空：收网章是全书收束的一次性章型，账本没有对应的章内行，故不认领底线。
 
 ## 解决什么教学问题
 是否需要在最后设一章把全书的偏好/思维模式/应试策略收网汇总，作为收束。

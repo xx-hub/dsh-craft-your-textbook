@@ -51,7 +51,7 @@ import { useSyncExternalStore } from "react";
  * 为什么不写开发板名（`dsh-craft-your-textbook`）：npm 上**同名但另一个包**是上游 skill
  * 那个产品，拿它比会得出与本插件无关的结论。这里的名字必须是发布包名。
  *
- * `scripts/release.mjs` 的包名改写带负向后顾（`(?<!dsh-)`），所以这一行原样发布，
+ * `scripts/release.mjs` 的包名改写带负向后顾（`(?<!dsh）`），所以这一行原样发布，
  * 不会被再套一层前缀变成 `dsh-dsh-craft-your-textbook`。
  */
 export const PUBLISHED_PACKAGE = "dsh-craft-your-textbook";
@@ -193,7 +193,7 @@ export function classifyLayer({ packageName, version } = {}) {
  * （`not-published`＝跑的不是发布版）**真正的操作含义**恰恰是「这一份是活的」——
  * `docs/dsh-模式改进手册.md` 那句「Junction 部署是活的（改仓里立刻见效）」就是它，
  * 而 `node scripts/dsh-layer.mjs status` 只在仓外回答同一件事。短签上写明它，
- * 省掉的就是「刷新没反应时先怀疑哪一层」那一步（票 `preset-declaration-row/02` 的验收点）。
+ * 省掉的就是「刷新没反应时先怀疑哪一层」那一步。
  *
  * ## 为什么发布版自己那一份不显示
  *
@@ -218,7 +218,7 @@ export function layerBadge(layer) {
 const pendingFor = (installedVersion) => Object.freeze({ state: "pending", installed: installedVersion, latest: null });
 
 /**
- * 造一个「更新自检」的 store（票 `deep-module-scan/08` 丙）。
+ * 造一个「更新自检」的 store（丙）。
  *
  * ## 为什么从模块单例改成工厂
  *

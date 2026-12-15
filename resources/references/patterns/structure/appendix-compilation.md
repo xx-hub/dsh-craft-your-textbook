@@ -1,4 +1,24 @@
+---
+name: cyt-appendix-compilation
+description: 附录汇编：附录从哪些章末板块来、怎么编、定位是什么。
+user-invocable: true
+disable-model-invocation: false
+---
 # 附录汇编（Appendix Compilation）
+
+## 机器面
+
+```json
+{
+  "satisfies": [],
+  "checks": [
+    "附录只汇编正文已出现的条目，不新增知识点",
+    "每条附录条目都能指回正文出处"
+  ]
+}
+```
+
+`satisfies` 为空：附录汇编是书级产物、不是章内形态，账本里没有对应的章内行，故不认领底线。
 
 ## 解决什么教学问题
 附录从哪些章末板块自动/半自动汇编、怎么汇编、附录的定位是什么（速查/卡集/索引）。

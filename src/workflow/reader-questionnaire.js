@@ -1,17 +1,17 @@
 /**
- * 读者情况问卷 · 「给出那一份」的渲染 ＋ 回卷件的落点与形状（票 `reader-cognition-boundary-build/03`）
+ * 读者情况问卷 · 「给出那一份」的渲染 ＋ 回卷件的落点与形状
  *
  * ## 它是什么，不是什么
  *
  * **是**这条异步往返的两件纯活：
- *   1. `renderReaderQuestionnaire()` —— 把合并件里的「片」（`readerSlices`，票 `01`）与它的成员
+ *   1. `renderReaderQuestionnaire()` —— 把合并件里的「片」（`readerSlices`，那一轮）与它的成员
  *      渲染成一份 `.md`（题号 ＋ 明确填写位 ＋ 勾选框 ＋ 顶部三行电子填法 ＋
  *      每题都允许答「不确定」＋ **正文首行自带标题**，兜住下载文件名被硬编成 `<书名>.md` 那个坑）；
- *      ⚠️ **屏一用，不是纸屏两用**（票 `reader-questionnaire-ai-authoring/06` 收窄 `ADR-0038` 决策 6）：
+ *      ⚠️ **屏一用，不是纸屏两用**（那一轮收窄 `ADR-0038` 决策 6）：
  *      回卷只有「在文件上改完、粘回工作台」一条路，卷面⛔ 不许再教「打印／手写／口头代填」那几条
  *      （见 `reader-questionnaire-text.js` 的 `READER_QUESTIONNAIRE_PAPER_HINTS`）；
  *   2. `readerQuestionnaireProblems()` —— 回卷件**有件时**的形状判据（件在就要非空）；
- *      外加一个读回卷原文的出口（下游 AI 逐条读它、代笔落剔除记录，归票 `06`）。
+ *      外加一个读回卷原文的出口（下游 AI 逐条读它、代笔落剔除记录，归那一轮）。
  *
  * **不是**：不是第二份事实源（问卷件只是给出那一刻的抄本、回卷件是人的输入原文）；
  * 不是放行条件（「回卷件在不在」**一个字都不驱动**流水线）；不是材料上传通道（⛔ 那份通道的语义是
@@ -25,14 +25,14 @@
  *   所以这里**只**收 `string` 原文、**逐字落盘**（⛔ 不 `trim()`、⛔ 不 `slice()` 截断）。
  * - **片缺席退化在消费侧现算**（`effectiveReaderSlices`），本模块⛔ 不往合并件里落第二份「整书一片」。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（窄处纪律）
  *
  * - 渲染只看合并件里的 `readerSlices`（缺席／坏形状时由 `effectiveReaderSlices` 退化成整书一片）。
- *   合并件里**没被任何片收进的知识点**不会出现在逐条清单里——这是票 `07` 的「默认讲 ＋ 缺口可见」
+ *   合并件里**没被任何片收进的知识点**不会出现在逐条清单里——这是当时的「默认讲 ＋ 缺口可见」
  *   口径，不是本模块漏印。
- * - **逐条那层的取条规则**（票 `05`）＝`selectSliceItems()`：合计 ≤ `READER_QUESTIONNAIRE_ITEM_LIMIT`
+ * - **逐条那层的取条规则**＝`selectSliceItems()`：合计 ≤ `READER_QUESTIONNAIRE_ITEM_LIMIT`
  *   （30）、按组轮转取条。它的**轮转轴只认合并件里的 `chapterSuggestion[].points`**（字符串形式的
- *   知识点 title）；真书上 `points` 若写成别的引用形（票 13 的读数：「资料N：小节」），一个组都
+ *   知识点 title）；真书上 `points` 若写成别的引用形（当时的读数：「资料N：小节」），一个组都
  *   认领不到成员 ⇒ 退化成**按 `knowledgePoints` 的卡片顺序**取——那正是票面点名的那条退化。
  *   它**不认**别种分组来源（`materials[].sections`／图上的边），⛔ 也不声称自己认得「哪几条最值得问」
  *   （那需要相关性排序，本仓今天没有这份输入；盘上只有「原序」与「按组轮转」两套可重跑的）。
@@ -40,10 +40,10 @@
  *   （「⛔ 不让人做很多又臭又长的判断」）的实现，不是漏印。
  * - `readerQuestionnaireProblems()` 只看**回卷件本身**（在不在、空不空）；它看不到「问卷件在不在」，
  *   也看不到「收卷人真的填了没有」——后者是人的动作，机器不验（spec §6.3）。
- * - 片级「这片我基本都会」**⛔ 不产生剔除**（票 `15` 第 4 条）：本模块只把它印在卷上，
+ * - 片级「这片我基本都会」**⛔ 不产生剔除**（第 4 条）：本模块只把它印在卷上，
  *   盘上**没有任何一条从这个勾到剔除记录的写路**（问卷侧唯一的剔除入口是逐条勾「已经会」，
- *   而真正落盘那一条仍只在图上逐卡划／票 `06` 的护栏①里）。
- * - **题面（AI 写的那一份）只按两种身份挂上去**（票 `reader-questionnaire-ai-authoring/03`）：
+ *   而真正落盘那一条仍只在图上逐卡划／当时的护栏①里）。
+ * - **题面（AI 写的那一份）只按两种身份挂上去**：
  *   片名与知识点 `title`，两样都走 `normalizeTitle`（与片的形状闸、题的形状闸**同一把尺子**）。
  *   题面里写了、这一卷**没列到**的条目⛔ 不印（那是逐条 ≤30 封顶的必然，不是漏印）；
  *   盘上那份件若被人手改坏（缺 `ask` 之类），**认不出的那一格就不印**（按条退化到干清单），
@@ -61,16 +61,16 @@ import {
 	READER_QUESTIONNAIRE_RETURNED_REL,
 } from '../domain-rules.js'
 // ⚠️ 纸面第 1 问那三档**派生自**收卷人闭集（唯一出处＝`EXPLORE_CONFIRM_ANSWERERS`）——
-//    ⛔ 本文件不手抄那份名单（抄漏／抄多一格就是把「谁填的」问歪；票 11 起那份闭集是
+//    ⛔ 本文件不手抄那份名单（抄漏／抄多一格就是把「谁填的」问歪；从那一轮起那份闭集是
 //    **回卷载荷** `reader-questionnaire-submit` 的 `answerer` 字段与问卷面板三选一的同一份）。
 import { EXPLORE_CONFIRM_ANSWERERS } from '../explore-confirm-contract.js'
 import { workDir } from './engine/paths.js'
 import { effectiveReaderSlices } from './knowledge-map-assembly.js'
-// 票 `reader-questionnaire-ai-authoring/03`：AI 写的那份**题面**（`工作区/问卷题面.json`）的
-// **唯一读侧**就住这里（票 `02` 落的那一个出口）。⚠️ 不成环：那个模块只 import `domain-rules`／
+// AI 写的那份**题面**（`工作区/问卷题面.json`）的
+// **唯一读侧**就住这里（那一轮落的那一个出口）。⚠️ 不成环：那个模块只 import `domain-rules`／
 // `engine/paths.js`／`reader-questionnaire-vocab.js`，⛔ 不 import 本文件。
 import { readReaderQuestionnaireText } from './reader-questionnaire-text.js'
-// 票 `graph-read-one-answer/02`：「盘上那份合并件读出来是什么」只有一处口径（`readMergedMap`），
+// 「盘上那份合并件读出来是什么」只有一处口径（`readMergedMap`），
 // 本文件不再自己 `JSON.parse` 一份。⚠️ 不成环：那个模块只 import `domain-rules`／`engine/paths.js`
 // 与三个图侧叶子，⛔ 不 import `engine.js`。
 import { readMergedMap } from './knowledge-graph-build.js'
@@ -83,7 +83,7 @@ import {
 } from './reader-questionnaire-vocab.js'
 
 /**
- * **逐条那一层的合计封顶**（票 `05`／票 `18` 契约 10）：合计 ≤ 30 条。
+ * **逐条那一层的合计封顶**（那几轮契约 10）：合计 ≤ 30 条。
  * ⚠️ 它是**呈现层**的闸（那份产物本身不存逐条）：片数、成员对上那两样归
  * `readerSliceProblems()`；「取多少条、怎么取」只活在这里。
  */
@@ -110,7 +110,7 @@ const ANSWERER_DISPLAY = Object.freeze({
 })
 
 /**
- * 按收卷人「这份回卷该怎么读」的**三档策略句**（票 `ui-display-redesign/11`；spec §4）。
+ * 按收卷人「这份回卷该怎么读」的**三档策略句**（spec §4）。
  *
  * 它们是站 3 交办正文（brief `hints`）里那一段的**唯一出处**——`src/workflow/engine.js` 的
  * `goal` facts 按 `meta.answerer` 取一句追加，⛔ 不在引擎里手抄三份中文（那样三档会各自漂）。
@@ -121,7 +121,7 @@ const ANSWERER_DISPLAY = Object.freeze({
  * | 监护人 | 第三方观察：只采明确项；不据此改教学重点或读者边界 | 只落明确项 |
  * | 老师 | 教学判断：明确项照落；重点/难点意见可带进 brief 参考；⛔ 不重写读者边界、⛔ 不替用户拍板 | 剔除仍只落「已经会」明确项 |
  *
- * ⚠️ **键集合必须＝`EXPLORE_CONFIRM_ANSWERERS`（闭集唯一出处）**：票 17 · 收口 review F4 起由
+ * ⚠️ **键集合必须＝`EXPLORE_CONFIRM_ANSWERERS`（闭集唯一出处）**：那一轮 · 收口 review F4 起由
  * `test/test-brief-doc-closure.mjs` 的「策略句表 ⇔ 收卷人闭集」那条判据**两向**对账（缺一档/多一档
  * 都点名，并带缺/多档的反证）——本注释不再自证「键集合＝闭集」（修前它只是自称，表键是手写中文）。
  * 表里没有的值 ⇒ {@link readerAnswererBriefClause} 返回 `null`（老书没记下收卷人，⛔ 不猜一个身份）。
@@ -180,11 +180,11 @@ function roundRobinTake(buckets, cap) {
 }
 
 /**
- * **「取哪 30 条」的纯函数**（票 `05`）：合计封顶 ＋ 按组轮转取条。
+ * **「取哪 30 条」的纯函数**：合计封顶 ＋ 按组轮转取条。
  *
  * 规则（票面逐条／spec §3.7）：
  * 1. **合计 ≤ `limit`**（默认 30）：`每片取 ≤ ⌊limit／片数⌋`——4 片时 7、5 片时 6
- *    （⚠️ 票 18 契约 10 的括号「每片 6–10 条」只在 3 片时算得平，⛔ 不照它实现）；
+ *    （⚠️ 那一轮契约 10 的括号「每片 6–10 条」只在 3 片时算得平，⛔ 不照它实现）；
  * 2. **按组轮转**：轴＝该片成员在合并件里的**既有分组顺序**（`groups` 逐组的 `points` 认领成员），
  *    每组先出第 1 条、再回头出第 2 条……没被任何组认领的成员接在末尾（保持卡片顺序）；
  * 3. **没有任何分组时退化成按卡片顺序取**：一个组都认领不到 ⇒ 只剩一个桶 ⇒ 轮转＝卡片顺序。
@@ -240,7 +240,7 @@ export function selectSliceItems(slices, { limit = READER_QUESTIONNAIRE_ITEM_LIM
 /**
  * 读这本书的合并件（读不出／坏形状返回 `null`——⛔ 不抛：问卷是**可选动作**，读不到就说读不到）。
  *
- * ⚠️ 票 `graph-read-one-answer/02`：**只问那一句**（`readMergedMap`）。口径一条——严格 JSON 对象，
+ * ⚠️ **只问那一句**（`readMergedMap`）。口径一条——严格 JSON 对象，
  * 否则算没有；缺件／不是严格 JSON／不是对象／是数组 ⇒ 同一个 `null`。判据强度不变：
  * 以前是「读不出就算没有」，现在还是（⛔ 不改成抛错，⛔ 不改下游那句拒绝文案的判词）。
  *
@@ -252,7 +252,7 @@ export function readReaderQuestionnaireKnowledgeMap(projectId) {
 }
 
 /**
- * 逐条那一行的**总条数基准**（票 `03`「卷头写出预计用时」那句的分母）：
+ * 逐条那一行的**总条数基准**（那一轮「卷头写出预计用时」那句的分母）：
  * 「30 条按 8–10 分钟估」——30 就是 {@link READER_QUESTIONNAIRE_ITEM_LIMIT}（⛔ 不另写一个 30）。
  * 卷上的实数变，那句用时跟着变：3 条＝1 分钟、15 条＝4–5 分钟、30 条＝8–10 分钟
  * （判据就盯「3 条」与「30 条」那两格）。
@@ -267,7 +267,7 @@ const READER_QUESTIONNAIRE_LEAD_LABEL = '> **这一片在问什么：**'
 /**
  * 本卷条数 ⇒ 预计用时（分钟区间）。无条 ⇒ `null`（⛔ 不编一个数出来）。
  *
- * ⚠️ **它是本卷实数折出来的，不是一个写死的常数**（票 `03` 验收：「与条数同源换算」）：
+ * ⚠️ **它是本卷实数折出来的，不是一个写死的常数**（那一轮验收：「与条数同源换算」）：
  * 分母取 {@link READER_QUESTIONNAIRE_ITEM_LIMIT}，比例取
  * {@link READER_QUESTIONNAIRE_MINUTES_PER_30_ITEMS}，两端各自取整、下限 1 分钟。
  * AI 自己估的那一份（题面的 `estimate`）**另起一行印**，⛔ 不并进这一个数
@@ -313,7 +313,7 @@ function questionnaireTextIndex(questionnaireText) {
 			const title = normalizeTitle(item?.title)
 			const ask = normalizeTitle(item?.ask)
 			const why = normalizeTitle(item?.why)
-			// `why` 必填（票 `02` 判据 4）：缺它的那一格不印题面——那一行买的是「认真答」，不印它等于少一半。
+			// `why` 必填（判据 4）：缺它的那一格不印题面——那一行买的是「认真答」，不印它等于少一半。
 			if (title === '' || ask === '' || why === '') continue
 			if (!items.has(title)) items.set(title, { ask, why, hint: normalizeTitle(item?.hint) })
 		}
@@ -368,12 +368,12 @@ function pushQuestionBlock(lines, blockLines) {
  * - 正文首行自带标题：`# 《书名》· 读者情况问卷`；
  * - 顶部三行电子填法：下载这份文件 → 把 `[ ]` 改成 `[x]`、要说的写在题下 → 全选复制 → 粘回工作台
  *   （**只有这一条路**：卷面⛔ 不出现打印／手写／口头这类纸面指引）；
- * - 第一问＝谁填（收卷人；本票只印在卷首，**不落任何字段**——字段与路由归票 `04`）；
+ * - 第一问＝谁填（收卷人；本票只印在卷首，**不落任何字段**——字段与路由归那一轮）；
  * - 每一片一问：片级三态（这片我基本都会／说不准／这片不是问我的）＋ 逐条清单（已会／不确定 两态）；
  * - **每题都允许答「不确定」**（让「未知」成为合法答案，否则代理会编）；
  * - 没勾＝照常讲（spec §3.8 的保守方向，印在卷上让人看得见）。
  *
- * ⚠️ 票 `03` 起多认一份 **AI 写的题面**（`input.questionnaireText`，盘上那份的唯一读侧是
+ * ⚠️ 从那一轮起多认一份 **AI 写的题面**（`input.questionnaireText`，盘上那份的唯一读侧是
  * {@link readReaderQuestionnaireText}）：问话／「为什么问这个」／提示印在**每一条勾选框的正上方**，
  * 片级 `lead` 印在片顶上并压掉该片的 `description`；**行型一个字节都不动**
  * （`## 第 N 问 · <片名>`／`- [ ] <片级三态>`／逐条那一行照旧——缺口栏与「已经会 → 剔除」那条链
@@ -405,26 +405,26 @@ export function renderReaderQuestionnaire({
 	const list = Array.isArray(slices) ? slices : []
 
 	// ⚠️ 取条那一跳（封顶 ＋ 按组轮转）**只此一处**：纯函数，判据吃的是同一个。
-	//    票 `03` 起它要**先**算——卷头那句预计用时按**本卷实数**换算（⛔ 不写死「8–10 分钟」一个常数）。
+	//    从那一轮起它要**先**算——卷头那句预计用时按**本卷实数**换算（⛔ 不写死「8–10 分钟」一个常数）。
 	const { slices: listed } = selectSliceItems(list, { limit, groups, cardOrder })
 	const listedItems = listed.reduce((sum, slice) => sum + slice.members.length, 0)
 	// 题面的只读索引（片名 → {lead, items}）：认不出的格子不印，于是**按条退化**到干清单。
 	const textIndex = questionnaireTextIndex(questionnaireText)
 	const estimate = estimateReaderQuestionnaireMinutes(listedItems)
 	// ⚠️ `estimate` 与 `aiEstimate` 是**两个来源**，⛔ 不合并：前者是按条数折的（改条数就变，判据盯它），
-	//    后者是 AI 出卷时**自己估的**（票 `02` 那一格，只在这一份题面带过 `estimate` 时才印）。
+	//    后者是 AI 出卷时**自己估的**（那一轮那一格，只在这一份题面带过 `estimate` 时才印）。
 	const aiEstimate = normalizeTitle(questionnaireText?.estimate)
 	const lines = []
 
 	lines.push(`# 《${name}》· 读者情况问卷`, '')
-	// ⚠️ 票 `reader-questionnaire-ai-authoring/06`：卷头那三行纸面口径**整段删掉**，换成电子一条路。
+	// ⚠️ 卷头那三行纸面口径**整段删掉**，换成电子一条路。
 	//    回卷只有「在文件上改完、粘回工作台」这一条（`ADR-0038` 决策 6 的 `## Amendment`）；
 	//    凡是教人走打印／手写／口头那几条的句子，收卷人照做之后那份卷子就**回不来**了。
 	lines.push('> **怎么填（电子一条路）**')
 	lines.push('> 1. 下载这份文件，用任何能改文字的软件打开。')
 	lines.push('> 2. 把要选的 `[ ]` 改成 `[x]`；要说的那句话直接写在题下。')
 	lines.push('> 3. 全选复制整份文字，粘回工作台那个框里。', '')
-	// 票 `03`：填写说明之后加**「怎么答」**那一块——预计用时（按本卷实数折算）＋「答一半也行」。
+	// 填写说明之后加**「怎么答」**那一块——预计用时（按本卷实数折算）＋「答一半也行」。
 	// async 场景下这句决定人会不会真的开始（spec「结构面」第 2 条）。
 	lines.push('> **怎么答**')
 	if (estimate !== null) {
@@ -442,7 +442,7 @@ export function renderReaderQuestionnaire({
 	lines.push('', '---', '')
 
 	// 第一问：这份问卷是谁填的（**纸面自填、仅作人读**）。
-	// 票 11：造书用户发卷时**不选收卷人**（单版通用卷）——谁填的由填卷人自己在卷首勾，
+	// 造书用户发卷时**不选收卷人**（单版通用卷）——谁填的由填卷人自己在卷首勾，
 	// 真正落书账本的那个值是造书用户在**回卷时**选的（面板三选一 → 回卷载荷 `answerer`）。
 	// ⚠️ 三档从 `EXPLORE_CONFIRM_ANSWERERS` 派生（⛔ 不手抄一份）：显示装饰由 `ANSWERER_DISPLAY` 给，
 	//    表里没有的值逐字退回原值。
@@ -451,7 +451,7 @@ export function renderReaderQuestionnaire({
 		lines.push(`- [ ] ${ANSWERER_DISPLAY[answerer] ?? answerer}`)
 	}
 	// ⚠️ 「不确定」**不是** `EXPLORE_CONFIRM_ANSWERERS` 那三档的一员（那一格是回卷载荷的闭集）：
-	//    它只是这份纸面**每一题都有**的通用选项（票 03：每题都允许答不确定，让「未知」成为合法答案）。
+	//    它只是这份纸面**每一题都有**的通用选项（每题都允许答不确定，让「未知」成为合法答案）。
 	lines.push('- [ ] 不确定')
 	lines.push('')
 
@@ -466,7 +466,7 @@ export function renderReaderQuestionnaire({
 		const rawName = typeof slice?.name === 'string' ? slice.name.trim() : ''
 		const sliceName = rawName !== '' ? rawName : `第 ${index + 1} 片`
 		lines.push(`## 第 ${index + 2} 问 · ${sliceName}`, '')
-		// 票 `03`：片级题面（`lead`）印在片顶上，并**压掉**该片的 `description`（没 lead 才印 description
+		// 片级题面（`lead`）印在片顶上，并**压掉**该片的 `description`（没 lead 才印 description
 		// ——**按片退化**，不是整卷退化）。
 		const sliceText = textIndex.get(normalizeTitle(rawName))
 		const lead = sliceText === undefined ? '' : sliceText.lead
@@ -476,7 +476,7 @@ export function renderReaderQuestionnaire({
 		lines.push('**这一片的情况**（只能勾一个）：', '')
 		for (const state of READER_SLICE_STATES) lines.push(`- [ ] ${state}`)
 		lines.push('')
-		// 如实印出「共 N 条／卷上先列 M 条」：没列到的照「默认讲」（票 07 的保守方向，⛔ 不假装问全了）。
+		// 如实印出「共 N 条／卷上先列 M 条」：没列到的照「默认讲」（当时的保守方向，⛔ 不假装问全了）。
 		lines.push(`> 这一片共 ${slice.total} 条，卷上先列 ${slice.members.length} 条（没列到的照常讲）。`, '')
 		lines.push('**这一片里的知识点**（每条勾一个；没勾＝照常讲）：', '')
 		if (slice.members.length === 0) {
@@ -485,14 +485,14 @@ export function renderReaderQuestionnaire({
 				: '（这一片还没有逐条列出的知识点。）')
 		}
 		for (const member of slice.members) {
-			// 票 `03`：AI 的问话印在**这一条勾选框的正上方**（认不出的那条不印 ⇒ 照今天的干清单）。
+			// AI 的问话印在**这一条勾选框的正上方**（认不出的那条不印 ⇒ 照今天的干清单）。
 			pushQuestionBlock(lines, questionBlockLines(sliceText?.items.get(normalizeTitle(member))))
 			lines.push(`- [ ] ${READER_ITEM_STATES[0]}　- [ ] ${READER_ITEM_STATES[1]} —— ${member}`)
 		}
 		lines.push('')
 	})
 
-	// 票 `03`：卷末那一节＝「还有什么我们没问到的？」——**取代**了原先的「想补充的话」
+	// 卷末那一节＝「还有什么我们没问到的？」——**取代**了原先的「想补充的话」
 	// （同一件事⛔ 不摆两个框）。它**不带任何勾选框**：缺口栏只认固定行型、读不出来，
 	// 但它归读卷那一侧**逐字读整份回卷件**（spec「结构面」第 3 条）。
 	lines.push('---', '')
@@ -522,7 +522,7 @@ export function renderReaderQuestionnaireForBook(projectId, meta) {
 		return { text: '', degraded, note, problems: ['这本书的知识点还是空的——等探查挑出知识点之后才发得出问卷'] }
 	}
 	const { groups, cardOrder } = readerQuestionnaireOrdering(merged)
-	// 票 `03`：AI 写的那份题面经**唯一读侧**读（读不到 ⇒ `null` ⇒ 卷子退回今天的干清单）。
+	// AI 写的那份题面经**唯一读侧**读（读不到 ⇒ `null` ⇒ 卷子退回今天的干清单）。
 	const questionnaireText = readReaderQuestionnaireText(projectId)
 	return {
 		text: renderReaderQuestionnaire({ bookName: meta?.name, slices, degraded, note, groups, cardOrder, questionnaireText }),
@@ -535,7 +535,7 @@ export function renderReaderQuestionnaireForBook(projectId, meta) {
 /**
  * 回卷件的原文（**逐字**，⛔ 不裁空白、⛔ 不截断）。无件返回 `null`。
  *
- * 下游（票 `06` 的 AI 代笔）读的就是这一份——它不要求合格式：跑题散文、只答一半都收。
+ * 下游（当时的 AI 代笔）读的就是这一份——它不要求合格式：跑题散文、只答一半都收。
  *
  * @param {string} projectId
  * @returns {string|null}

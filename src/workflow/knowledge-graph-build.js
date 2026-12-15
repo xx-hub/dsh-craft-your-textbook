@@ -1,5 +1,5 @@
 /**
- * 「造书前一道知识点图」的**补图逻辑**（票 `.scratch/knowledge-graph-build/issues/03` 的 §①；
+ * 「造书前一道知识点图」的**补图逻辑**（git 历史里那一轮的收口记录 的 §①；
  * 口径来源 `.scratch/knowledge-graph-step/spec.md` §2／§3／§8.1／§10／§11）。
  *
  * ## 它做什么／不做什么（这一段就是本模块的边界，别在别处另写一句）
@@ -14,32 +14,31 @@
  * - **不做**：**不产边**（边是 AI 的判断，spec §2；本模块只把**盘上已声明**的边收进来、做一遍
  *   **传递约简**，没有声明就是空表）；不产书级判断（书级键 `teachingFocus`／`chapterSuggestion`／
  *   `edges`／`readerSlices` 只**原样搬运**）；
- *   不出裁决；跨材料的对齐与合并（票 06）；不接流程／不进阶段（票 05／07）。
+ *   不出裁决；跨材料的对齐与合并；不接流程／不进阶段（那几轮）。
  *
  * ## 边从哪来（今天盘上一条边都没有，如实记）
  *
  * 优先级：**显式草稿**（`options.edges`）→ **分片自己的声明**（各片 `edges` 首尾相接 ＋ 合并件里
  * 书级那一段）→ **合并件里已声明的**（无片那一档／重跑的幂等面）→ **空表**。
- * 今天的真书**一条边都没有声明过**（全仓无 `kind:"prereq"` 的盘上件，取样见票面 `## Answer`）
- * ⇒ 补出来的图 `edges: []`，本模块**如实**给出「本次扫面 0 条边」那条读数（spec §5 守卫 (a)，票 03
- * 完成判据第 5 条），⛔ 不为了让它非空去编边（那正是「多连边迁就检查」）。
+ * 今天的真书**一条边都没有声明过**（全仓无 `kind:"prereq"` 的盘上件，取样见 git 历史里那一轮的收口记录 `## Answer` 一节）
+ * ⇒ 补出来的图 `edges: []`，本模块**如实**给出「本次扫面 0 条边」那条读数（spec §5 守卫 (a) 的完成判据第 5 条），⛔ 不为了让它非空去编边（那正是「多连边迁就检查」）。
  *
  * ## 存量用**传递约简**、判定用**传递闭包**（spec §2 那句的落点）
  *
- * 收进来的边先**过闸**、闸通过之后**才**过 {@link reduceTransitivePrereqEdges}：`prereq` 里凡有
+ * 收进来的边先**过闸**、闸通过之后**才**过 `knowledge-graph.js` 的 `reduceTransitivePrereqEdges`：`prereq` 里凡有
  * ≥2 步替代路径的边**删掉**（存量画的就是约简）；`alias`／`see-also` 原样留着（它们不进可达性）。
- * 判定那半（查环／闭包）**不是本模块的活**——交工那一跳的闸走票 02 的 `prereqShapeProblems`。
- * 删掉的条数**如实进报告**（`reduced`；告知面归票 06）。
- * 约简只走票 02 的 `prereqEdges()` 取子集（**唯一入口**，⛔ 不在调用方再写一份 filter）。
+ * 判定那半（查环／闭包）**不是本模块的活**——交工那一跳的闸走当时的 `prereqShapeProblems`。
+ * 删掉的条数**如实进报告**（`reduced`；告知面归那一轮）。
+ * 约简只走当时的 `prereqEdges()` 取子集（**唯一入口**，⛔ 不在调用方再写一份 filter）。
  *
  * ⚠️ 「先过闸、后约简、再 render、最后写」这条次序的完整理由**只住
- * `knowledge-map-landing.js` 的文件头**（票 `graph-write-order/05` 收成一处；⛔ 本文件不再抄第二份）。
+ * `knowledge-map-landing.js` 的文件头**（那一轮收成一处；⛔ 本文件不再抄第二份）。
  *
  * ## 两档落点（spec §10 那条最容易抄丢的）
  *
  * - **有分片的书**：两个键补进**各分片**，再由机器**重拼**合并件（＝ `expectedKnowledgeMap`
  *   ＋ 一遍 `difficulty` 归一化，与 `src/workflow/actions/chapters.js` 探索段交工那一跳同一套）。
- *   每片只拿**自己那份材料**的卡与该材料内部的边；跨材料的边走书级那一块（票 06）。
+ *   每片只拿**自己那份材料**的卡与该材料内部的边；跨材料的边走书级那一块。
  * - **没有分片的书**：**直接补进合并件**（盘上真书里无片的是大多数）。这一档 `payload` **逐字不变**
  *   ——只多 `cards`／`edges` 两个键（「机器是合并件的唯一写入者」在这一档放宽成「只有机器写、
  *   人不手改」，spec §10 逐字）。
@@ -52,19 +51,19 @@
  * 一遍」＋ 另算一条**归一化会改什么**的读数（那一条正是「盘上那份本来就不是这个渲染器＋归一化的
  * 产物」这个分辨点）。
  *
- * ## 显式的**重拼**入口（票 04 定的名字与调用面）
+ * ## 显式的**重拼**入口（那一轮定的名字与调用面）
  *
  * - {@link planKnowledgeMapRebuild}（纯读）／{@link applyKnowledgeMapRebuild}（写盘）＝「由**盘上各分片**
  *   把合并件重拼一遍」这一件事的**唯一实现**。它有分片那一档才有意义：无分片那一档没有分片可拼 ⇒
  *   重拼入口**不写盘**，只给两条读数（恒等再渲染 `identityEqual` ＋ 归一化会改什么）。
  * - 重拼含**一遍 `difficulty` 归一化**（与交工那一跳、与补图的落地同一套，{@link rebuildMergedMapFromShards}）
- *   ——少了这一遍，逐字对账永远差一点（票 04 的完成判据第 3 条）。
+ *   ——少了这一遍，逐字对账永远差一点（当时的完成判据第 3 条）。
  *   ⚠️ 归一化作用在**分片交来的原值**上，而分片自己的 payload（AI 的产出）**逐字不动** ⇒
  *   `difficultyNorm.wouldChange` 这条读数的意思是「**这一遍**动了什么」，⛔ 不是「盘上还差什么」：
  *   一本分片里带着出域难度的书，重拼一百遍它都是真。
  * - 输出指纹走 {@link outputFingerprint}（字节数 ＋ sha256 前 16 位）：连跑两次的指纹逐字相同＝幂等。
  *
- * ## 两档落点**显式分家**（票 04 的主 deliverable，别读成 03 的一个参数）
+ * ## 两档落点**显式分家**（当时的主 deliverable，别读成 03 的一个参数）
  *
  * {@link landingOfBook} 是「这本书该走哪一档」的**唯一出处**（{@link LANDING_MODES}），落点本身分成
  * 两条互不相同的路：**有分片** ⇒ 两个键补进各分片、再由机器**重拼**合并件；**没有分片** ⇒ 两个键
@@ -74,21 +73,25 @@
  *
  * ## 失败＝**撤回**那两个键（spec §10；与交工那一跳同一先例）
  *
- * 计划阶段或形状闸有任何问题 ⇒ **图不落地**，并把**盘上带着图键的那几份件**里的两个键去掉、
- * 用同一个渲染器写回（{@link withdrawKnowledgeGraphKeys}）：交工那一跳今天就是这么做的
- * （`src/workflow/actions/chapters.js` 把 payload-only 那份写回盘），这里只是同一口径落到补图入口。
+ * 计划阶段或形状闸有任何问题 ⇒ **图不落地**，并把**盘上带着图键的那几份件**里的两个键撤回。
+ * **撤回分成两半**：本模块的 {@link withdrawKnowledgeGraphKeys} **只算**
+ * （读盘、渲染剥键后的正文、回 `writes = [{path, text}]`，一个字节都不写）；「写」归
+ * `knowledge-map-landing.js` 的写面（`applyMergedMapLanding` 按计划面的 `writes` 逐份写）。
+ * 补图这一档以**闭包**把「算」注入计划面（`planMergedMapLanding({ withdraw })`），landing
+ * 仍⛔ 不 import 本模块（build → landing 单向）。交工那一跳的 payload-only 写回仍走同一入口。
+ * ⚠️ 直调面**只认 `projectId`**：旧调用多传的 `{ledger, reason, now}` 不再生效（meta 的撤回记录归写面）。
  * ⛔ **没有图键的件一个字节都不碰**（连重排都不做：「回到补图前的样子」是逐字的要求）；
  * ⛔ **章产物（`chapter-NN.md`／`book.md`／`explore.md`）本模块碰都不碰**——撤回只动那两个键。
  * ⚠️ 撤回**不区分那两个键是谁写的**（老书补图前盘上本来没有它们；分片那一档本模块本来就会重写
  * 分片里的卡与边）——这是有意的，理由写在 {@link withdrawKnowledgeGraphKeys} 的注释里。
  *
- * ## 两处盘上事实（票 04 写在明处，⛔ 别当惊喜）
+ * ## 两处盘上事实（那一轮写在明处，⛔ 别当惊喜）
  *
  * - **演示书补不了**：分片结构性到不了演示书那一档（它的源不是「转换完成的材料」），改书那条通路
- *   对它是 409 ⇒ 界面**不提示**这颗键（可见性三条归票 12）。本模块不按 `demo` 分档（它只按分片分档）
+ *   对它是 409 ⇒ 界面**不提示**这颗键（可见性三条归那一轮）。本模块不按 `demo` 分档（它只按分片分档）
  *   ——「补不了」住在界面与改书守卫那一层，不在这一层。
  * - **零源书走到闸为止**：`knowledgePoints: []` 的书写得出计划与两键（空表），但形状闸按 spec §5
- *   守卫 (a) 判 `cards-empty` ⇒ **图落不了**。这条接缝（零源书要不要放行空图）归票 12，本模块
+ *   守卫 (a) 判 `cards-empty` ⇒ **图落不了**。这条接缝（零源书要不要放行空图）归那一轮，本模块
  *   ⛔ 不为它开口子（守卫 (c)：结构性错误不新增豁免）。
  *
  * ## 读盘一律经 `bookRelOnDisk`（⛔ 不建目录）
@@ -97,17 +100,17 @@
  * `src/domain-rules.js` 的 `LEGACY_*_NAME` 那一族）⇒ 一律走
  * `src/workflow/engine/paths.js` 那族**读侧兜底**（{@link bookRelOnDisk}，与 `workDir` 共用同一份
  * 「新名优先、老名兜底」判法）。⛔ **本模块不调 `workDir`／`detailDir`／`convertedDir`**：那三个会
- * `mkdirSync`，读一件事实不该在用户的旧书上凭空长出空的新目录（票 `context-budget/13` 的实测病）。
+ * `mkdirSync`，读一件事实不该在用户的旧书上凭空长出空的新目录（当时的实测病）。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（票 `dev-gate-scan/17` 的纪律；口径照抄 spec §5 末段）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（窄处纪律；口径照抄 spec §5 末段）
  *
  * - **锚只判「有没有可解析的行段」**：本模块按小节名在转换稿里找**标题行**、取那一节的行段——
  *   它**不证明锚对得上原文**（小节名对不上时本模块如实报 `anchor-unresolved` 并且**不写盘**，
  *   ⛔ 不拿一个兜底区间糊过去）。
- * - **`testable` 的来路窄**：票面说「`testable` 由细目产」，而盘上细目今天**只有**
+ * - **`testable` 的来路窄**：当时的收口记录说「`testable` 由细目产」，而盘上细目今天**只有**
  *   `标题：要点列表（章节）——难度` 这一种形状（没有「一句可判的话」那一格）⇒ 本模块按级联取
  *   （**知识点摘要 → 细目条目余段 → 该小节摘要**，顺序与理由见 {@link testableOf}），
- *   **来路逐条计数进报告**。语义质量（这句话能不能真判「会不会」）**本模块不证**，归票 05 与独立审校。
+ *   **来路逐条计数进报告**。语义质量（这句话能不能真判「会不会」）**本模块不证**，归那一轮与独立审校。
  * - 片的数量与材料号取自**盘上文件**（`knowledge-map-NN.json`）与分片自己的 `materials[].num`；
  *   「这一片该不该在」（材料转好了没有）不在本模块的扫面里（那是交工验货面）。
  * - 卡与知识点的 1:1 只**逐字比两串字**（本模块连这条都不比——那是闸的活；本模块只保证**产**出来的
@@ -118,7 +121,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 import {
@@ -130,14 +133,16 @@ import {
   productFamilyPath,
   readingRel,
 } from '../domain-rules.js'
-import { bookRelOnDisk, metaPath, projectDir } from './engine/paths.js'
+import { bookRelOnDisk, metaPath } from './engine/paths.js'
 import {
   expectedKnowledgeMap,
   renderKnowledgeMap,
 } from './knowledge-map-assembly.js'
-import { KnowledgeGraphInputError, prereqEdges } from './knowledge-graph.js'
-// 票 `graph-write-order/03`：合并件落盘的**唯一入口**（闸 → 约简 → 渲染 → 写；七档结局）。
+import { isPlainObject } from '../plain-object.js'
+// 合并件落盘的**唯一入口**（闸 → 约简 → 渲染 → 写；七档结局）。
 import { MERGED_MAP_GATE_NOT_RUN, MERGED_MAP_OUTCOMES, applyMergedMapLanding, planMergedMapLanding } from './knowledge-map-landing.js'
+// ADR-0067：教学点预算的落点只从根级声明取（本文件是它唯一的窄读出口）。
+import { BUDGET_REL } from '../outline-limits.js'
 import { KNOWLEDGE_CONFIDENCE_LEVELS, PENDING_CONFIDENCE, edgeScanText, knowledgeMapGateProblems } from './knowledge-map-gate.js'
 
 /** 合并件的文件名（⛔ **不是**全仓唯一一份字面量：`src/` 里另有若干处 `'knowledge-map.json'`，
@@ -146,20 +151,19 @@ import { KNOWLEDGE_CONFIDENCE_LEVELS, PENDING_CONFIDENCE, edgeScanText, knowledg
 export const MERGED_MAP_NAME = 'knowledge-map.json'
 
 /** 「这份图是补的」落 `meta` 的那个键（spec §10：⛔ 不进合并件——写进去下次重拼就丢）。
- *  ⚠️ 这是**下游要读的字段名**（票 12 的「补图」入口、票 15 的抬头那句话按它判「图是补的没」）。 */
+ *  ⚠️ 这是**下游要读的字段名**（当时的「补图」入口、当时的抬头那句话按它判「图是补的没」）。 */
 export const GRAPH_BACKFILL_META_KEY = 'knowledgeGraphBackfill'
 
 /**
  * 机器派生出来的卡片的把握档：**最弱那一档**（spec §2：它是独立审校的注意力清单第一批）。
  *
- * ⚠️ **取值从词表来**（`PENDING_CONFIDENCE`，声明住 `src/knowledge-confidence.js`；票
- * `depth-round-3/03`）——⛔ 这里不再手抄那个档名：改名第三档时补卡的取值跟着走。
- * ⛔ 机器不替卡判「强／中」——那要真读原文，归票 05 的精读与独立审校。
+ * ⚠️ **取值从词表来**（`PENDING_CONFIDENCE`，声明住 `src/knowledge-confidence.js`）——⛔ 这里不再手抄那个档名：改名第三档时补卡的取值跟着走。
+ * ⛔ 机器不替卡判「强／中」——那要真读原文，归当时的精读与独立审校。
  */
 export const BACKFILL_CARD_CONFIDENCE = PENDING_CONFIDENCE
 
 /**
- * 两档落点的**名字**（票 04 把它显式化）——**唯一出处**：⛔ 别在别处再写这两个字面量。
+ * 两档落点的**名字**（那一轮把它显式化）——**唯一出处**：⛔ 别在别处再写这两个字面量。
  *
  * - `shards`：盘上有知识地图分片 ⇒ 两个键补进**各分片**，再由机器**重拼**合并件。
  * - `merged-only`：盘上没有分片 ⇒ 两个键**直接补进合并件**（payload 逐字不变）。
@@ -179,7 +183,7 @@ export const MERGED_MAP_NOT_OBJECT_REASON = '解析出来不是 JSON 对象'
 /**
  * 一份文本的**输出指纹**（字节数 ＋ sha256 前 16 位十六进制）。
  *
- * ⛔ 别在调用方自己拼一份哈希：重拼幂等（票 04 完成判据第 3 条）与票 12 的读数都吃这一份口径。
+ * ⛔ 别在调用方自己拼一份哈希：重拼幂等（那一轮完成判据第 3 条）与当时的读数都吃这一份口径。
  * 前 16 位够「同输入同输出」这类对账用（不是安全用途）。
  *
  * @param {unknown} text
@@ -202,8 +206,8 @@ export function fingerprintText(fingerprint) {
 /**
  * 书内复合键 `M<材料号>-<片内组:02>-<序号:02>`（spec §3）。
  *
- * ⚠️ **下游（票 05／06／11）必须用这一个函数**，⛔ 别在别处再拼一遍这个格式：
- * spec §3 只标了「片内组:02」，票 01 的夹具里**序号也是两位**（`M1-01-01`）⇒ 本函数两位都补零。
+ * ⚠️ **下游（那几轮）必须用这一个函数**，⛔ 别在别处再拼一遍这个格式：
+ * spec §3 只标了「片内组:02」，当时的夹具里**序号也是两位**（`M1-01-01`）⇒ 本函数两位都补零。
  * 三处不一致的键＝边端指不上卡（本闸当场红），所以格式只此一份。
  *
  * @param {{material: number, group: number, index: number}} parts 三个都是 1 基正整数
@@ -393,12 +397,12 @@ function parseDetailEntries(markdown) {
 /**
  * 卡片的 `testable`（级联；**来路**由调用方计数）。
  *
- * ⚠️ **级联顺序与票面写的不一样，这里有实测理由**（偏离照实记，见票面 `## Answer`）：票面说
+ * ⚠️ **级联顺序与当时的收口记录写的不一样，这里有实测理由**（偏离照实记，见那份记录的 `## Answer`）：记录说
  * 「`testable` 由细目产」，而盘上细目今天**只有** `N. 标题：要点列表（章节）——难度` 这一种形状
  * ——把它切出来的「余段」是**标题那个从句的续写**（实测：知识点「CPTSD 是后天习得的适应方式」
  * 切出来是「不是基因或性格缺陷」），不是一句可判的话。`knowledgePoints[].summary` 才是盘上现成的
  * **一句话**（实测同一条：「CPTSD 由外部创伤环境造成，不是基因或性格缺陷，因此能被改变。」）
- * ⇒ 顺序是 **summary → 细目余段 → 该小节 summary**，来路逐条计数、语义质量仍归票 05 与独立审校。
+ * ⇒ 顺序是 **summary → 细目余段 → 该小节 summary**，来路逐条计数、语义质量仍归那一轮与独立审校。
  */
 function testableOf(point, detailEntry, section) {
   if (typeof point?.summary === 'string' && point.summary.trim() !== '') {
@@ -427,7 +431,7 @@ function readTextIfExists(path) {
 }
 
 /**
- * 读一份 JSON 件：**读侧一步都不抛**（票 `graph-read-one-answer` 收口 review 的 blocker）。
+ * 读一份 JSON 件：**读侧一步都不抛**（那一轮收口 review 的 blocker）。
  *
  * ⚠️ 四种「读不出来」都折成同一个答复（`value: null` ＋ `error` 说清是哪一种）：
  * 件不在（`error: null`）／**读本身失败**（`EACCES`／`EISDIR`／`existsSync` 与 `readFileSync` 之间
@@ -472,7 +476,7 @@ export function readKnowledgeMapShards(projectId) {
  *
  * 口径**一条**：**严格 JSON 对象，否则算没有**。缺件／不是严格 JSON／解析出来不是对象／是数组
  * ⇒ 同一个答案（`map: null`）。`map !== null` 是**内容面**的判据（「这份地图可不可判」）。
- * 「件在不在」是另一个问题（票 `graph-read-one-answer/08`，`R-03`＝C）：`text !== null || error !== null`
+ * 「件在不在」是另一个问题（`R-03`＝C）：`text !== null || error !== null`
  * ——读盘本身失败也算在；那一句归 `engine.js` 的 `mergedMapPresent`。两个问题都只读这一个出口，
  * ⛔ 别在调用方另写一份读盘（第二个 `stat` 也算第二份）。
  *
@@ -486,7 +490,8 @@ export function readKnowledgeMapShards(projectId) {
  * 这条是承重的——问卷、事件 payload、两处就绪判据本来各自包着 `try`，收口之后只有这一处能接住。
  *
  * **纯读**：⛔ 不调 `workDir`（会 `mkdirSync`）、⛔ 不走 `engine.js` 的 `workFile`（反向 import 会造环）。
- * 路径走 `projectDir`／`metaPath`／`bookRelOnDisk`——与 {@link readBookGraphInputs} 同一条链。
+ * 路径走 `metaPath`／`bookRelOnDisk`（后者内部再经 `projectDir`）——与 {@link readBookGraphInputs}
+ * 同一条链。
  * ⚠️ **已知窄处**：`projectDir` 对**未登记**的 projectId 会退到 `projectsRoot()`，而那里有
  * `mkdirSync(textbook/projects)` ⇒ 只有「登记过的书」才谈得上零副作用；`test-knowledge-graph-build.mjs`
  * 的纯读那一格用的是登记过的书（那一格钉的是「不建 `工作区/`」），未登记那一档的副作用另有专门一格。
@@ -502,7 +507,7 @@ export function readMergedMap(projectId) {
   const path = bookRelOnDisk(projectId, rel)
   const read = readJsonIfExists(path)
   const parsed = read.value
-  const map = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  const map = isPlainObject(parsed) ? parsed : null
   return {
     rel,
     path,
@@ -514,11 +519,40 @@ export function readMergedMap(projectId) {
 }
 
 /**
+ * 教学点预算件（`工作区/教学点预算.json`）的**唯一读出口**（`ADR-0067`；与 {@link readMergedMap}
+ * 同一形状：`rel`／`path`／`text`／`budget`／`error`）。
+ *
+ * ⚠️ 为什么住这里、而不是让 `actions/chapters.js` 自己 `JSON.parse(readFileSync(...))`：
+ * 合并件那一族已经有过「两处各判各的」的病（收口那次裁决），`test-collab-backend`
+ * 有一条源码判据咬「`chapters.js` 里零内联读文件＋解析」。预算件与合并件同属**机器落的工作区件**，
+ * 读法就该走同一族窄出口。⛔ 本函数不判 schema（schema 判据只有 `outline-limits.budgetProblems`
+ * 一处），只回答「读得出什么」。
+ *
+ * @param {string} projectId 书名夹
+ * @returns {{rel: string, path: string, text: string|null, budget: object|null, error: string|null}}
+ */
+export function readTeachingPointBudget(projectId) {
+  const rel = BUDGET_REL
+  const path = bookRelOnDisk(projectId, rel)
+  const read = readJsonIfExists(path)
+  const parsed = read.value
+  const budget = isPlainObject(parsed) ? parsed : null
+  return {
+    rel,
+    path,
+    text: read.text,
+    budget,
+    // 读不出（不是 JSON）那句原话优先；读出来但不是对象报形状那一句。
+    error: read.error ?? (read.text === null || budget !== null ? null : '教学点预算件不是一个 JSON 对象'),
+  }
+}
+
+/**
  * 一本书的在盘形状（两档判定的输入面）。**纯读**：任何一步都不建目录、不写盘。
  *
  * ⚠️ 「合并件那几格」**全部**从 {@link readMergedMap} 取（唯一口径）——本函数退成它的消费者：
  * **键集合与三个档名一个字不变**；`merged`／`mode` 对 `[]`／`42` 是**有意改值**
- * （`[]`→`null`、`merged-only`→`none`，票 `graph-read-one-answer/01` 的行为修正①），其余取值不变。
+ * （`[]`→`null`、`merged-only`→`none`，当时的行为修正①），其余取值不变。
  */
 export function readBookGraphInputs(projectId) {
   const metaRead = readJsonIfExists(metaPath(projectId))
@@ -544,7 +578,7 @@ export function readBookGraphInputs(projectId) {
 }
 
 /**
- * 这本书该走**哪一档落点**（票 04 把它显式分家）。判据只有一条：**盘上有没有知识地图分片**
+ * 这本书该走**哪一档落点**（那一轮把它显式分家）。判据只有一条：**盘上有没有知识地图分片**
  * （`工作区/knowledge-map-NN.json`）——⛔ 不按 `demo`／阶段／状态分档（「演示书补不了」住在界面与
  * 改书守卫那一层，见文件头那句事实）。
  *
@@ -613,85 +647,7 @@ function detailText(projectId, n) {
   return { path, text: readTextIfExists(path) }
 }
 
-// ── 传递约简（存量那一半）─────────────────────────────────────────────────────
-
-/**
- * `prereq` 子图的**传递约简**：凡有 ≥2 步替代路径的 `prereq` 边删掉；`alias`／`see-also` 原样留。
- *
- * ⚠️ 只走票 02 的 `prereqEdges()` 取子集（**唯一入口**）；`kind` 不干净时那一个入口会抛
- * {@link KnowledgeGraphInputError} ⇒ **本函数把它收成 `problems` 返回，⛔ 不抛**（坏边由闸去拒收，
- * 约简这一道只如实说明「没约简」）。
- * ⚠️ 环上的边**一律保留**（环里没有「≥2 步替代路径」可言；有没有环是闸的活）。
- * ⚠️ 「`alias`／`see-also` 原样留」是**按边身份**兑现的：删谁只看**那一条 `prereq` 自己**，
- * ⛔ 不拿 `from␀to` 签名删整张表 ⇒ 同端点的另两类边与它**互不牵连**（同端点不同 `kind` 是合法的，
- * 判重复的是 `knowledge-map-gate` 的 `edge-duplicate`，它按 `from`／`to`／`kind` 三样一起比）。
- *
- * @param {unknown} edges 完整边表（含三类）
- * @returns {{edges: unknown[], removed: Array<{from: string, to: string}>, problems: string[], skipped: boolean}}
- */
-export function reduceTransitivePrereqEdges(edges) {
-  const list = Array.isArray(edges) ? edges : []
-  let prereq
-  try {
-    prereq = prereqEdges(list)
-  } catch (error) {
-    if (error instanceof KnowledgeGraphInputError) {
-      return { edges: list, removed: [], problems: [`边表读不进图，传递约简没做：${error.message}`], skipped: true }
-    }
-    throw error
-  }
-  const out = new Map()
-  for (const edge of prereq) {
-    if (edge.from === edge.to) continue // 自环不参与可达性（另有形状判据）
-    const at = out.get(edge.from) ?? []
-    at.push(edge.to)
-    out.set(edge.from, at)
-  }
-  const reachableWithout = (from, to) => {
-    const seen = new Set([from])
-    const stack = [from]
-    while (stack.length > 0) {
-      const node = stack.pop()
-      for (const next of out.get(node) ?? []) {
-        if (next === to) return true
-        if (seen.has(next)) continue
-        seen.add(next)
-        stack.push(next)
-      }
-    }
-    return false
-  }
-  const removedKeys = new Set()
-  const removed = []
-  for (const edge of prereq) {
-    if (edge.from === edge.to) continue
-    const signature = `${edge.from}\u0000${edge.to}`
-    if (removedKeys.has(signature)) continue
-    // 临时抽掉这条边，看两端还通不通（通了 ⇒ 这条边是冗余的，存量画的是约简）。
-    const bucket = out.get(edge.from) ?? []
-    const at = bucket.indexOf(edge.to)
-    if (at < 0) continue
-    bucket.splice(at, 1)
-    const stillReachable = reachableWithout(edge.from, edge.to)
-    if (!stillReachable) bucket.splice(at, 0, edge.to)
-    else {
-      removedKeys.add(signature)
-      removed.push({ from: edge.from, to: edge.to })
-    }
-  }
-  // ⛔ 不按 `from␀to` 签名过滤**整张表**——那会把同端点、语义完全不同的 `see-also`／`alias` **连坐删掉**
-  //    （与文件头「`alias`／`see-also` 原样留」和本函数自己的契约不符）。按**边身份**保：只有走约简的
-  //    那几条 `prereq`（{@link prereqEdges} 保原对象引用）有资格进签名那一步，别的边一律原样留。
-  const prereqSet = new Set(prereq)
-  const kept = list.filter((edge) => {
-    if (edge === null || typeof edge !== 'object') return true
-    if (!prereqSet.has(edge)) return true
-    return !removedKeys.has(`${edge.from}\u0000${edge.to}`)
-  })
-  return { edges: kept, removed, problems: [], skipped: false }
-}
-
-// ── 重拼的原语（票 04 的显式入口与落地两档共用这一份实现）────────────────────────
+// ── 重拼的原语（当时的显式入口与落地两档共用这一份实现）────────────────────────
 
 /**
  * 书级边那一段（**重拼要保住它**）：盘上那份合并件的 `edges`
@@ -699,14 +655,14 @@ export function reduceTransitivePrereqEdges(edges) {
  * `src/workflow/knowledge-map-assembly.js` 的族表）。书级那一段**不在别处存**——它只活在合并件里
  * ⇒ 只能**从合并件里减掉各分片声明过的那几条**把它捡回来。
  *
- * ⚠️ **为什么是集合差、不是位置切片**（票 `knowledge-graph-edges-build/05`，与「落盘前恒做传递约简」
+ * ⚠️ **为什么是集合差、不是位置切片**（与「落盘前恒做传递约简」
  * **捆绑**）：切片假设「合并件的前 N 条逐条等于分片声明的那 N 条」。约简一接进所有写盘点，这条假设
  * 就断了——各写盘点落盘的是**约简后**的边表，分片自己声明的那条冗余 `prereq`（`A→C` 而 `A→B→C`
  * 已在）**在合并件里根本不存在** ⇒ 位置切片会把**书级那条边**当成「分片的」吃掉（重拼少一条）或把
  * 分片的一条当成书级的（重拼多一条），重拼与对账一起错。集合差对顺序不敏感：分片声明过的按**内容**
  * 一条抵一条地抵消，剩下的就是书级那一段。
  *
- * ⚠️ **我的枚举面比现实窄在哪里**（票 `dev-gate-scan/17` 的纪律）：
+ * ⚠️ **我的枚举面比现实窄在哪里**（窄处纪律）：
  * · 抵消按**边的内容**（键序无关的规范化 JSON）判，⛔ 不看对象身份（两侧是分别从盘上解析出来的）；
  * · 它只证明「这条边分片声明过没有」，**不证明**合并件里那几条就是这几片拼出来的——合并件被手改过
  *   （多出一条谁都没声明的边）时，多出来的那条会被算成**书级边**，本函数看不出来（重拼会把它在
@@ -744,7 +700,7 @@ export function bookLevelEdgeTail(shards, mergedEdges) {
 /**
  * 合并件里的「片」（`readerSlices`，第 4 个书级键）——**只在盘上真是数组时才带回** `bookLevel`。
  *
- * 票 `reader-cognition-boundary-build/01`：重拼／补图这两处是**手写枚举书级键**的地方；⛔ 不认它
+ * 重拼／补图这两处是**手写枚举书级键**的地方；⛔ 不认它
  * ⇒ 一本书只要重拼／补图一次，片就**静默消失**（本仓当病治的那种丢）。
  * ⚠️ 与 `bookLevelEdgeTail` 同一条口径：拼接族给了 `undefined` 会被 `bookLevelProblems` 当
  * 「非数组」点名，那是把「这本书没有片（老书／主笔没产）」误判成坏形状 ⇒ 没给就不带这个键。
@@ -761,8 +717,8 @@ function bookLevelReaderSlices(merged) {
  * 一条边的**内容身份**（键序排过 ⇒ 同一个对象经一次落盘／解析、键序不同也判同一条）。
  *
  * ⚠️ 它只回答「**是不是同一条边**」，⛔ 不是「同端点」的签名：`alias`／`see-also` 与被删的 `prereq`
- * 可以端点相同、语义不同（票 `knowledge-graph-edges-build/03` 的裁决，见
- * {@link reduceTransitivePrereqEdges} 的 `kept`）——别拿这个键去删整张表。
+ * 可以端点相同、语义不同（当时的裁决，见
+ * `knowledge-graph.js` 的 `reduceTransitivePrereqEdges` 的 `kept`）——别拿这个键去删整张表。
  */
 function edgeIdentityOf(edge) {
   if (edge === null || typeof edge !== 'object' || Array.isArray(edge)) return `\u0000${typeof edge}:${String(edge)}`
@@ -954,7 +910,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
       groupCounters.set(group, seq)
       const key = knowledgeCardKey({ material: surface.material, group, index: seq })
       if (testable.value === '') {
-        problems.push(`卡 ${key}（知识点「${title}」）取不到一句可判的话：细目没有这一条、knowledgePoints[].summary 与该小节的 summary 都是空的——本模块不编一句（票 05 让精读产卡时才有这一格）`)
+        problems.push(`卡 ${key}（知识点「${title}」）取不到一句可判的话：细目没有这一条、knowledgePoints[].summary 与该小节的 summary 都是空的——本模块不编一句（那一轮让精读产卡时才有这一格）`)
       }
       if (anchor === null) {
         unresolved.push({ key, title })
@@ -993,7 +949,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
     edgeSource = 'merged'
   }
 
-  // ── 落点：**两档显式分家**（票 04 的主 deliverable）——有分片 ⇒ 补进各分片 ＋ 机器重拼；
+  // ── 落点：**两档显式分家**（当时的主 deliverable）——有分片 ⇒ 补进各分片 ＋ 机器重拼；
   //    没有分片 ⇒ **直接补进合并件**（payload 逐字不变）。档由 `landingTierOfInputs` 一处判。
   const landing = landingTierOfInputs(inputs)
   const materialOfKey = (key) => {
@@ -1003,7 +959,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
   /**
    * 由**一张边表**排出这一档的落点：候选合并件 ＋ 各片要写的文本 ＋ 闸要看的各片。
    *
-   * ⚠️ 它被调**两次**，这是**顺序契约**的落点（票 `knowledge-graph-edges-build/05`，spec 落地清单
+   * ⚠️ 它被调**两次**，这是**顺序契约**的落点（spec 落地清单
    * 第 8／9 条）：第一次喂**AI 声明的那一份**（闸判它），第二次喂**约简后的那一份**（写盘写它）。
    * 两档落点的排版只此一处，⛔ 别为了「只在写盘那一支加约简」而在这里开参数。
    *
@@ -1031,7 +987,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
         teachingFocus: inputs.merged?.teachingFocus,
         chapterSuggestion: inputs.merged?.chapterSuggestion,
         edges: crossEdges,
-        // 票 `reader-cognition-boundary-build/01`：片（第 4 个书级键）也要原样带回去——
+        // 片（第 4 个书级键）也要原样带回去——
         // 补图这一次是**重拼**（`rebuildMergedMapFromShards`），不认它就会静默丢。
         ...(bookSlices === undefined ? {} : { readerSlices: bookSlices }),
       }
@@ -1063,7 +1019,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
     return { candidate, normalizedEdits, shardWrites, mergedWrite, gateShards }
   }
 
-  // ── 次序编排：**唯一入口**（票 `graph-write-order/03`）────────────────────────────
+  // ── 次序编排：**唯一入口**────────────────────────────
   // 闸 → 约简 → 渲染 → 写由 `knowledge-map-landing.js` 一处排；本函数仍**纯读**（计划面），
   // `--dry-run` 与真写共用这一份结果（本文件 `:826` 那条不变量）。
   // 闸吃的是**声明的那一份**（`layout` 的第一次调用）：约简会先把「有 ≥2 步替代路径」的冗余
@@ -1078,6 +1034,13 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
     target: { path: inputs.mergedPath },
     refusal: problems.length > 0 ? [...problems] : null,
     hasGraphKeys,
+    // 撤回的「算」由本模块以**闭包**注入计划面：landing ⛔ 不 import 本模块，
+    // 「写」仍归 landing 的写面 ⇒ build → landing 单向。`metaKey` 让写面知道往哪个 meta 键追加
+    // 撤回记录（⛔ 撤回记录不许由本模块落 —— 那会把「写」又长回这里）。
+    withdraw: ({ projectId: targetId }) => ({
+      ...withdrawKnowledgeGraphKeys(targetId),
+      metaKey: GRAPH_BACKFILL_META_KEY,
+    }),
   })
   const writtenLayout = landingPlan.layout
   const gate = landingPlan.gate === MERGED_MAP_GATE_NOT_RUN ? null : landingPlan.gate
@@ -1089,7 +1052,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
   // 出来，两处必须是同一张表）：这一次的 `readings.edgeScan` 是**落盘那一份**的扫面读数；**这一次的
   // `problems` 有意丢弃**——闸已经判过「**声明的那一份**」（`layout` 的第一次调用，留在 `gate` 上），
   // `edge-duplicate` 的真实性正靠那个先后（先过闸、后约简）；对落盘那一份再判一遍只会把「约简自己报的
-  // 软读数」混进来。票 `knowledge-graph-edges-build/06` 的告知面读 `plan.edgeScanText` 与
+  // 软读数」混进来。当时的告知面读 `plan.edgeScanText` 与
   // `plan.edges.length`——它们必须是同一张表的读数。
   const scan = reduced.removed.length > 0 && writtenLayout !== null
     ? knowledgeMapGateProblems({ merged: writtenLayout.candidate, shards: writtenLayout.gateShards }).readings.edgeScan
@@ -1097,7 +1060,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
   return {
     projectId,
     mode: inputs.mode,
-    // 两档落点：档名 ＋ **凭什么**走这一档（票 12 的界面提示直接吃这句人话）
+    // 两档落点：档名 ＋ **凭什么**走这一档（当时的界面提示直接吃这句人话）
     landing,
     normalizedEdits: writtenLayout.normalizedEdits,
     workRel: inputs.workPath,
@@ -1123,7 +1086,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
     zeroEdgeReading: edges.length === 0 ? edgeScanText(scan) : null,
     edgeScanText: edgeScanText(scan),
     gate,
-    // 票 `graph-write-order/03`：落盘计划（`applyKnowledgeGraphBackfill` 直接拿它写）＋ 结局名。
+    // 落盘计划（`applyKnowledgeGraphBackfill` 直接拿它写）＋ 结局名。
     // ⛔ 别在 apply 里另排一遍「写什么」——写面只认这一份计划。
     landingPlan,
     outcome: landingPlan.outcome,
@@ -1136,7 +1099,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
 }
 
 /**
- * **显式的重拼入口**（票 04 定的名字与调用面）：由**盘上各分片** ＋ 书级键（＋ 书级边那一段）
+ * **显式的重拼入口**（那一轮定的名字与调用面）：由**盘上各分片** ＋ 书级键（＋ 书级边那一段）
  * 把合并件重拼一遍——**纯读，一个字节都不写**（要写走 {@link applyKnowledgeMapRebuild}）。
  *
  * 重拼面（口径只此一处）：
@@ -1149,7 +1112,7 @@ export function planKnowledgeGraphBackfill(projectId, options = {}) {
  *   差异摆出来，⛔ 不抹平）。
  *
  * @param {string} projectId
- * @returns {object} 见票面 `## Answer` 的「形状约定」那张表
+ * @returns {object} 见 git 历史里那一轮的收口记录（`## Answer`）的「形状约定」那张表
  */
 export function planKnowledgeMapRebuild(projectId) {
   const inputs = readBookGraphInputs(projectId)
@@ -1174,7 +1137,7 @@ export function planKnowledgeMapRebuild(projectId) {
     normalizedEdits: [],
     difficultyNorm: { edits: [], wouldChange: false },
     problems: [],
-    // 票 `graph-write-order/04`：重拼那一档的「闸没跑」由 module **具名**说出来（⛔ 不靠少写一行暗示）。
+    // 重拼那一档的「闸没跑」由 module **具名**说出来（⛔ 不靠少写一行暗示）。
     outcome: null,
     gate: MERGED_MAP_GATE_NOT_RUN,
     // ⚠️ 这一句只用于**连盘上字节都没有**的早期返回；valid 重拼的理由由 module 的 `REBUILD_GATE_NOTE`
@@ -1201,7 +1164,7 @@ export function planKnowledgeMapRebuild(projectId) {
       Array.isArray(inputs.merged.knowledgePoints) ? inputs.merged.knowledgePoints : [],
     )
     const normalizedMap = { ...inputs.merged, knowledgePoints: points }
-    // ⚠️ 约简与「有分片那一档」**同一份**、**同一处**做（票 `graph-write-order/04` 起由统一入口做）：
+    // ⚠️ 约简与「有分片那一档」**同一份**、**同一处**做（从那一轮起由统一入口做）：
     //    两条分支都过，`equal` 才是同一件事对同一件事。无分片这一档**不写盘**（`write: false`），
     //    只出「恒等再渲染 ＋ 归一化会改什么」两条读数。
     const landingPlan = planMergedMapLanding({
@@ -1223,8 +1186,8 @@ export function planKnowledgeMapRebuild(projectId) {
       landingPlan,
       // ⚠️ **强度如实**：约简自己的 `problems`（今天只可能来自「认不出的 `kind`」）在这里被当**硬拒**——
       // `applyKnowledgeMapRebuild` 见 `problems` 非空即 `ok:false`、一个字节都不写。这是**强度升级**：
-      // 约简本身把这类问题收成**软读数**返回、⛔ 不抛（`reduceTransitivePrereqEdges` 的 `problems`／`skipped`），
-      // 而重拼这一路此前根本不看边表。票 `knowledge-graph-edges-build/05` 的 `## Answer` 偏离 2 已登记，
+      // 约简本身把这类问题收成**软读数**返回、⛔ 不抛（`knowledge-graph.js` 的 `reduceTransitivePrereqEdges` 的 `problems`／`skipped`），
+      // 而重拼这一路此前根本不看边表。当时的 `## Answer` 偏离 2 已登记，
       // ⛔ 别在别处另写一份。
       problems: landingPlan.problems,
       rebuiltText,
@@ -1242,9 +1205,9 @@ export function planKnowledgeMapRebuild(projectId) {
     teachingFocus: inputs.merged.teachingFocus,
     chapterSuggestion: inputs.merged.chapterSuggestion,
     // ⚠️ 书级那一段**只在盘上真有**时才进 `bookLevel`：拼接族给了 `undefined` 会被 `bookLevelProblems`
-    //    当成「非数组」点名（票 01 的口径），那是把「盘上没有边的书」误判成坏形状。
+    //    当成「非数组」点名（当时的口径），那是把「盘上没有边的书」误判成坏形状。
     ...(tail === undefined ? {} : { edges: tail }),
-    // 票 `reader-cognition-boundary-build/01`：片（第 4 个书级键）同一条「真有才带」口径——
+    // 片（第 4 个书级键）同一条「真有才带」口径——
     // 重拼不认它，一本书只要重拼一次片就静默消失。
     ...(slices === undefined ? {} : { readerSlices: slices }),
   }
@@ -1257,7 +1220,7 @@ export function planKnowledgeMapRebuild(projectId) {
   } catch (error) {
     return { ...base, source: 'shards', outcome: MERGED_MAP_OUTCOMES.unchanged, problems: [`重拼拼不起来：${error.message}`] }
   }
-  // ⚠️ 约简在**重拼之后、渲染之前**（票 `graph-write-order/04` 起由统一入口做）：重拼出来的是「各分片
+  // ⚠️ 约简在**重拼之后、渲染之前**（从那一轮起由统一入口做）：重拼出来的是「各分片
   //    声明的那一份 ＋ 书级那一段」，而盘上那份是**约简后**的 ⇒ 这一遍必须做，`equal` 才不是恒红。
   const landingPlan = planMergedMapLanding({
     kind: 'rebuild',
@@ -1278,7 +1241,7 @@ export function planKnowledgeMapRebuild(projectId) {
     landingPlan,
     // ⚠️ **同一句强度如实**（⛔ 别在别处另写一份）：`problems` 非空 ⇒ `applyKnowledgeMapRebuild` 判
     // `ok:false`、一个字节都不写——约简自己只把「认不出的 `kind`」收成软读数返回（不抛），这一档把
-    // 它当**硬拒**。登记在票 `knowledge-graph-edges-build/05` 的 `## Answer` 偏离 2。
+    // 它当**硬拒**。登记在当时的 `## Answer` 偏离 2。
     problems: landingPlan.problems,
     rebuiltText,
     rebuiltFingerprint: outputFingerprint(rebuiltText),
@@ -1292,8 +1255,8 @@ export function planKnowledgeMapRebuild(projectId) {
 /**
  * 真重拼（**写盘**）：把 {@link planKnowledgeMapRebuild} 那一份写回合并件。
  *
- * **同输入同输出**：连跑两次 ⇒ 两次的 `after` 指纹逐字相同（票 04 完成判据第 3 条）。
- * - **有分片的书**：写盘；`bytesBefore/bytesAfter` 与两个指纹逐条返回（票 12 的读数吃它）。
+ * **同输入同输出**：连跑两次 ⇒ 两次的 `after` 指纹逐字相同（那一轮完成判据第 3 条）。
+ * - **有分片的书**：写盘；`bytesBefore/bytesAfter` 与两个指纹逐条返回（当时的读数吃它）。
  * - **没有分片的书**：**不写盘**（没有分片可拼——这一档的合并件是**直接补**上去的，
  *   重拼不是一个动作）；返回 `written: false` 与恒等/归一化两条读数。
  *
@@ -1319,7 +1282,7 @@ export function applyKnowledgeMapRebuild(projectId) {
       after: plan.diskFingerprint,
     }
   }
-  // 票 `graph-write-order/04`：写面只认计划面那一份（重拼不过闸这件事已在 `gateNote` 里具名）。
+  // 写面只认计划面那一份（重拼不过闸这件事已在 `gateNote` 里具名）。
   // ⚠️ 放在两道「不写」的守卫**之后**：`problems` 非空或没有分片时，一个字节都不写、也不碰写面。
   const applied = plan.landingPlan === null ? null : applyMergedMapLanding(plan.landingPlan)
   const before = plan.diskFingerprint
@@ -1338,30 +1301,34 @@ export function applyKnowledgeMapRebuild(projectId) {
 
 /** 一份合并件／分片里有没有图键（`cards`／`edges` 任一个在）。 */
 function carriesGraphKeys(map) {
-  return map !== null && typeof map === 'object' && !Array.isArray(map)
+  return isPlainObject(map)
     && (Object.hasOwn(map, 'cards') || Object.hasOwn(map, 'edges'))
 }
 
 /**
- * **撤回两个图键**（spec §10 的「失败＝图不落地」那一半，与交工那一跳同一先例）：
- * 把 `cards`／`edges` 从**盘上带着它们的那几份件**里去掉、用**同一个渲染器**写回；
+ * **算撤回**（spec §10 的「失败＝图不落地」那一半；**只算不写**）：
+ * 把 `cards`／`edges` 从**盘上带着它们的那几份件**里算成要写的字节（`writes = [{path, text}]`），
+ * 由写面（`knowledge-map-landing.js` 的 `applyMergedMapLanding`）照写；
  * ⛔ **没有图键的件一个字节都不碰**（连重排都不做——「回到补图前的样子」是**逐字**的要求，
  * 而老书那份件可能不是这台渲染器排的版）。
  *
- * ⚠️ 两处照实记：
+ * ⚠️ 三处照实记：
  * ① **撤回不区分那两个键是谁写的**——老书补图前盘上本来没有它们；分片那一档本模块的落地本来就会
  *   重写各片里的卡与边（`nextMap = { ...map, cards, edges }`）⇒ 撤回到「payload-only」是同一口径
  *   的收尾（交工那一跳今天就是这么做的）。⛔ 它**不碰**章产物（`chapter-NN.md`／`book.md`／
  *   `explore.md`）——那两个键是它唯一动的东西。
- * ② `meta` 里**只有本来就有补图记录**时才追加一笔撤回（`withdrawnAt`／`withdrawnReason`）；
- *   ⛔ 不许凭空造一条「这份图是补的」——那是假话。下游读「图在不在」一律看**合并件里有没有那两个键**，
- *   ⛔ 不要只看 `meta`（`withdrawnAt` 在场＝那份被补过的图已经撤回了）。
+ * ② `meta` 的撤回记录（`withdrawnAt`／`withdrawnReason`／`withdrawnFiles`）**不再由本函数落**：
+ *   本函数只回 `metaHasRecord`（盘上**本来就有**补图记录吗），由写面在 `options.ledger` 可用时
+ *   追加一笔 —— ⛔ 不许凭空造一条「这份图是补的」——那是假话。下游读「图在不在」一律看
+ *   **合并件里有没有那两个键**，⛔ 不要只看 `meta`（`withdrawnAt` 在场＝那份被补过的图已经撤回了）。
+ * ③ 本函数**只认 `projectId`**：旧调用多传的 `{ledger, reason, now}` 不再生效（JS 静默忽略多余实参；
+ *    meta 的撤回记录归写面 `applyMergedMapLanding`）。它仍导出（CLI／测试仍可直调），但只读盘算字节、
+ *    一个字节都不写（判据：本文件里不再有任何字节写调用）。
  *
- * @param {string} projectId
- * @param {{ledger?: {updateMeta: Function}|null, reason?: string, now?: number}} [options]
- * @returns {{withdrawn: boolean, reason: string, mode: string, files: object[], untouched: string[]}}
+ * @param {string} projectId（本函数只认这一个参数；旧调用多传的 `{ledger, reason, now}` 不再生效）
+ * @returns {{withdrawn: boolean, reason: string, mode: string, files: object[], untouched: string[], writes: Array<{path: string, text: string}>, metaHasRecord: boolean}}
  */
-export function withdrawKnowledgeGraphKeys(projectId, { ledger = null, reason = 'gate', now = Date.now() } = {}) {
+export function withdrawKnowledgeGraphKeys(projectId) {
   const inputs = readBookGraphInputs(projectId)
   const candidates = []
   if (carriesGraphKeys(inputs.merged)) candidates.push({ kind: 'merged', n: null, path: inputs.mergedPath, text: inputs.mergedText, map: inputs.merged })
@@ -1373,12 +1340,14 @@ export function withdrawKnowledgeGraphKeys(projectId, { ledger = null, reason = 
   for (const shard of inputs.shards) if (!carriesGraphKeys(shard.map)) untouched.push(shard.path)
 
   const files = []
+  const writes = []
   for (const target of candidates) {
     const stripped = ['cards', 'edges'].filter((key) => Object.hasOwn(target.map, key))
     const payloadOnly = { ...target.map }
     for (const key of stripped) delete payloadOnly[key]
     const text = renderKnowledgeMap(payloadOnly)
-    writeFileSync(target.path, text, 'utf8')
+    // ⛔ 只算不写：字节进 `writes`，由写面照写（本函数一个字节都不落盘）。
+    writes.push({ path: target.path, text })
     files.push({
       kind: target.kind,
       n: target.n,
@@ -1388,17 +1357,9 @@ export function withdrawKnowledgeGraphKeys(projectId, { ledger = null, reason = 
       after: outputFingerprint(text),
     })
   }
-  // meta：只有**本来就有**补图记录时才追加一笔撤回（⛔ 不凭空造「图是补的」）
-  const ledgerOk = ledger !== null && typeof ledger === 'object' && typeof ledger.updateMeta === 'function'
+  // meta 的撤回记录改由写面落；这里只回答「盘上本来有没有补图记录」（⛔ 不凭空造「图是补的」）。
   const metaHasRecord = inputs.meta !== null && typeof inputs.meta === 'object'
     && inputs.meta[GRAPH_BACKFILL_META_KEY] !== null && inputs.meta[GRAPH_BACKFILL_META_KEY] !== undefined
-  if (ledgerOk && metaHasRecord) {
-    ledger.updateMeta(projectId, (state) => {
-      const previous = state[GRAPH_BACKFILL_META_KEY]
-      if (previous === null || previous === undefined) return
-      state[GRAPH_BACKFILL_META_KEY] = { ...previous, withdrawnAt: now, withdrawnReason: reason, withdrawnFiles: files.length }
-    })
-  }
   return {
     withdrawn: files.length > 0,
     reason: files.length > 0
@@ -1407,13 +1368,15 @@ export function withdrawKnowledgeGraphKeys(projectId, { ledger = null, reason = 
     mode: inputs.mode,
     files,
     untouched,
+    writes,
+    metaHasRecord,
   }
 }
 
 /**
  * 重拼对账（spec §10）：用手上这套重拼把**盘上那份**重算一遍。
  *
- * ⚠️ 本函数是 {@link planKnowledgeMapRebuild} 的**旧签名外壳**（票 02／03 的调用点与 CLI 的
+ * ⚠️ 本函数是 {@link planKnowledgeMapRebuild} 的**旧签名外壳**（那几轮的调用点与 CLI 的
  * `--reconcile` 都在用）——口径只有一份，⛔ 别在这里再实现一遍重拼。
  *
  * @param {string} projectId
@@ -1471,7 +1434,7 @@ function mapTextDifferences(diskText, rebuiltText) {
 }
 
 /**
- * 「传递约简删了几条」那句告知——**唯一措辞出处**（票 `knowledge-graph-edges-build/06`）。
+ * 「传递约简删了几条」那句告知——**唯一措辞出处**。
  *
  * ⚠️ 两条路径共用**这一处**的字：**交工那一跳**（`src/workflow/actions/chapters.js` 的 `graphGate` 之后）
  * 与**补图那档**（下面的 {@link backfillHintText}）。⛔ **不许**在别处再写一句「机器改了什么」的措辞
@@ -1479,7 +1442,7 @@ function mapTextDifferences(diskText, rebuiltText) {
  * 措辞抽成函数、锚点才认得住那一处调用）。
  * ⚠️ **只给条数、不给是哪几条**（spec §6 记着的那条债的一半：约简按表序删，且删掉时连同那条边的
  * `reason` 与把握档一起消失）——本行如实留着这个窄处，⛔ 不在这里编一份「是哪几条」的清单。
- * ⚠️ `removed` 是 `reduceTransitivePrereqEdges(...).removed`（`[{from,to}]`）；非数组按 0 条读，
+ * ⚠️ `removed` 是 `knowledge-graph.js` 的 `reduceTransitivePrereqEdges(...).removed`（`[{from,to}]`）；非数组按 0 条读，
  * ⛔ 不抛（这条路的调用方都在「已经量过关」的位置上）。
  *
  * @param {unknown} removed 被删的那几条（只数条数）
@@ -1498,10 +1461,10 @@ export function reducedPrereqHintText(removed) {
  * 会把新加的同类调用顺手吞掉 ⇒ 每一处新落账点都得有一个**只认它自己**的锚点。
  * 这一处传的是函数名、锚点里不带反引号（模板串的反引号会把 markdown 单元格截断）。
  *
- * ⚠️ 这句是**机器语**：票 12 的界面抬头另有一句人话（spec §10「按已有细目＋回原文补出来的」），
+ * ⚠️ 这句是**机器语**：当时的界面抬头另有一句人话（spec §10「按已有细目＋回原文补出来的」），
  * 两处别混——这里说的是账本里那一笔。
  *
- * ⚠️ 票 `knowledge-graph-edges-build/06`：约简**真的动过**时，末尾接上 {@link reducedPrereqHintText}
+ * ⚠️ 约简**真的动过**时，末尾接上 {@link reducedPrereqHintText}
  * ——与交工那一跳**逐字同一句**（「机器改了什么」只有一套呈现）。删 0 条时**一个字都不接**
  * （⛔ 不刷噪声：那时候「没删」是常态，说一句反而让人以为动过）。
  *
@@ -1518,8 +1481,9 @@ function backfillHintText(plan, where) {
  * 落盘（**唯一写入口**）：补两个键 → 重拼 → `meta` ＋ 一条账本事件。
  *
  * 失败＝**图不落地 ＋ 撤回那两个键**：计划阶段或闸门阶段有任何问题 ⇒ 这一趟的两个键不写；
- * 同时把**盘上带着图键的那几份件**里的两个键撤掉（{@link withdrawKnowledgeGraphKeys}，
- * 口径与交工那一跳同一先例）——盘上不会留着一份「图键指着旧分片／没经过这一道闸」的件。
+ * 同时把**盘上带着图键的那几份件**里的两个键撤掉——「算」在计划面（{@link withdrawKnowledgeGraphKeys}
+ * 以闭包注入，只出 `writes`），「写」由 landing 的写面照写（口径与交工那一跳同一先例）——
+ * 盘上不会留着一份「图键指着旧分片／没经过这一道闸」的件。
  * ⛔ 没有图键的件一个字节都不碰；⛔ 章产物碰都不碰（闸只挡「图落地」这一件事）。
  *
  * @param {{projectId: string, ledger: {updateMeta: Function, appendEvent: Function}, edges?: unknown[], now?: number}} input
@@ -1529,7 +1493,8 @@ function backfillHintText(plan, where) {
  */
 export function applyKnowledgeGraphBackfill({ projectId, ledger, edges, now = Date.now() }) {
   const plan = planKnowledgeGraphBackfill(projectId, edges === undefined ? {} : { edges })
-  // 撤回要用的 ledger 是可选的（meta 里本来没有补图记录时它什么也不写；见 `withdrawKnowledgeGraphKeys`）
+  // 撤回要用的 ledger 是可选的（meta 里本来没有补图记录时它什么也不写）：meta 的撤回记录由**写面**
+  // `applyMergedMapLanding` 落；`withdrawKnowledgeGraphKeys` 只算字节、不写盘也不落 meta。
   const ledgerForWithdraw = ledger !== null && typeof ledger === 'object' && typeof ledger.updateMeta === 'function' ? ledger : null
   // ⛔ 这一跳要落 `meta` ＋ 一条账本事件：ledger 必须在**写盘之前**就在位（否则写完了才抛，
   //    盘上会留一份「图落了、但没有补图记录」的件）。只在真正要落盘（`landed`）时要求它。
@@ -1552,7 +1517,7 @@ export function applyKnowledgeGraphBackfill({ projectId, ledger, edges, now = Da
   if (plan.landingPlan.outcome === MERGED_MAP_OUTCOMES.landed && !ledgerUsable) {
     throw new Error('applyKnowledgeGraphBackfill 需要一个 ledger（{updateMeta, appendEvent}）——「这份图是补的」要落 meta ＋ 一条账本事件，⛔ 不许静默跳过')
   }
-  // 票 `graph-write-order/03`：写面只认计划面那一份（⛔ 不在这里再排一遍「写什么」）。
+  // 写面只认计划面那一份（⛔ 不在这里再排一遍「写什么」）。
   const applied = applyMergedMapLanding(plan.landingPlan, { ledger: ledgerForWithdraw, now })
   if (plan.problems.length > 0) {
     return {
@@ -1610,7 +1575,7 @@ export function applyKnowledgeGraphBackfill({ projectId, ledger, edges, now = Da
   if (firstBackfill) {
     ledger.appendEvent(projectId, 'textbook/hint', { text: backfillHintText(plan, where) })
   }
-  // 读物自证：写完自己再读回盘上那份、逐项对账（票 03 完成判据第 1 条那句话的落点）。
+  // 读物自证：写完自己再读回盘上那份、逐项对账（那一轮完成判据第 1 条那句话的落点）。
   const verification = verifyWrittenKnowledgeGraph(projectId, plan.before)
   return { ok: true, outcome: MERGED_MAP_OUTCOMES.landed, plan, readings, verification, written: { shards: plan.shardWrites.map((write) => write.path), merged: plan.mergedWrite.path } }
 }
@@ -1629,7 +1594,7 @@ function verbatimTally(list) {
 }
 
 /**
- * **读物自证**（票 03 完成判据第 1 条那句「跑完后自己再读回盘上那份、逐项对账」）：
+ * **读物自证**（那一轮完成判据第 1 条那句「跑完后自己再读回盘上那份、逐项对账」）：
  * 重新从盘上读回合并件与各分片，逐项核四件——① 图键在不在 ② 卡与知识点**逐字 1:1**（逐项计数）
  * ③ 闸门在**重读回来的那一份**上零问题 ④ payload 有没有被改写（除 `cards`／`edges` 之外，逐键
  * 与 `before` 逐字相同）。

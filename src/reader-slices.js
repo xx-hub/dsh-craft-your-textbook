@@ -1,5 +1,5 @@
 /**
- * 读者片的**根级读侧窄门**：`effectiveReaderSlices(merged)`（票 `ui-workflow-seam/03`）。
+ * 读者片的**根级读侧窄门**：`effectiveReaderSlices(merged)`。
  *
  * ## 它为什么是「再导出」而不是「搬声明」
  *

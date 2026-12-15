@@ -1,3 +1,9 @@
+---
+name: cyt-auditor-prompt-template
+description: 独立审计子代理的派发模板：审计范围、证据格式与回灌口径。
+user-invocable: true
+disable-model-invocation: true
+---
 # 审计 subagent 派发模板
 
 > 用法：主 agent 需要独立审计时，**本仓＝造书工作台内**走 `workbench_act(action=agent-assign, dispatchKind=audit)`（章级）／`dispatchKind=gold-audit`（范例章），派单正文由机器按模板代填；**skill 侧（Claude 独立运行时）**＝用平台的 subagent 调度工具，把下方对应模板复制进工具、机械替换占位符即可——不要每次临场编 prompt，更**不允许自己代审**（"换个视角自审"不是独立审计，见 `audit-and-testing.md §6.1`）。
@@ -85,9 +91,9 @@ Subagent (general-purpose):
     - 适用不变量：{ROUTE} 路线（I1-I4 必查；blueprint 加查 I5-I6；human 加查 H1-H3）
 
     ## 任务（§7.0 六项）
-    1. **对照写作规范**：Voice 规则、板块模板、版权铁律、字数——逐条打钩（填 `{META_PATH}` 指向的那份；skill 侧是发布产物里的写作规范 `META.md`，本仓是 `工作区/style-spec.md`）。
-    2. **对照章节骨架**：标题匹配；核心问题是否全部回答；该章覆盖目标（考纲任务/课标/知识域等）是否完整兑现；判断根锚定列是否有显式回扣（填 `{OUTLINE_PATH}`；skill 侧 `OUTLINE.md`，本仓 `工作区/outline.md`）。
-    3. **对照源材料索引**：预抽关键条目全部覆盖；硬记锚无遗漏；高频陷阱被提及（填 `{SOURCE_INDEX_PATH}`；skill 侧 `源材料索引.md`，本仓 `工作区/knowledge-map.json`）。
+    1. **对照写作规范**：Voice 规则、板块模板、版权铁律、字数——逐条打钩（填 `{META_PATH}`）。
+    2. **对照章节骨架**：标题匹配；核心问题是否全部回答；该章覆盖目标（考纲任务/课标/知识域等）是否完整兑现；判断根锚定列是否有显式回扣（填 `{OUTLINE_PATH}`）。
+    3. **对照源材料索引**：预抽关键条目全部覆盖；硬记锚无遗漏；高频陷阱被提及（填 `{SOURCE_INDEX_PATH}`）。
     4. **"说清楚了吗"测试**：读者读完能自己说清本章标题承诺的三个核心概念吗？哪些被提到但没展开（读者会"这就完了？"）？
     5. **贯穿案例一致性**：案例场景具体可触摸？概念自然从案例事件引出？
     6. **自测题质量**：全部原创？跨行业覆盖 ≥ 3？每题解析说清"为什么对、为什么错"？

@@ -1,22 +1,22 @@
 /**
- * 造书工作台 · **知识点图**（票 `.scratch/knowledge-graph-build/issues/07` 画，`08` 划）
+ * 造书工作台 · **知识点图**（知识图那一轮画，下一轮补划）
  *
  * ## 它是什么
  *
  * 阶段二探查确认卡里那个「▸ 知识点清单（N 个）」折叠块的**第三种读法**：把整张知识点图
  * **一次全画**出来（全量箭头、默认全讲）。它**不是**新的一屏、**不**新开阶段。
  *
- * 票 07 只画；票 08 在图上**划**（同一块，同一份模型）：整张图一次全画 → **只把最前沿那批
+ * 先只画；后来在图上**划**（同一块，同一份模型）：整张图一次全画 → **只把最前沿那批
  * 交给人数落** → 划一张＝这张**不讲** → **重算前沿**，下一批浮上来 → 逐张判到底。
  * ⛔ **不做硬传播**：划掉一张**不替人把下游一起划**（这些边是 AI 判的、没人核过），
  * 下游**浮上来逐张判**；⛔ 也不做图编辑器（拖拽／手工连边／批量选框一概没有）。
  *
- * ## 四档的差别**只剩画法与动作键**（票 08 定三档；`rcb-build/02` 补上端；票 16 定四档）
+ * ## 四档的差别**只剩画法与动作键**（定三档；读者认知边界那一轮 补上端；当时定四档）
  *
  * | 这一张此刻 | 画法 | 对话框里的动作键 |
  * | --- | --- | --- |
  * | **现在轮到**（`frontier`，下沿前沿） | 深绿 ＋ 「轮到第 N 张」 | `🗑 这部分不造进书里`（＝`不需要`）＋ `先不动它` |
- * | **上端**（`upper`，反向前沿） | 蓝底 ＋ 「上端第 N 张」 | **与上一档同一副**（`🗑` 也在这里） |
+ * | **上端**（`upper`，反向前沿） | 蓝底 ＋ 「最靠后：第 N 张」 | **与上一档同一副**（`🗑` 也在这里） |
  * | **还轮不到**（`keep`，中段） | 淡绿（默认） | **只有一颗 `关闭`**（点开只读，⛔ 不能裁） |
  * | **已否**（`dropped`） | 灰 ＋ 划掉 | `↩ 放回来（要讲）` |
  *
@@ -24,7 +24,7 @@
  * 中段那一档刻意**没有一句解释文字**——它表达的是「能读、能关」，不是「不能裁」；⛔ 别把已退役的
  * 「当前不支持裁决」加回来（那句话写的是另一件事）。
  *
- * ⚠️ **为什么上端仍能裁**（`rcb-build/02` 的 Acceptance）：`不需要`（本书不覆盖这个主题）是
+ * ⚠️ **为什么上端仍能裁**（读者认知边界那一轮 的 Acceptance）：`不需要`（本书不覆盖这个主题）是
  * **范围轴**的判断；上端那一批正是「这本书要不要覆盖它」的判断面 ⇒ `upper` 与 `frontier` 同一副键。
  * **下沿那一半（`已经会`）仍只经那把划子**（`KG_SCRAPER`，见下），而且划子**只对 `frontier` 生效**：
  * 「已经会」讲的是顺序，不适用上端，更不适用卡在中间的那一批。
@@ -32,19 +32,19 @@
  * 对话框内容**仍然只有两行**（卡名 ＋ `testable` 整句给）：第三轮删掉的「为什么轮到它／划掉的
  * 后果／一行来路」、第四轮删掉的「先要定：…」与「待核」**都不许回来**。
  *
- * ## 改动走「意见」这条通路（票 08；⛔ 不做图编辑器）
+ * ## 改动走「意见」这条通路（⛔ 不做图编辑器）
  *
  * 按下划掉／放回**不是本地改一下就算**：它经 `onVerdict(key, verdict)` 递给壳，壳走
  * **第三条「意见」通路**（`graph-opinion`，`src/workflow/actions/chapters.js`，只认
  * `status === 'awaiting-explore'`）——通路认了（`true`）才翻本地这一份；⛔ 通路没认就什么都不改
  * （这正是「改动走意见通路」这句话的落点：它是**通路**，不是一次本地 state 写）。
- * ⚠️ 本票**不落地人的裁决产物**（`工作区/knowledge-map-exclusions.json` 归票 09）⇒ 这一份划痕
+ * ⚠️ 这一轮**不落地人的裁决产物**（`工作区/knowledge-map-exclusions.json` 归那一轮）⇒ 这一份划痕
  * 今天只活在**界面上**，刷新就没了。这是**有意**的，票面逐字记着。
  *
  * ## 回执（⛔ 不摆总账）
  *
  * 按下划掉那一刻只给一条回执：`浮上来 N 张：<名字、名字>`（`floatReceiptText()`）——
- * ⛔ 不含机器读数、⛔ 不是「要讲／不讲／挡住」那种总账（后者是票 09 的读数面）。
+ * ⛔ 不含机器读数、⛔ 不是「要讲／不讲／挡住」那种总账（后者是当时的读数面）。
  *
  * 画法与尺寸**照维护者给的规则原样实现**，出处是原型
  * `.scratch/knowledge-graph-step/prototype/06`（`build.mjs` 的 `layout()`／`edgePath()`／`chainOf()`）：
@@ -54,12 +54,12 @@
  * ## 三处刻意的差别（⛔ 别去「对齐」原型）
  *
  * ① **全量 vs 默认约简**：这里画**全量**边（原型默认约简）；
- * ② **下沿只认「现在轮到的」、上沿按反向剥层**（`rcb-build/02`）：下沿的走法只看
+ * ② **下沿只认「现在轮到的」、上沿按反向剥层**（读者认知边界那一轮）：下沿的走法只看
  *   「未判 ∧ 门槛前置都已定」；上沿反过来看「未判 ∧ 它的**后继**都已定」，剥完一层浮上一层。
- *   ⚠️ 但**对话框那颗 `🗑`** 从 `rcb-build/02` 起**不按前沿关门**（`不需要` 是范围轴、与顺序无关）；
+ *   ⚠️ 但**对话框那颗 `🗑`** 从 读者认知边界那一轮 起**不按前沿关门**（`不需要` 是范围轴、与顺序无关）；
  * ③ **只浮上来 vs 派生传播**：前沿只按「未判 ∧ 门槛前置都已定」算，不做传播。
  *
- * ## 数据形状（票 03 定死的那两个键）
+ * ## 数据形状（定死的那两个键）
  *
  * `cards[] = { key, name, testable, anchor, difficulty?, confidence }`（把握档字段名＝`confidence`）；
  * `edges[] = { from, to, kind, confidence, reason }`，`kind ∈ EDGE_KINDS`。
@@ -71,37 +71,38 @@
  *
  * · 「本次扫面 N 条边（prereq X／alias Y／see-also Z）」——**措辞的唯一出处**是
  *   `src/workflow/knowledge-map-gate.js` 的 `edgeScanText()`，这里**原样吃它**，⛔ 不另写一句。
- * · 量级：`知识点数 ÷（章数 × OUTLINE_POINTS_MAX）`——⚠️「每章 20 条」是**上限、不是预算**，
- *   措辞里必须写清这一层（维护者订正：「应该会少很多」）。
+ * · 量级：`知识点数 ÷（章数 × OUTLINE_POINTS_MAX）`——⚠️ `ADR-0067` 起「每章 20 条」是**预算**
+ *   （全书预算＝章数 × 20），不再是「上限」；读数实现与措辞的唯一出处是 `src/outline-limits.js`，
+ *   本模块只**原位置再导出**（`magnitudeReading`）。
  *
  * ⛔ **机器读数不上用户面**：环、闭包对数、约简条数、审校清单一个字都不许出现在这一屏
  * （它们只在原型的「自查」块里给取证用）。本模块的字符串面里也**不出现**那几个词。
  *
- * ## 假前沿（spec §6 那条形态级教训，票 07 **在图上如实标出来**，不是推迟）
+ * ## 假前沿（spec §6 那条形态级教训，当时 **在图上如实标出来**，不是推迟）
  *
  * 原型那一轮 48 版的初始前沿 **10 张、入边全是 0** ⇒ 它们「轮到」不是因为前置判过了，
  * 而是**我们不知道它们前面是什么**。这里给出一条**块级**的如实说明（`fakeFrontierKeys()` 现算）；
- * ⚠️ 票 08 的走法里**这条口径一个字不改**：它按「这一刻的前沿」现算，划一张之后**新浮上来**的
+ * ⚠️ 当时的走法里**这条口径一个字不改**：它按「这一刻的前沿」现算，划一张之后**新浮上来**的
  * 那些也照同一条尺子算（入边 0 ⇒ 记进假前沿），⛔ 不许一处标了、另一处长得像「前置都判过了」。
  *
- * ## 上沿：反向入场（票 `reader-cognition-boundary-build/02`；决定见 spec §2.3／`ADR-0043` 决策 3）
+ * ## 上沿：反向入场（决定见 spec §2.3／`ADR-0043` 决策 3）
  *
  * 上沿＝**这本书能教到的知识范围**的上端。形态与下沿**同一把尺子、方向相反**：
  *
  * · `model.gateEdges` 为 **0** ⇒ `form: 'set'`——**一整批、不是顺序**；必须照实说「这批叶子卡
  *   不一定是真的上端，只是没人给它写过后继」（`upperBoundaryReading`），⛔ 不许把集合说成前沿；
  * · **≥1** ⇒ 反向前沿（「**未判 ∧ 它的后继都已定**」那批先交给人数落，剥完一层浮上一层）。
- *   ⛔ **升级触发只认算数的门槛边**：`knowledge-graph-edges/09` 量到有边的书里 46/68 张连一条
+ *   ⛔ **升级触发只认算数的门槛边**：知识图边调研那一轮 量到有边的书里 46/68 张连一条
  *   `prereq` **入**边都没有 ⇒「有边」不等于能给出顺序，更不等于有人写过「谁是谁的后继」。
  * · 与下沿一样给两件如实读数：形态那一行读数（`data-kg-upper-boundary`）与**假终端**那块
  *   （反向前沿里连一条 `prereq` 出边都没有的那些，`fakeUpperFrontierReading`）。
  *
  * ⚠️ 本模块**不落任何上沿产物**：卡级裁决只有人（`by` 仍只有 `user`），落的是**同一份**
  * `工作区/knowledge-map-exclusions.json`（`reason: 不需要` 那一档）——⛔ 不新开字段／不落镜像。
- * ⚠️ **反向入场的手势**今天落成最小的同义形态：图上标出「上端第 N 张」、那一行读数点明剥层方向，
+ * ⚠️ **反向入场的手势**今天落成最小的同义形态：图上标出「最靠后：第 N 张」、那一行读数点明剥层方向，
  * 判决照走对话框那颗 `🗑`（点哪张划哪张）。⛔ 不新增第二个划子、不新开第二条通路。
  *
- * ## 这一层「验不到什么」（`dev-gate-scan/17` 的窄处注释）
+ * ## 这一层「验不到什么」（`开发闸扫描那一条纪律` 的窄处注释）
  *
  * · **它不判形状**：卡／边的字段合法性归形状闸；本模块把读不懂的项**画不出就不画**，不抛异常。
  * · **链高亮只走 `prereq` 且「待核」两边都不走**（原型 2026-10-13 实撞订正：第一版拿
@@ -121,19 +122,21 @@
  */
 
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
-// 票 `ui-workflow-seam/04`：六个名字改从 `src/` 根级取——界面⛔ 不再知道 `workflow/` 的内部路径
+// 六个名字改从 `src/` 根级取——界面⛔ 不再知道 `workflow/` 的内部路径
 // （`AGENTS.md` 的「Frontend layout」）。四个落点各是一条公开出口，值仍是同一份：
 // · `EDGE_KINDS`  ← `../knowledge-edge-vocab.js`（声明住在图算法那边，根级只再导出）
 // · `prereqEdges`／`edgeScanReading` ← `../knowledge-graph-door.js`（根级门，读数三格＋门槛边）
 // · `KNOWLEDGE_CONFIDENCE_LEVELS`／`isDecided` ← `../knowledge-confidence.js`（**本来就住那儿**，
 //   闸门只是再导出；这一步顺手把「经闸门取词」那层多余转手去掉）。⚠️ 根级那一份叫 `LEVELS`，
 //   本文件沿用它既有那个名字（`as` 是**改名**，不是第二份声明——同一个冻结数组）。
-// · `OUTLINE_POINTS_MAX` ← `../outline-limits.js`（那个数不再挂在 `workflow/actions/` 上）
+// · `OUTLINE_POINTS_MAX`／`magnitudeReading` ← `../outline-limits.js`（那个数与那句读数不再挂在
+//   `workflow/actions/` 上；本模块只**原位置再导出**，一行 import 都不改）
 import { EDGE_KINDS } from "../knowledge-edge-vocab.js";
 import { edgeScanReading, prereqEdges } from "../knowledge-graph-door.js";
 import { LEVELS as KNOWLEDGE_CONFIDENCE_LEVELS, isDecided } from "../knowledge-confidence.js";
-import { OUTLINE_POINTS_MAX } from "../outline-limits.js";
-// 票 `confirm-points-redesign-build/10`：两档理由常量住在 `domain-rules.js`（那里是它们的登记单点）
+import { magnitudeReading } from "../outline-limits.js";
+export { magnitudeReading };
+// 两档理由常量住在 `domain-rules.js`（那里是它们的登记单点）
 // ——本模块⛔ 不手抄第二份字面量（「已经会」／「不需要」两个字都只从那儿来）。
 import { EXCLUSION_REASON_ALREADY_KNOWN, EXCLUSION_REASON_NOT_NEEDED } from "../domain-rules.js";
 import { S } from "./styles.js";
@@ -144,10 +147,10 @@ import { S } from "./styles.js";
  * 卡片四态。**淡绿**＝要讲（默认）／**深绿**＝现在轮到（白字）／**蓝**＝上端（反向前沿）／
  * **灰＋划掉**＝已否。
  * ⚠️ 上端那一档用**色相不同**的蓝（`state-business-primary`），⛔ 不是深绿再深一度——色相不同；底色取 `business-tertiary`、正文取 `label-primary`，
- * 亮暗两套的计算色与对比度见票 16 的 `## Answer`；两条边界的卡都沾时按下沿算（`stateOf` 的优先级），所以同一张卡不会既深绿又蓝。
- * ⚠️ 本票**只画不改**（票 08 起）⇒ 真书今天产不出「已否」那一档（划掉归票 09 落盘）；它的取值
+ * 亮暗两套的计算色与对比度见git 历史里那一轮的 `## Answer`；两条边界的卡都沾时按下沿算（`stateOf` 的优先级），所以同一张卡不会既深绿又蓝。
+ * ⚠️ 这一轮**只画不改**（此后）⇒ 真书今天产不出「已否」那一档（划掉归那一轮落盘）；它的取值
  * 仍在这里定义，由**图例**（`KG_LEGEND_ORDER`）与组件测试的 `dropped` 入参两条路看得见、量得到。
- * 票 `ui-cleanup/06`（判据 4）：四态只走宿主 `--dsw-alias-*` 语义槽位、不再自带 hex 调色板；
+ * 四态只走宿主 `--dsw-alias-*` 语义槽位、不再自带 hex 调色板；
  * 明暗两套取值由宿主主题给，本文件不再写死对比度。
  */
 export const KG_CARD_TONES = Object.freeze({
@@ -168,8 +171,8 @@ export const KG_CARD_TONES = Object.freeze({
 		strike: false,
 	}),
 	upper: Object.freeze({
-		label: "上端",
-		// 票 16：蓝底 ＋ 正文色 `label-primary`。⛔ 不用 `business-primary` 做底——那一档在亮色下
+		label: "最靠后",
+		// 蓝底 ＋ 正文色 `label-primary`。⛔ 不用 `business-primary` 做底——那一档在亮色下
 		// 配白字只有 4.23:1、低于既有那把尺子的 4.39 地板；这一组是一份**机器可量**的对比度读数
 		// （亮 16.04／暗 9.79），颜色仍只走宿主 alias 槽位、⛔ 不新造 hex。
 		background: "var(--dsw-alias-state-business-tertiary)",
@@ -203,10 +206,10 @@ export const KG_VERDICTS = Object.freeze({ drop: "不讲", keep: "要讲" });
 /**
  * 对话框里那几颗动作键的**逐字文案**（唯一出口：组件与读数都从这里取，别在各处再手抄一遍）。
  *
- * ⚠️ **`block`（「当前不支持裁决」）已退役**（票 `reader-cognition-boundary-build/02`），⛔ 别再
+ * ⚠️ **`block`（「当前不支持裁决」）已退役**，⛔ 别再
  * 把它加回来：可见文案里写着「不能裁」、旁边那颗键却真的能裁，那就是一句假话。
  *
- * 票 16 起四档各取几颗：
+ * 此后四档各取几颗：
  * · `frontier`／`upper`（两端前沿）：`drop` ＋ `hold`；
  * · `keep`（中段）：**只有 `close`**——点开能读详情，但这一格不支持裁决；
  * · `dropped`：`restore`。
@@ -219,11 +222,11 @@ export const KG_DIALOG_KEYS = Object.freeze({
 });
 
 /**
- * 图上那把**划子**——「划掉」的**第二个入口**（票 `confirm-points-redesign-build/10`）。
+ * 图上那把**划子**——「划掉」的**第二个入口**。
  *
  * ## 它与框里那颗键的关系（一个动作、两个理由、两处入口）
  *
- * 票 `confirm-points-redesign-build/10` 与规划票 `confirm-points-redesign/08` §4 的 C5 逐字：
+ * 当时那一轮与规划 §4 的 C5 逐字：
  * 记录仍是 `工作区/knowledge-map-exclusions.json` **那一份**，`reason` 两档今天都已登记且有校验
  * （`domain-rules.js` 的 `EXCLUSION_REASON_NOT_NEEDED`／`EXCLUSION_REASON_ALREADY_KNOWN`），
  * 今天缺的只是**第二个入口**：
@@ -233,14 +236,14 @@ export const KG_DIALOG_KEYS = Object.freeze({
  *
  * 两条都走**同一条**通路（`graph-opinion`，载荷 `{key, verdict}` 之外多一个可选的 `reason`）。
  *
- * ## ⚠️ 本票只落**位置 ＋ 容量**（⛔ 不落「划一片」的手势）
+ * ## ⚠️ 这一轮只落**位置 ＋ 容量**（⛔ 不落「划一片」的手势）
  *
- * 维护者原话是「**划掉是从图的起始点开始划，划剩下的最前沿就是"下沿"**」；本票把那个入口的
+ * 维护者原话是「**划掉是从图的起始点开始划，划剩下的最前沿就是"下沿"**」；这一轮把那个入口的
  * **位置**（图本体上、起点那一片的抬头处）与**理由档**落下来，手势本身落成**最小的同义形态**：
- * 划子亮着的时候点**下沿前沿**那张才划（一张一次、一步一次通路；票 16 起中段／上端带划子去点
+ * 划子亮着的时候点**下沿前沿**那张才划（一张一次、一步一次通路；此后中段／上端带划子去点
  * 只弹框，⛔ 不落「已经会」）。⛔ 「框选／拖拽划一片」今天**没有实现**
- * ——本仓的图**不做图编辑器**（票 07 的既有边界），而无 DOM 的判据层也量不了手势；
- * 这一层差额**如实**记在票 10 的 `## Answer` 与 spec §6 的接口节里，⛔ 不写成「已实现」。
+ * ——本仓的图**不做图编辑器**（当时的既有边界），而无 DOM 的判据层也量不了手势；
+ * 这一层差额**如实**记在git 历史里那一轮的 `## Answer` 与 spec §6 的接口节里，⛔ 不写成「已实现」。
  *
  * ## ⚠️ 0 条边的书（今天＝全部书）上它退化成一个**集合**
  *
@@ -248,8 +251,8 @@ export const KG_DIALOG_KEYS = Object.freeze({
  * 不是一条前沿）。这个退化形态照实实现（读数见 `lowerBoundaryReading`），⛔ 不假装它是一条顺序。
  */
 export const KG_SCRAPER = Object.freeze({
-	arm: "✂ 从起点往下划这一片（已经会）",
-	disarm: "✂ 收起划子（点卡照旧弹「要不要讲」）",
+	arm: "✂ 这些读者已经会了，划掉",
+	disarm: "✂ 收起（点卡照旧弹「要不要讲」）",
 });
 
 /**
@@ -262,7 +265,7 @@ const NO_KEYS = Object.freeze([]);
  * 边的线型。**把握档承担线型**（强＝深灰实线／中＝灰虚线／待核＝橙色点线）；
  * `alias`／`see-also` 另有两套（它们不主张方向，不归把握档那三档管，取值照原型）。
  *
- * ⚠️ **键从词表派生、样式留在 UI**（票 `depth-round-3/03`）：三档的名字只有
+ * ⚠️ **键从词表派生、样式留在 UI**：三档的名字只有
  * `src/knowledge-confidence.js` 一处声明，这里按**档位**（强／中／最弱）给样式——
  * ⛔ 别把档名再抄一遍当键：改名第三档时这张表不跟，线型会**静默落到缺省**
  * （`edgeStrokeOf` 的 `??`），而夹具与实现共用同一个旧字面量 ⇒ 那样改也照样绿。
@@ -282,9 +285,9 @@ export const KG_EDGE_STROKES = Object.freeze({
 });
 
 /**
- * 非 `prereq` 两类边的线型（同样照原型；`alias` 本票的样本里 0 条，形状留着）。
+ * 非 `prereq` 两类边的线型（同样照原型；`alias` 这一轮的样本里 0 条，形状留着）。
  *
- * ⚠️ **键从词表派生，样式留在 UI**（与上面那张把握档表同一条纪律，票 `ui-workflow-seam/04`）：
+ * ⚠️ **键从词表派生，样式留在 UI**（与上面那张把握档表同一条纪律）：
  * 两个键取自 `EDGE_KINDS` 的第 2／3 项，⛔ 不把 `alias`／`see-also` 这两个**边类名**在界面里
  * 再抄一遍当键。语义归属是图算法（`src/workflow/knowledge-graph.js`），界面只按位置取。
  */
@@ -306,7 +309,7 @@ export const KG_LAYOUT = Object.freeze({
 	gapX: 16,
 	gapY: 52,
 	pad: 10,
-	// 判据 8（票 07）：标题从 10.5px 提到三档里的 12px；lineHeight 同时是**布局算高**的输入
+	// 判据 8：标题从 10.5px 提到三档里的 12px；lineHeight 同时是**布局算高**的输入
 	// （`headPx + maxLines * lineHeight`），所以 13→15 会让每张卡变高——改后必须跑 gallery smoke。
 	lineHeight: 15,
 	headPx: 32,
@@ -321,7 +324,7 @@ export const KG_LAYOUT = Object.freeze({
 });
 
 /**
- * **图放得下的最小视口宽**（票 `ui-display-redesign/12`）：单列画布的最小宽＝左右 pad ＋ 一张最窄
+ * **图放得下的最小视口宽**：单列画布的最小宽＝左右 pad ＋ 一张最窄
  * 的卡（`KG_LAYOUT.pad × 2 + KG_LAYOUT.minW` ＝ 190）。视口窄过它时画布必然比视口宽（见
  * `knowledgeGraphLayout()` 的 `Math.max(KG_LAYOUT.minW, …)`）⇒ **不硬塞**，切「清单」那一支。
  * ⚠️ 它是**视口**的门槛，不是排版规则的第四档：`KG_LAYOUT` 那几格改这里跟着变（⛔ 不手抄 190）。
@@ -330,23 +333,16 @@ export const KG_VIEW_MIN_GRAPH_WIDTH = KG_LAYOUT.pad * 2 + KG_LAYOUT.minW;
 
 // ── 纯函数：模型（前沿 / 门槛边 / 链）────────────────────────────────────────
 
-/** 一句形状描述（⛔ 不 `JSON.stringify` 整份输入）。 */
-function shapeOf(value) {
-	if (value === null) return "null";
-	if (Array.isArray(value)) return `数组(${value.length})`;
-	return typeof value;
-}
-
 /**
  * 门槛边集＝**显式写着** `kind: 'prereq'` 且把握档**已定**的边（spec §6：
  * 「最弱那一档 ＋ `prereq` 不算前置」那条语义由线型承担）。
  *
- * ⚠️ 取值先走票 02／11 的**唯一入口** `prereqEdges()`；它对着不干净的边表（缺 `kind`／出域）会抛
+ * ⚠️ 取值先走当时的**唯一入口** `prereqEdges()`；它对着不干净的边表（缺 `kind`／出域）会抛
  * ——本模块**不当闸门**（形状归 `src/workflow/knowledge-map-gate.js`，它在交工那一跳已经把坏图拒了），
  * 所以那一路**退化成「只认显式 `kind: 'prereq'` 的那几条边」**并把 `readable: false` 记在读数里。
  * ⛔ **不套**原型那句 `e.kind ?? 'prereq'` 的兜底（它会让「门槛只走 prereq」这句话声称的边集悄悄变宽）。
  *
- * ⚠️ 「已定」那一句**不在这里手写**（票 `depth-round-3/03`）：走词表的 `isDecided()`。原先它是拿
+ * ⚠️ 「已定」那一句**不在这里手写**：走词表的 `isDecided()`。原先它是拿
  * `edge.confidence` 跟一个**手抄的档名**比不等号——改名第三档时那一句不跟，门槛会悄悄变宽
  * （把方向没定的边当成门槛）。
  *
@@ -394,12 +390,12 @@ function compareKeys(a, b) {
  * · `frontierKeys` ＝ **未判 ∧ 它的门槛前置都已定**（「已定」＝被划掉，或本身没有门槛前置）；
  * · `fakeFrontierKeys` ＝ 前沿里**连一条 `prereq` 入边都没有**的那些 ⇒ 「轮到」不是因为前置判过了，
  *   而是这份图还不知道它们前面是什么（spec §6 那条形态级教训）；
- * · `reverseFrontierKeys` ＝ **反向前沿**（票 `rcb-build/02`）：**未判 ∧ 它的门槛后继都已定**
+ * · `reverseFrontierKeys` ＝ **反向前沿**：**未判 ∧ 它的门槛后继都已定**
  *   （「已定」与下沿同口径＝被划掉，或本身没有门槛后继）——上端剥层用的那一批，
  *   与 `frontierKeys` 同构、方向相反；
  * · `fakeUpperFrontierKeys` ＝ 反向前沿里**连一条 `prereq` 出边都没有**的那些 ⇒ 它们「在上端」
  *   不是因为后继都判过了，而是**没人给它们写过后继**（ADR-0043 决策 3 那句如实说明的事实面）；
- * · `floatedBy(key)` ＝ **划掉 `key` 之后新浮上来**的那几张（票 08 的走法与回执吃它）——
+ * · `floatedBy(key)` ＝ **划掉 `key` 之后新浮上来**的那几张（当时的走法与回执吃它）——
  *   ⚠️ 只报**直接后果**：这一刻新变成前沿的，⛔ 不做传递闭包、⛔ 不报「被连累的」（本模型不硬传播）；
  * · `chainOf(key)` ＝ 它所在的整条链（`prereq` **上游→下游**双向闭包，⛔ 只走 `prereq`、
  *   ⛔「待核」两边都不走）；链内边数也一并给出（链高亮读数要）。
@@ -600,7 +596,7 @@ export function knowledgeGraphLayout(input) {
 	const isUpper = (key) => model?.stateOf?.(key) === "upper";
 	const ordered = cards
 		.slice()
-		// 票 18：排序键是**三段**——先「是不是上端」，再层号，再 key。
+		// 排序键是**三段**——先「是不是上端」，再层号，再 key。
 		// 「是不是上端」只认 `model.stateOf`（与颜色、图例同一条判据；⛔ 不另算一套集合）。
 		// 上端排最后 ⇒ `Number(isUpper)` 为 1 时排在后面。
 		.sort((a, b) => (Number(isUpper(a.key)) - Number(isUpper(b.key)))
@@ -705,7 +701,7 @@ export function edgePathOf(edge, layout) {
 /** 一条边的线型（把握档优先；`alias`／`see-also` 走各自那两套）。 */
 export function edgeStrokeOf(edge) {
 	if (edge.kind === "prereq" || edge.kind === undefined) {
-		// 认不出的把握档按**第二档**画（键从词表取，⛔ 不手写档名：票 `depth-round-3/03`）。
+		// 认不出的把握档按**第二档**画（键从词表取，⛔ 不手写档名：当时）。
 		return KG_EDGE_STROKES[edge.confidence] ?? KG_EDGE_STROKES[KNOWLEDGE_CONFIDENCE_LEVELS[1]];
 	}
 	return KG_KIND_STROKES[edge.kind] ?? KG_KIND_STROKES["see-also"];
@@ -714,7 +710,7 @@ export function edgeStrokeOf(edge) {
 // ── 纯函数：两条读数 ────────────────────────────────────────────────────────
 
 /**
- * 「本次扫面 N 条边」那条读数 —— **原位置再导出**（票 `ui-workflow-seam/02`）。
+ * 「本次扫面 N 条边」那条读数 —— **原位置再导出**。
  *
  * 实现已搬到 `src/knowledge-graph-door.js`（`src/` 根级门）：界面不该知道
  * `workflow/knowledge-map-gate.js` 这个内部路径（`AGENTS.md` 的「Frontend layout」）。
@@ -724,31 +720,19 @@ export function edgeStrokeOf(edge) {
 export { edgeScanReading } from "../knowledge-graph-door.js";
 
 /**
- * 量级读数：**留下的卡片数** ÷（章数 × 每章上限）。
+ * 量级读数：**原位置再导出**。
  *
- * 票 `knowledge-graph-build/09`（spec §9 逐字）：读数改成对**留下的集合**报数——分子是
- * 「知识点 − 被剔除的」，⛔ 不是图上的卡数（划掉几张之后还拿全量报数就是**骗人**）。
- *
- * ⚠️ **「每章 20 条」是上限、不是预算**（维护者订正：「应该会少很多」）⇒ 措辞里必须带「每章 20 条上限」这一层，
- * ⛔ 不许把它写成预期规模。章数为 0（还没有章节建议）时只报分子与分母的写法，**不**给出比值。
- *
- * @param {{kept: number, chapters: number, perChapterMax?: number}} input
- *   `kept` ＝**留下的**卡片数（＝ `knowledgePoints` 减掉那份人的裁决里还算数的那些）
- * @returns {string}
+ * 实现已搬到 `src/outline-limits.js`（`ADR-0067`：这个数从「上限」升为「预算」；根级模块保住
+ * 界面不 import `workflow/` 内部路径的那条纪律）。⚠️ **本行不是第二份真值**：`export … from`
+ * 是同一个绑定；`src/ui/confirm-cards.js` 与本模块的测试从这个模块取它，**一行都不用改**。
+ * 措辞（「每章 20 条预算」）的唯一出处也在那一份实现里，⛔ 别在这里另写一句。
  */
-export function magnitudeReading({ kept, chapters, perChapterMax = OUTLINE_POINTS_MAX }) {
-	const kp = Number.isSafeInteger(kept) && kept >= 0 ? kept : 0;
-	const nos = Number.isSafeInteger(chapters) && chapters > 0 ? chapters : 0;
-	if (nos === 0) return `留下 ${kp} 张，还没有章节建议，每章 ${perChapterMax} 条是上限`;
-	const ratio = Math.round((kp / (nos * perChapterMax)) * 100) / 100;
-	return `留下 ${kp} 张，${nos} 章 × 每章 ${perChapterMax} 条上限，比值 ${ratio.toFixed(2)}`;
-}
 
 /**
- * 「已剔除 N 条／未判 M 条」那一行（票 `knowledge-graph-build/09`；spec §9 逐字的两条读数之一）。
+ * 「已剔除 N 条／未判 M 条」那一行（spec §9 逐字的两条读数之一）。
  *
  * ⚠️ 两个数**把图上的卡分成两半**（`已剔除 ＋ 未判 ＝ 全量`）：「未判」＝没被人划掉的那些
- * ——**没判的卡默认要讲**（spec §9），而「先不动它」按票 08 的口径**什么都不改**（这几档里今天
+ * ——**没判的卡默认要讲**（spec §9），而「先不动它」按当时的口径**什么都不改**（这几档里今天
  * 只有「划掉」是一个会被记下来的判定）⇒ 留下的那一批就都在「未判」这一格里。
  *
  * @param {{dropped: number, kept: number}} input
@@ -783,13 +767,13 @@ export function fakeFrontierReading(frontierCount, fakeCount) {
 }
 
 /**
- * **下沿**（票 `confirm-points-redesign-build/10`；rcb 那一族的词，spec §6）。
+ * **下沿**（rcb 那一族的词，spec §6）。
  *
- * 维护者原话逐字（`confirm-points-redesign/08` §1）：「**划掉是从图的起始点开始划，划剩下的最前沿
+ * 维护者原话逐字（确认点重设计那轮的调研 §1）：「**划掉是从图的起始点开始划，划剩下的最前沿
  * 就是"下沿"**」⇒ 下沿 ＝ **这一刻还没被划掉、且它的门槛前置都已定**的那一批（＝ `model.frontierKeys`
  * 在「人的裁决 ∪ 预画的下沿」之上的现算结果）。
  *
- * ## ⚠️ 退化形态（本票如实实现的那一条）
+ * ## ⚠️ 退化形态（这一轮如实实现的那一条）
  *
  * spec §6 的前置条件逐字：「**下沿／上沿依赖图上有 `prereq` 边**。0 条边的书（今天＝全部书）上，
  * 这两条界**退化成「集合」**（勾出来／划出来的那些条），**不是一条前沿**」。
@@ -829,7 +813,7 @@ export function lowerBoundaryReading(boundary) {
 }
 
 /**
- * **上沿**（票 `reader-cognition-boundary-build/02`；决定见 spec §2.3／`ADR-0043` 决策 3）。
+ * **上沿**（决定见 spec §2.3／`ADR-0043` 决策 3）。
  *
  * 上沿＝**这本书能教到的知识范围**的上端。形态与下沿**同一把尺子、方向相反**：
  *
@@ -837,7 +821,7 @@ export function lowerBoundaryReading(boundary) {
  * · **≥1** ⇒ `form: 'front'`＝**反向前沿**（`model.reverseFrontierKeys`：「未判 ∧ 它的**后继**
  *   都已定」那批先交给人数落，剥完一层浮上一层）。
  * ⛔ **升级触发只认算数的门槛边**（不是「有边」）：有边的书也可能是一整批「假起点／假终端」
- * （`knowledge-graph-edges/09` 量到 68 卡／37 边的书里 46/68 张连一条 `prereq` 入边都没有）。
+ * （知识图边调研那一轮 量到 68 卡／37 边的书里 46/68 张连一条 `prereq` 入边都没有）。
  * ⛔ 本函数**不假装集合是一条前沿**（`keys` 的次序只是卡键的确定序，不是学序——见 `cardSequence`）。
  *
  * @param {object} model `knowledgeGraphModel()` 的返回
@@ -888,7 +872,7 @@ export function fakeUpperFrontierReading(upperCount, fakeCount) {
  * 按下划掉那一刻的**回执**——**只**是「浮上来 N 张」＋名字（spec §6 末条：⛔ 不摆总账）。
  *
  * ⛔ 这里不许出现任何机器读数（环／闭包／约简／审校那几样），也不许写成
- * 「要讲 X／不讲 Y／挡住 Z」那种总账（那是票 09 的读数面）。
+ * 「要讲 X／不讲 Y／挡住 Z」那种总账（那是当时的读数面）。
  * ⚠️ 一张都没浮上来时只有 `浮上来 0 张`（照样给回执：**沉默**会让人以为这一下没生效）。
  *
  * @param {string[]} floatedKeys 划掉之后新浮上来的卡键（`model.floatedBy(key)`）
@@ -898,7 +882,7 @@ export function fakeUpperFrontierReading(upperCount, fakeCount) {
 export function floatReceiptText(floatedKeys, byKey) {
 	const keys = Array.isArray(floatedKeys) ? floatedKeys : [];
 	if (keys.length === 0) return "浮上来 0 张";
-	// 票 `ui-systematic-fixes/03`（spec §3·2）：正文只印**人读的那半**（卡名）。名字取不到就只说数量——
+	// 按 spec §3·2）：正文只印**人读的那半**（卡名）。名字取不到就只说数量——
 	// ⛔ 不退回 `String(key)`：那是书内复合键（`M1-01-01`），人读不出、也拿它做不了什么。
 	// 卡键没有丢：它进悬停提示（`floatReceiptTitle`）。
 	const names = keys
@@ -909,7 +893,7 @@ export function floatReceiptText(floatedKeys, byKey) {
 }
 
 /**
- * 回执的**悬停提示**：这一批新浮上来的卡键（票 `ui-systematic-fixes/03` · spec §3·2 ——
+ * 回执的**悬停提示**：这一批新浮上来的卡键（spec §3·2 ——
  * 机器 id 只许进悬停提示，⛔ 不占正文）。空数组时返回 `undefined`（不留一个空 `title`）。
  *
  * @param {string[]} floatedKeys 划掉之后新浮上来的卡键
@@ -925,7 +909,7 @@ export function floatReceiptTitle(floatedKeys) {
 export function legendText() {
 	const [keep, frontier, upper, dropped] = KG_LEGEND_ORDER.map((state) => KG_CARD_TONES[state].label);
 	return `卡片颜色：淡绿＝${keep}（还没轮到它的那些，默认就是这样）｜深绿＝${frontier}（右上角是顺序号）`
-		+ `｜蓝＝${upper}（反向前沿：这一端也能撤，卡头是上端号）`
+		+ `｜蓝＝${upper}（反向前沿：这一端也能撤；卡头的「最靠后：第 N 张」＝它在这批里排第几）`
 		+ `｜灰＋划掉＝${dropped}（这条不讲）。`;
 }
 
@@ -962,7 +946,7 @@ export function measureCharWidth(host) {
 
 /**
  * 往上找**滚动盒**（`[data-kg-view-body]`）——站 2 那一块的视图区，也是本组件量宽的唯一来源。
- * 为什么不再往上找「有边框的那张卡」（票 `ui-display-redesign/12` 之前的写法）：卡的 `clientWidth`
+ * 为什么不再往上找「有边框的那张卡」（此前的写法）：卡的 `clientWidth`
  * **含卡自己的内边距**，照它画图再拿负 margin 把内边距「借」回来，正是横向滚动条的来路。
  * 滚动盒的 `clientWidth` 已经扣掉纵向滚动条那一条 ⇒ 按它画，画布里最宽那一行也不会顶出盒子。
  * ⚠️ 阶段页／补图／读者边界那几处共用本组件、**没有**站 2 那个内滚盒（920 上限／最多 6 层卡）⇒ 返回 `null`，调用方退化成量父容器。
@@ -988,7 +972,7 @@ function measuredWidthOf(node) {
 }
 
 /**
- * **本组件的视口宽**（票 `ui-display-redesign/12`）：滚动盒的 `clientWidth` 优先，
+ * **本组件的视口宽**：滚动盒的 `clientWidth` 优先，
  * 没有滚动盒（阶段页／补图／读者边界）⇒ **退化成量父容器**（同一改法，不额外分支）。
  * 量不到（Node 侧无排版引擎）⇒ `null`，调用方退回 `KG_LAYOUT` 的兜底几何。
  *
@@ -1034,18 +1018,18 @@ export function kgPointsView({ hasGraph, requested, measuredWidth } = {}) {
  * （`onVerdict`）——⛔ 不自己在本地记一份（那会让「划痕在谁手上」有两处真相）。
  *
  * @param {object} props
- * @param {object[]} props.cards `cards[]`（票 03 的形状）
+ * @param {object[]} props.cards `cards[]`（当时的形状）
  * @param {object[]} props.edges `edges[]`
  * @param {number} props.knowledgePointCount `knowledgePoints` 条数（图上卡数；⛔ 它只是
- *   `exclusions` 缺省时的量级分子——票 09 起量级报的是**留下的**那一批）
+ *   `exclusions` 缺省时的量级分子——此后量级报的是**留下的**那一批）
  * @param {number} props.chapterCount 「AI 建议的章节安排」章数（量级读数的分母那一半）
  * @param {object|null} props.merged 合并件（喂形状闸的读数；`null` ＝ 拿不到）
  * @param {{kept: number, dropped: number, stale: number}} [props.exclusions]
- *   票 `knowledge-graph-build/09`：那份人的裁决按今天这份图现算出来的三个数——`kept`（留下的卡片数，
+ *   那份人的裁决按今天这份图现算出来的三个数——`kept`（留下的卡片数，
  *   量级的分子）／`dropped`（还算数的裁决条数）／`stale`（已失效的条数）。⚠️ **由调用方现算**并
  *   **当值**递进来（它与覆盖闸门、`outline` 交办读的是同一份集合）；缺省（没这一格）时量级退回
  *   「图上卡数就是留下的那批」、且**不摆**「已剔除／未判」与「已失效」两条。
- * @param {string[]} [props.dropped] 「已否」的卡键（票 08；缺省＝一张都没划）
+ * @param {string[]} [props.dropped] 「已否」的卡键（缺省＝一张都没划）
  * @param {(key: string, verdict: string) => Promise<boolean>} [props.onVerdict]
  *   **改动走「意见」这条通路**：`verdict ∈ KG_VERDICTS`（`不讲`／`要讲`），resolve `true` ＝
  *   通路认了（这一刻的划痕作数）、`false` ＝ 没认（⛔ 什么都不改，框也不关）。
@@ -1061,10 +1045,10 @@ export function KnowledgeGraphBlock(props) {
 	const [open, setOpen] = useState(false);
 
 	const readings = useMemo(() => edgeScanReading(merged), [merged]);
-	// 票 `knowledge-graph-build/09`：量级那条读数改成对**留下的集合**报数，并列「已剔除／未判」
+	// 量级那条读数改成对**留下的集合**报数，并列「已剔除／未判」
 	// 与「已失效」两条。⚠️ 那一份值由**调用方现算**（`ExploreConfirmCard` 读同一对纯函数、
 	// 与覆盖闸门和 `outline` 交办同一份集合）——这里不自己再减一遍（那就是第二份口径）。
-	// 缺这一格时（例：票 12 补出来的只读图，那一档人根本划不了）退回「图上卡数就是留下的那批」，
+	// 缺这一格时（例：当时补出来的只读图，那一档人根本划不了）退回「图上卡数就是留下的那批」，
 	// 且**不摆**另外两条（没有裁决可言）。
 	const keptCount = exclusions === null || exclusions === undefined ? knowledgePointCount : exclusions.kept;
 	const magnitude = useMemo(
@@ -1110,8 +1094,8 @@ export function KnowledgeGraphBlock(props) {
 				{ style: { fontSize: "12px", margin: "2px 0" }, "data-kg-reading": "magnitude" },
 				`· ${magnitude}`,
 			),
-			// 票 `knowledge-graph-build/09`：并列的两条读数（spec §9 逐字）。⛔ 只在调用方把那份集合
-			// 递进来时才摆——补出来的只读图（票 12）上没有裁决可言，摆一句「已剔除 0 条」是假读数。
+			// 并列的两条读数（spec §9 逐字）。⛔ 只在调用方把那份集合
+			// 递进来时才摆——补出来的只读图上没有裁决可言，摆一句「已剔除 0 条」是假读数。
 			splitNote === null
 				? null
 				: createElement(
@@ -1136,9 +1120,9 @@ export function KnowledgeGraphBlock(props) {
 /**
  * **图本体**（没有折叠键、没有那两条读数）——「图」这一视图自己那一份。
  *
- * 为什么它与 {@link KnowledgeGraphBlock} 分成两支（票 `confirm-points-redesign-build/04`）：
+ * 为什么它与 {@link KnowledgeGraphBlock} 分成两支：
  * 站 2 那张卡上，「图」与「清单」**合成了一个块**（一颗两分段控件切），而折叠键与那两条读数
- * 归**那个块**的壳；补图那一档（票 `knowledge-graph-build/12`）照旧要一个**自带折叠键的块**。
+ * 归**那个块**的壳；补图那一档照旧要一个**自带折叠键的块**。
  * ⇒ 把「块壳」与「图本体」拆开，两边各取所需，⛔ 图本体的形状一个字不动
  * （四态／前沿／链高亮／对话框都还在这一支里）。
  *
@@ -1149,14 +1133,14 @@ export function KnowledgeGraphBlock(props) {
  * @param {object[]} [props.cards] `cards[]`
  * @param {object[]} [props.edges] `edges[]`
  * @param {string[]} [props.dropped] 「已否」的卡键（缺省＝一张都没划）
- * @param {string[]} [props.predrawn] **预画的下沿**（票 `confirm-points-redesign-build/10`）——
+ * @param {string[]} [props.predrawn] **预画的下沿**——
  *   问卷／分组面的结果先画到图上的那几条卡键；照「已经会」那一档画，人在图上再调（只读投影）。
  * @param {(key: string, verdict: string, reason?: string) => Promise<boolean>} [props.onVerdict] 见 `KnowledgeGraphBlock`
  * @param {boolean} [props.busy] 通路正在飞（动作键置灰，防连点）
  */
 export function KnowledgeGraphView(props) {
 	const { cards, edges, dropped, predrawn, onVerdict, busy } = props;
-	// 票 `confirm-points-redesign-build/10`：盘上／本会话的划痕 ∪ **预画的下沿**，合成图上那一片
+	// 盘上／本会话的划痕 ∪ **预画的下沿**，合成图上那一片
 	// 「已经不讲」的卡。⚠️ 预画那一族是**只读投影**（问卷／分组面画上来的），它进模型只为让
 	// 「划剩下的最前沿」这句话在图上成立；⛔ 本模块不替它落盘。
 	const predrawnKeys = Array.isArray(predrawn) ? predrawn : NO_KEYS;
@@ -1169,7 +1153,7 @@ export function KnowledgeGraphView(props) {
 		[cards, edges, marked],
 	);
 	const [selected, setSelected] = useState(null);
-	// 票 `confirm-points-redesign-build/10`：**划子**（第二个入口）亮着没有。
+	// **划子**（第二个入口）亮着没有。
 	// 亮着 = 点卡走「已经会」那一档理由；不亮 = 点卡照旧弹框（框里那颗键走「不需要」）。
 	const [armed, setArmed] = useState(false);
 	// 回执：按下划掉那一刻给的那一条（换一张卡／放回来就换掉／清掉）。⛔ 不是总账，只这一行。
@@ -1190,7 +1174,7 @@ export function KnowledgeGraphView(props) {
 		[model, geometry.width, geometry.charW, minHeights],
 	);
 
-	// 量**视口宽**（票 `ui-display-redesign/12` 起不再量外层卡框、也不再借卡内边距）：
+	// 量**视口宽**（此后不再量外层卡框、也不再借卡内边距）：
 	// 「容器实宽」＝图所在那个**滚动盒**（`[data-kg-view-body]`）的 `clientWidth`——它已扣掉
 	// padding 与纵向滚动条那一条 ⇒ 照它画，最宽那一行也不会顶出盒子、不会出横向滚动条。
 	// ⚠️ 阶段页／补图／读者边界那几处没有站 2 那个内滚盒（920 上限／最多 6 层卡）⇒ 同一改法退化成量父容器（不额外分支）。
@@ -1240,9 +1224,9 @@ export function KnowledgeGraphView(props) {
 		if (any) setMinHeights((prev) => ({ ...(prev ?? {}), ...raised }));
 	}, [layout]);
 
-	// 票 `confirm-points-redesign-build/10`：**下沿**（划剩下的最前沿；0 条边的书上退化成集合）。
+	// **下沿**（划剩下的最前沿；0 条边的书上退化成集合）。
 	const boundary = lowerBoundaryOf(model);
-	// 票 `reader-cognition-boundary-build/02`：**上沿**（反向前沿、0 条算数门槛边时是集合）。
+	// **上沿**（反向前沿、0 条算数门槛边时是集合）。
 	const upper = upperBoundaryOf(model);
 	const frontierOrder = useMemo(() => {
 		const rank = new Map();
@@ -1264,7 +1248,7 @@ export function KnowledgeGraphView(props) {
 	 * · `不讲`：先按**当下这一份模型**算出划掉之后新浮上来的是谁（回执要它），再递通路；
 	 *   通路认了 ⇒ 记下回执 ＋ 关框（灰＋划掉那一档由壳递回来的 `dropped` 画出来）。
 	 * · `要讲`：递通路，认了就清回执（放回来**不给**回执：spec 只要求按下划掉那一刻给一条）。
-	 * ⚠️ `reason` 是**理由档**（票 `confirm-points-redesign-build/10` 的第二个入口）：框里那颗键传
+	 * ⚠️ `reason` 是**理由档**（当时的第二个入口）：框里那颗键传
 	 * `不需要`，划子传 `已经会`——两条都走**同一条**通路、落**同一份**剔除记录，只差这一格。
 	 */
 	const decide = useCallback((key, verdict, reason) => {
@@ -1282,7 +1266,7 @@ export function KnowledgeGraphView(props) {
 
 	const select = useCallback((key) => {
 		// 划子亮着 ⇒ 这一下点的是**第二个入口**：记成「已经会」（换一个理由档），⛔ 不弹框。
-		// 票 16：**只有下沿前沿（`frontier`）**能被这样划——「已经会」讲的是顺序，不适用上端那批、
+		// **只有下沿前沿（`frontier`）**能被这样划——「已经会」讲的是顺序，不适用上端那批、
 		// 更不适用卡在中间的那一批；那些卡带划子去点照旧弹框（中段只读、上端两颗键）。
 		// 已划掉的卡也照旧弹框（那颗 `↩ 放回来（要讲）` 是唯一的回头路）。
 		if (armed && model.stateOf(key) === "frontier") {
@@ -1311,13 +1295,13 @@ export function KnowledgeGraphView(props) {
 			"data-kg-edges": String(model.edges.length),
 			"data-kg-frontier": String(model.frontierKeys.length),
 			"data-kg-fake-frontier": String(model.fakeFrontierKeys.length),
-			// 票 `reader-cognition-boundary-build/02`：上沿的读数把手（张数／假终端张数；
+			// 上沿的读数把手（张数／假终端张数；
 			// 形态与那个数住下面那一行读数上，与下沿的 `data-kg-boundary*` 同形）。
 			"data-kg-upper-frontier": String(model.reverseFrontierKeys.length),
 			"data-kg-fake-upper-frontier": String(model.fakeUpperFrontierKeys.length),
-			// 票 08：这一份划痕的盘上读数把手（「不讲」在界面上成立、在盘上还没有家）
+			// 这一份划痕的盘上读数把手（「不讲」在界面上成立、在盘上还没有家）
 			"data-kg-dropped": String(model.dropped.size),
-			// 票 `confirm-points-redesign-build/10`：承接下来的预画下沿有几条 ＋ 划子亮着没有。
+			// 承接下来的预画下沿有几条 ＋ 划子亮着没有。
 			"data-kg-predrawn": String(predrawnKeys.length),
 			"data-kg-scraper": armed ? "armed" : "idle",
 			"data-kg-selected": selected ?? "",
@@ -1326,9 +1310,9 @@ export function KnowledgeGraphView(props) {
 			"data-kg-dimmed": chain === null ? "" : String(dimmedCount),
 			style: {
 				marginTop: "6px",
-				// 票 `ui-display-redesign/12`：宽度已按**滚动盒实宽**量（`measureKgViewportWidth()`）⇒
+				// 宽度已按**滚动盒实宽**量（`measureKgViewportWidth()`）⇒
 				// ⛔ 不再借卡的内边距（旧写法那对 `-bleed` 负 margin 正是横向滚动条的来路），
-				// 也显式禁横滚——纵向仍由站 2 那个内滚盒负责（920 上限／最多 6 层卡，票 `knowledge-graph-step/17`）。
+				// 也显式禁横滚——纵向仍由站 2 那个内滚盒负责（920 上限／最多 6 层卡）。
 				overflowX: "hidden",
 				padding: "8px 0",
 				background: "var(--dsw-alias-bg-layer-1)",
@@ -1337,7 +1321,7 @@ export function KnowledgeGraphView(props) {
 			},
 		},
 		createElement(Legend, { tones: KG_CARD_TONES }),
-		// 票 `confirm-points-redesign-build/10`：**下沿**那一行——形态如实（前沿／集合）。
+		// **下沿**那一行——形态如实（前沿／集合）。
 		createElement(
 			"div",
 			{
@@ -1347,7 +1331,7 @@ export function KnowledgeGraphView(props) {
 			},
 			lowerBoundaryReading(boundary),
 		),
-		// 票 `rcb-build/02`：**上沿**那一行——与下沿同形（前沿／集合），点明剥层方向。
+		// **上沿**那一行——与下沿同形（前沿／集合），点明剥层方向。
 		createElement(
 			"div",
 			{
@@ -1357,11 +1341,11 @@ export function KnowledgeGraphView(props) {
 			},
 			upperBoundaryReading(upper),
 		),
-		// ── 票 `confirm-points-redesign-build/10`：**划子**（第二个入口）住在图本体的起点那一片 ──
+		// ── **划子**（第二个入口）住在图本体的起点那一片 ──
 		// 它长在图本体上（⛔ 不是卡上的第二块、⛔ 不是第二个停点）：位置＝起点那一片的抬头处，
 		// 理由是「已经会」那一档，落的是**同一份**剔除记录。口径见 `KG_SCRAPER` 那段注释。
 		// ⚠️ **只在有裁决通路时出现**（`onVerdict` 接上了）：划子按下去就是一次裁决，而补图那一档
-		// （票 `knowledge-graph-backfill/12`）的图**只读** —— 那里摆一颗按了什么都不发生的键，
+		// 的图**只读** —— 那里摆一颗按了什么都不发生的键，
 		// 正是 `test-knowledge-graph-backfill.mjs`「那一块一个回调都不接」那条判据要挡的形状。
 		// ⚠️ 这与对话框那几颗动作键的待遇**有意不同**：那几颗在只读档上照旧渲染（既有裁决：键在、点了不翻），
 		// 它们的形状由 `KnowledgeGraphView` 的 `decide()` 兜住；划子是新长的一颗，⛔ 不继承那条。
@@ -1403,7 +1387,7 @@ export function KnowledgeGraphView(props) {
 					{
 						"data-kg-receipt": "1",
 						"data-kg-receipt-count": String(receipt.floated.length),
-						// 票 `ui-systematic-fixes/03`（spec §3·2）：机器卡键只进悬停提示，正文里只有名字。
+						// 按 spec §3·2）：机器卡键只进悬停提示，正文里只有名字。
 						title: floatReceiptTitle(receipt.floated),
 						style: { fontSize: "12px", margin: "0 10px 6px", padding: "5px 8px", borderRadius: "4px", background: "var(--dsw-alias-bg-layer-2)" },
 					},
@@ -1498,9 +1482,9 @@ function Canvas({ model, layout, canvasStyle, selected, chainSet, frontierOrder,
 			state: model.stateOf(card.key),
 			box: layout.pos[card.key],
 			rank: frontierOrder.get(card.key) ?? null,
-			// 票 `rcb-build/02`：这一张在上端那批里排第几（反向前沿的顺序号；不在那批里＝`null`）。
+			// 这一张在上端那批里排第几（反向前沿的顺序号；不在那批里＝`null`）。
 			upperRank: upperOrder.get(card.key) ?? null,
-			// 票 08：这一张有几条 `prereq` 入边（**含「待核」**——「连一条前置箭头都没有」那条
+			// 这一张有几条 `prereq` 入边（**含「待核」**——「连一条前置箭头都没有」那条
 			// 假前沿读数就是按它算的）。它是**读数把手**（`data-*`），⛔ 不上屏、⛔ 不是逐卡标记。
 			incoming: model.incoming.get(card.key) ?? 0,
 			selected: selected === card.key,
@@ -1516,13 +1500,13 @@ function CardNode({ card, state, box, rank, upperRank, incoming, selected, onCha
 	if (box === undefined) return null;
 	const tone = KG_CARD_TONES[state] ?? KG_CARD_TONES.keep;
 	const opacity = selected ? KG_CHAIN_OPACITY.selected : onChain ? KG_CHAIN_OPACITY.chain : dimmed ? KG_CHAIN_OPACITY.other : 1;
-	// 票 `ui-systematic-fixes/03`（spec §3·2「机器 id 与路径只许进悬停提示」）：卡头那一行原来逐字印
+	// 按 spec §3·2「机器 id 与路径只许进悬停提示」）：卡头那一行原来逐字印
 	// `card.key`——那是**书内复合键**（`M1-01-01`，人拼不出来也记不住），正文只许印人读的那半：
 	// 卡名在下面标题行、顺序号在卡头；键只进**悬停提示**（`title`），⛔ 不占正文。
 	// ⚠️ 卡头那一行**仍然保留**（空着也占位）：`headPx` 是固定的一行高，抽掉整格会让没有顺序号的
 	// 卡把标题顶上去、同一行里的卡标题高低不齐。
 	// ⚠️ 与下沿的顺序号可以同时出现在同一张卡上（既没有前置、也没有后继的那张卡）。
-	const headText = [rank === null ? null : `轮到第 ${rank} 张`, upperRank === null ? null : `上端第 ${upperRank} 张`]
+	const headText = [rank === null ? null : `轮到第 ${rank} 张`, upperRank === null ? null : `最靠后：第 ${upperRank} 张`]
 		.filter((one) => one !== null)
 		.join("　");
 	return createElement(
@@ -1534,7 +1518,7 @@ function CardNode({ card, state, box, rank, upperRank, incoming, selected, onCha
 			"data-kg-row": String(box.row),
 			"data-kg-height": String(Math.round(box.height)),
 			"data-kg-incoming": String(incoming ?? 0),
-			// 票 `rcb-build/02`：上端顺序号的读数把手（空串＝不在反向前沿里，与 `data-kg-selected` 同形）。
+			// 上端顺序号的读数把手（空串＝不在反向前沿里，与 `data-kg-selected` 同形）。
 			"data-kg-upper-rank": upperRank === null ? "" : String(upperRank),
 			"data-kg-chain": onChain ? "1" : "0",
 			"data-kg-selected": selected ? "1" : "0",
@@ -1586,11 +1570,11 @@ function CardNode({ card, state, box, rank, upperRank, incoming, selected, onCha
  * ⛔ 第三轮删掉的「为什么轮到它／划掉的后果／一行来路」、第四轮删掉的「先要定：…」与「待核」
  * 两行**都不许回来**。
  *
- * ## 四档的差别**只剩动作键**（票 08 定三档；`rcb-build/02` 补上端；票 16 定四档）
+ * ## 四档的差别**只剩动作键**（定三档；读者认知边界那一轮 补上端；当时定四档）
  *
  * · **现在轮到**（`frontier`，下沿前沿）：`🗑 这部分不造进书里`（＝`不需要`）＋ `先不动它`；
  * · **上端**（`upper`，反向前沿）：**同一副两颗键**——`不需要` 是**范围轴**的判断，上端正是
- *   「这本书要不要覆盖它」的判断面（`rcb-build/02` 的 Acceptance：上端仍要能裁）；
+ *   「这本书要不要覆盖它」的判断面（读者认知边界那一轮 的 Acceptance：上端仍要能裁）；
  * · **还轮不到**（`keep`，中段）：**只有一颗 `关闭`**——点开能读详情，但这一格不支持裁决；
  *   **下沿那一半（`已经会`）仍只经图上那把划子**（`KG_SCRAPER`），对话框里不给第二个理由档；
  * · **已否**（`dropped`）：`↩ 放回来（要讲）`。
@@ -1627,12 +1611,12 @@ function Dialog({ card, state, busy, onDecide, onClose }) {
 	const keys = state === "dropped"
 		? [action(KG_DIALOG_KEYS.restore, () => onDecide(card.key, KG_VERDICTS.keep), { mark: "restore" })]
 		: state === "keep"
-			// 票 16：中段卡点开只读——这一颗只关框，⛔ 不发任何裁决（`close` 是唯一的动作键）。
+			// 中段卡点开只读——这一颗只关框，⛔ 不发任何裁决（`close` 是唯一的动作键）。
 			? [action(KG_DIALOG_KEYS.close, onClose, { mark: "close" })]
 			: [
-					// 票 `confirm-points-redesign-build/10`：框里这颗键走**「不需要」**那一档理由
+					// 框里这颗键走**「不需要」**那一档理由
 					// （本书不覆盖这个主题）；图上那把划子走**「已经会」**那一档。两条落**同一份**记录。
-					// 票 16：`frontier` 与 `upper`（两端前沿）共用这一副键——上端也是「范围」判断。
+					// `frontier` 与 `upper`（两端前沿）共用这一副键——上端也是「范围」判断。
 					action(KG_DIALOG_KEYS.drop, () => onDecide(card.key, KG_VERDICTS.drop, EXCLUSION_REASON_NOT_NEEDED), { mark: "drop" }),
 					action(KG_DIALOG_KEYS.hold, onClose, { mark: "hold" }),
 				];
@@ -1707,7 +1691,7 @@ function Dialog({ card, state, busy, onDecide, onClose }) {
 }
 
 // ⚠️ 这里原先有一行 `export const KG_KINDS = EDGE_KINDS;`（「本模块认识的边类」）——
-// 票 `ui-workflow-seam/04` **删掉了它**：全仓零消费者（取样：
+// 后来**删掉了它**：全仓零消费者（取样：
 // `grep -rn "KG_KINDS" src/ test/ dev/ scripts/ --include=*.js --include=*.mjs`，只剩声明那一行），
 // 而且它的注释与 `EDGE_KINDS` 在根级词表里的注释重复。留着一个零消费者的导出是
 // Speculative Generality——正是 `ADR-0044` 反复否掉的那个形状（「为将来加导出」）。

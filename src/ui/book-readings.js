@@ -1,5 +1,5 @@
 /**
- * 造书工作台 · 书侧读数：**全书汉字数**与**全书知识点条数**（票 `ui-display-redesign/09`）
+ * 造书工作台 · 书侧读数：**全书汉字数**与**全书知识点条数**
  *
  * 交付页那两句事实要印「3 章 · 约 4.2 万汉字 · 48 条知识点（按清单计）」，而这两个读数
  * 今天盘上**没有现成的**（`spec.md` §7 缺数据登记 1／6）：
@@ -15,7 +15,7 @@
  *   · {@link useBookReadings} —— **交付卡 `DeliveryCard` 的唯一取数口**：挂载后读一次章稿、
  *     读到就换成真读数，读不到停在「未知」。
  *
- * ⚠️ **它不是「两张卡共用的取数口」**（票 `ui-display-redesign/17` · 收口 review F3 订正）：
+ * ⚠️ **它不是「两张卡共用的取数口」**（收口 review F3 订正）：
  * 今天唯一的调用点是 `event-cards.js` 的 `DeliveryCard`（spec §2.11 交付页事实句与读数块）。
  * 终检卡 `FinalApprovalCard` **有意不消费**书侧读数——它的卡头事实句按 spec §2.10 第 2 块是
  * 「机器检查 · 文件对账 · AI 报告」三段（`finalApprovalFacts`），不含章节字数／知识点条数。
@@ -40,8 +40,10 @@
  *
  * · 汉字：`domain-rules.countHanzi`（全书唯一的汉字计数判据，与范例章 `goldMeasuredHanzi`
  *   同一条路）——数字、字母、标点、空白都不计。
- * · 章稿路径：`domain-rules.chapterRel(n)`（`工作区/chapter-NN.md`，`/textbook/file` 判 `preview`
- *   ⇒ 读得回来）。章号取 `meta.outline.chapters` 的 1..N（与 `chapterStatus` 同一份章单）。
+ * · 章稿路径：`ui/product-text.js` 的 `resolveProductRel({ kind:'chapter', n }, { contract })`
+ *   ——新书 `书稿/第NN章.md`、老书 `工作区/chapter-NN.md`（`/textbook/file` 两档都判 `preview`
+ *   ⇒ 读得回来）。本书签名由壳经 `contract` 递下来；缺省⇒解析器回退 `new`。
+ *   章号取 `meta.outline.chapters` 的 1..N（与 `chapterStatus` 同一份章单）。
  * · 知识点条数：合并件（`工作区/knowledge-map.json`，随 `/textbook/events` 下发的
  *   `knowledgeMap` 原文）里 `knowledgePoints[]` 的长度——**按清单计**，不减去人在图上划掉的
  *   （spec §2.11 那句事实句逐字写着「按清单计」）。形状读取走 `machine-product-folds.js` 的
@@ -58,7 +60,11 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { chapterRel, countHanzi } from "../domain-rules.js";
+// 章正文的 l
+// 路径取法归唯一取数口（`ui/product-text.js`）：老书 `工作区/chapter-NN.md`／新书 `书稿/第NN章.md`
+// 由**同一个解析器**回答（此前这里直接按 `chapterRel(n)` 缺省 `new` 读，老契约书因此字数落未知）。
+import { resolveProductRel } from "./product-text.js";
+import { countHanzi } from "../domain-rules.js";
 import { parseKnowledgeMapRaw } from "./machine-product-folds.js";
 
 /** 全书字数读不到时屏上那句（spec §7 登记 1 的失败态；⛔ 不写 0）。 */
@@ -150,11 +156,14 @@ export function deriveBookReadings({ meta = null, knowledgeMapText = null, chapt
  * @param {object} input
  * @param {number[]} input.chapterNumbers 1..N 章号
  * @param {(rel: string) => Promise<string>} input.readText 产物读取（生产＝`fetchText`）
+ * @param {'new'|'legacy'|undefined} [input.contract] 本书签名（老书传 `legacy`；缺省⇒解析器回退 `new`）
  * @returns {Promise<object>} 章号 → 正文（读到的章才有键）
  */
-async function readChapterTexts({ chapterNumbers, readText }) {
+async function readChapterTexts({ chapterNumbers, readText, contract }) {
 	const settled = await Promise.allSettled(
-		chapterNumbers.map((n) => Promise.resolve().then(() => readText(chapterRel(n)))),
+		chapterNumbers.map((n) =>
+			Promise.resolve().then(() => readText(resolveProductRel({ kind: "chapter", n }, { contract }))),
+		),
 	);
 	const texts = {};
 	settled.forEach((result, index) => {
@@ -173,19 +182,20 @@ async function readChapterTexts({ chapterNumbers, readText }) {
  * @param {object|null} [input.meta]
  * @param {string|null} [input.knowledgeMapText]
  * @param {(rel: string) => Promise<string>} input.readText
+ * @param {'new'|'legacy'|undefined} [input.contract] 本书签名（老书传 `legacy`；缺省⇒解析器回退 `new`）
  * @returns {Promise<object>} 同 {@link deriveBookReadings} 的读数对象
  */
-export async function loadBookReadings({ meta = null, knowledgeMapText = null, readText } = {}) {
+export async function loadBookReadings({ meta = null, knowledgeMapText = null, readText, contract } = {}) {
 	const chapterNumbers = bookChapterNumbers(meta);
 	if (chapterNumbers === null || typeof readText !== "function") {
 		return deriveBookReadings({ meta, knowledgeMapText, chapterTexts: null });
 	}
-	const chapterTexts = await readChapterTexts({ chapterNumbers, readText });
+	const chapterTexts = await readChapterTexts({ chapterNumbers, readText, contract });
 	return deriveBookReadings({ meta, knowledgeMapText, chapterTexts });
 }
 
 /**
- * **交付卡 `DeliveryCard` 的唯一取数口**（React hook；票 17 · 收口 review F3 订正：
+ * **交付卡 `DeliveryCard` 的唯一取数口**（React hook；当时·收口 review F3 订正：
  * 今天唯一调用点是交付卡，终检卡按 spec §2.10 不消费书侧读数——见文件头那一段）。
  *
  * 首帧：能同步算的立刻算（知识点条数来自随 payload 下发的合并件原文），章稿还没读回来
@@ -197,9 +207,11 @@ export async function loadBookReadings({ meta = null, knowledgeMapText = null, r
  * @param {object|null} [input.meta] 书级账本视图
  * @param {string|null} [input.knowledgeMapText] 合并件原文（随 `/textbook/events` 下发）
  * @param {(rel: string) => Promise<string>|null} [input.fetchText] 生产壳的产物读取；缺了就只出「未知」
+ * @param {'new'|'legacy'|undefined} [input.contract] 本书签名（壳递 `shapeReport?.contract`；
+ *   缺省⇒解析器回退 `new`——两档之外没有第三个答案）
  * @returns {object} 同 {@link deriveBookReadings} 的读数对象
  */
-export function useBookReadings({ meta = null, knowledgeMapText = null, fetchText = null } = {}) {
+export function useBookReadings({ meta = null, knowledgeMapText = null, fetchText = null, contract } = {}) {
 	const chapterNumbers = bookChapterNumbers(meta);
 	// 章单用**值**进依赖：meta 是每帧新对象，按引用依赖会让 effect 每帧重跑。
 	const chaptersKey = chapterNumbers === null ? "" : chapterNumbers.join(",");
@@ -211,15 +223,16 @@ export function useBookReadings({ meta = null, knowledgeMapText = null, fetchTex
 			return undefined;
 		}
 		let alive = true;
-		readChapterTexts({ chapterNumbers, readText: fetchText }).then((texts) => {
+		readChapterTexts({ chapterNumbers, readText: fetchText, contract }).then((texts) => {
 			if (alive) setChapterTexts(texts);
 		});
 		return () => {
 			alive = false;
 		};
-		// `chapterNumbers` 的身份每帧都变，按 `chaptersKey` 判「章单变了没有」。
+		// `chapterNumbers` 的身份每帧都变，按 `chaptersKey` 判「章单变了没有」；
+		// 本书签名变了（重挂之外极少见）也跟着重读——路径那一半由解析器决定。
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [chaptersKey, fetchText]);
+	}, [chaptersKey, fetchText, contract]);
 
 	return useMemo(
 		() => deriveBookReadings({ meta, knowledgeMapText, chapterTexts }),
@@ -283,4 +296,62 @@ export function bookReadingsFactSentence(readings) {
 	const chapters = readings?.chapters;
 	if (!Number.isSafeInteger(chapters) || chapters <= 0) return null;
 	return `${chapters} 章，${hanziReadingText(readings.hanzi)}，${knowledgePointsReadingText(readings.knowledgePoints)}。`;
+}
+
+// ── 交付四数的屏上口径（spec 不变量 8：机器出数，AI 只许引用）────────────────────
+//
+// 这一节只做**排版**：四数本身由服务端 `workflow/delivery-readings.js` 的 `deliveryReadings()`
+// 现算（`meta.delivery` 与 `textbook/ai-report` 那一笔的 `readings` 都是它的输出），
+// ⛔ 卡里不重算、⛔ 不另取一份账。
+
+/** 交付卡那块的抬头（说清这四个数是**机器**数的，不是 AI 报的）。 */
+export const DELIVERY_READINGS_LABEL = "机器读数（按账本现算）";
+
+/** 四数里的前三个印成一行（章数通过／未处置／blocked 章号）。 */
+export function deliveryReadingsSentence(delivery) {
+	if (delivery === null || typeof delivery !== "object" || Array.isArray(delivery)) return null;
+	const passed = Number.isSafeInteger(delivery.chaptersPassed) ? delivery.chaptersPassed : 0;
+	const open = Number.isSafeInteger(delivery.issuesOpen) ? delivery.issuesOpen : 0;
+	const blocked = Array.isArray(delivery.chaptersBlocked) ? delivery.chaptersBlocked : [];
+	const blockedText =
+		blocked.length === 0
+			? "没有 blocked 的章"
+			: `${blocked.length} 章 blocked（第 ${blocked.map((row) => row?.chapter).filter((n) => Number.isSafeInteger(n)).join("、")} 章）`;
+	return `${passed} 章通过 · ${open} 条未处置 · ${blockedText}`;
+}
+
+/** 第四个：交付物在盘上几项、逐行点名（清单只认 `产物清单.json` 里 `deliverable:true` 的行）。 */
+export function deliverablesSentence(delivery) {
+	const rows = Array.isArray(delivery?.deliverables) ? delivery.deliverables : [];
+	if (rows.length === 0) return null;
+	const present = rows.filter((row) => row?.exists === true).length;
+	const detail = rows
+		.map((row) => `${row?.role || row?.path || "?"} ${row?.exists === true ? "✅" : "❌"}`)
+		.join("、");
+	return `交付物 ${present}/${rows.length} 在盘上：${detail}`;
+}
+
+/**
+ * AI 报告正文里所有「N 章」的 N（按出现顺序，含重复）。
+ * ⚠️ 这是**文字面**的扫描，不是「AI 自报的通过章数」的语义解析：`28 章` 可能指全书章数。
+ * 机器只把两个数并排（见 {@link aiSelfReportConflictLine}），⛔ 不改正文、⛔ 不判撒谎。
+ */
+export function aiSelfReportedChapters(aiReport) {
+	if (typeof aiReport !== "string" || aiReport === "") return [];
+	return [...aiReport.matchAll(/(\d+)\s*章/gu)].map((match) => Number(match[1])).filter((n) => Number.isSafeInteger(n));
+}
+
+/**
+ * AI 自报的那个数与机器账不一致时，交付面那一行红字；一致／认不出／机器没有读数 ⇒ `null`。
+ *
+ * @param {string|null|undefined} aiReport AI 自查报告正文
+ * @param {object|null|undefined} delivery `deliveryReadings()` 的四数
+ * @returns {string|null} 形如 `AI 自报 24 章，机器账 1 章`
+ */
+export function aiSelfReportConflictLine(aiReport, delivery) {
+	const passed = delivery?.chaptersPassed;
+	if (!Number.isSafeInteger(passed) || passed < 0) return null;
+	const reported = aiSelfReportedChapters(aiReport).find((n) => n !== passed);
+	if (reported === undefined) return null;
+	return `AI 自报 ${reported} 章，机器账 ${passed} 章`;
 }

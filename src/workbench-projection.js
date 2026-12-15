@@ -12,7 +12,7 @@
  * malformed 属预期 source 结果（resolve 并提交结构化错误），not-found/not-owned 属预期身份
  * 失效（在 clear commit 之后 resolve，不显示读取错误），非法参数属 programmer error（throw）。
  *
- * ## 票 `ui-systematic-fixes/06` 的两件事
+ * ## 当时的两件事
  *
  * 1. **身份失效有个出口**（用户故事 24）。not-found/not-owned 那条路按 ADR-0021 决策 13/16
  *    清身份、重新发现、**不留读取错误**——于是界面上从前一个字都没有。这里加一个**注入回调**
@@ -30,13 +30,13 @@
  *      （`test-workbench-projection.mjs` 的 `assert.deepEqual(call.options, { headers: … })` 不在
  *      本票射程内），加 `AbortController` 的 `signal` 会当场把它判红。所以这里只放弃回包、
  *      **不真断连接**——迟到的那一份由 epoch 挡住，写不进新身份（决策 10）。这是**有意的降级**，
- *      窄处写在票 06 的 `## Answer` 与 `docs/测试信任边界.md`。
+ *      窄处写在当时的 `## Answer` 与 `docs/测试信任边界.md`。
  *    · **在飞的轮询有上限**（`POLL_STUCK_MS`）：一轮超过 60 秒还没落地（注入的 source 不理会上限、
  *      或环境里根本没有定时器）⇒ 视为挂死，下一轮照常起飞；旧的那一轮由 epoch 挡住。
  *      **单飞照旧**（决策 10）：没超上限时第二个 tick 仍然直接返回。
  *    `now` 可注入（默认 `Date.now`）：判据拿它把 60 秒那一格走到，⛔ 不真等。
  *
- * ## 票 `ui-systematic-fixes/13`：接管另一本也要有信号（ADR-0021 决策 13 修订）
+ * ##：接管另一本也要有信号（ADR-0021 决策 13 修订）
  *
  * 身份失效后 `discoverAndReadCore` 会按**既有发现顺序**接管同会话的另一本——`readCore` 成功
  * 那条路从前只把 `onIdentityLost(null)` 送出去，壳因此**分不出**「清空回空态」与「换了一本」，
@@ -50,13 +50,16 @@
  *
  * 三条边界（⛔ 都不是可选项）：
  *   · **不改发现顺序、不拦接管**：ADR-0021 决策 13 的「按既有顺序选择当前书」一个字没动，
- *     这里只加可观察性（裁决是「告知（不拦）」，见票 13）。
+ *     这里只加可观察性（裁决是「告知（不拦）」，见那一轮）。
  *   · **只送「机器替你做主」的那一帧**：初始发现、显式 `refresh()`／`selectProject(...)`
  *     （用户自己点的那条路）都不送——否则「用户点了一下」也会被说成「机器换了一本」。
  *   · **不进 snapshot**：理由与 `onIdentityLost` 同一条（`test-ui-state-gallery-shape.mjs`
  *     逐字段比夹具录下的顶层键集，多一个键＝每一份录制基线当场过期）。也不加第 7 个公开方法。
  *     ⛔ 文案不在这一层（ADR-0021 决策 16）：这里只送**事实**。
  */
+
+// 通用对象判据从零依赖叶子取（同形不同名的抄件已清）。
+import { isPlainObject } from './plain-object.js'
 
 const POLL_INTERVAL_MS = 2000
 /** 预期身份失效：当前书被删或不再属于本会话，两类走同一条失效路径（ADR-0021 决策 13/16）。 */
@@ -94,14 +97,10 @@ function malformed(message) {
   return projectionFailure('malformed', message)
 }
 
-function isRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 /** HTTP JSON 是无环数据；提交时递归复制再深冻结，公开 snapshot 就不会别名 source 或内部状态。 */
 function stableValue(value) {
   if (Array.isArray(value)) return Object.freeze(value.map(stableValue))
-  if (!isRecord(value)) return value
+  if (!isPlainObject(value)) return value
   const copy = {}
   for (const [key, item] of Object.entries(value)) copy[key] = stableValue(item)
   return Object.freeze(copy)
@@ -113,8 +112,8 @@ function stableValue(value) {
  */
 function sameValue(a, b) {
   if (a === b) return true
-  if (!isRecord(a) && !Array.isArray(a)) return a === b
-  if (!isRecord(b) && !Array.isArray(b)) return b === a
+  if (!isPlainObject(a) && !Array.isArray(a)) return a === b
+  if (!isPlainObject(b) && !Array.isArray(b)) return b === a
   if (Array.isArray(a) !== Array.isArray(b)) return false
   if (Array.isArray(a)) {
     if (a.length !== b.length) return false
@@ -154,11 +153,11 @@ function readyResource(data) {
 }
 
 function normalizeProjects(payload) {
-  if (!isRecord(payload) || !Array.isArray(payload.projects)) {
+  if (!isPlainObject(payload) || !Array.isArray(payload.projects)) {
     throw malformed('projects 响应形状不合法')
   }
   for (const project of payload.projects) {
-    if (!isRecord(project) || typeof project.id !== 'string' || project.id === '') {
+    if (!isPlainObject(project) || typeof project.id !== 'string' || project.id === '') {
       throw malformed('projects 响应包含非法 project')
     }
   }
@@ -178,7 +177,7 @@ function listOrEmpty(payload, key, label) {
  * 空 delta 自然保留当前 cursor。cursor 一律从合并后的最后一条事件派生。
  */
 function normalizeCore(payload, { base = null, delta = false } = {}) {
-  if (!isRecord(payload) || !isRecord(payload.meta) || !Array.isArray(payload.events)) {
+  if (!isPlainObject(payload) || !isPlainObject(payload.meta) || !Array.isArray(payload.events)) {
     throw malformed('events 响应的 meta/events 形状不合法')
   }
   if (payload.dir !== undefined && payload.dir !== null && typeof payload.dir !== 'string') {
@@ -198,7 +197,7 @@ function normalizeCore(payload, { base = null, delta = false } = {}) {
   ) {
     throw malformed('events 响应的 knowledgeMapExclusions 必须是字符串')
   }
-  // 票 `reader-cognition-boundary-build/09`：回卷原件的原文（站 2 那一栏缺口的唯一新输入）。
+  // 回卷原件的原文（站 2 那一栏缺口的唯一新输入）。
   // 与 `knowledgeMapExclusions` 同一条路、同一档形状检查（⛔ 不静默把坏形状读成「没有回卷」）。
   if (
     payload.readerQuestionnaireReturn !== undefined &&
@@ -224,7 +223,7 @@ function normalizeCore(payload, { base = null, delta = false } = {}) {
 
   const incoming = payload.events
   for (const event of incoming) {
-    if (!isRecord(event) || !Number.isSafeInteger(event.seq) || event.seq < 0) {
+    if (!isPlainObject(event) || !Number.isSafeInteger(event.seq) || event.seq < 0) {
       throw malformed('events 响应包含非法事件或 cursor')
     }
   }
@@ -245,11 +244,11 @@ function normalizeCore(payload, { base = null, delta = false } = {}) {
       reviews: listOrEmpty(payload, 'pendingReviews', 'events.pendingReviews'),
     },
     knowledgeMap: typeof payload.knowledgeMap === 'string' ? payload.knowledgeMap : null,
-    // 那份**人的裁决产物**原文（`工作区/knowledge-map-exclusions.json`，票 `knowledge-graph-build/09`）：
+    // 那份**人的裁决产物**原文（`工作区/knowledge-map-exclusions.json`，那一轮）：
     // 与 `knowledgeMap` 同一条路（不经 `/textbook/file`），null ＝「这本书上还没有裁决」。
     knowledgeMapExclusions:
       typeof payload.knowledgeMapExclusions === 'string' ? payload.knowledgeMapExclusions : null,
-    // 书夹里那份**回卷原件**的原文（`工作区/读者情况回卷.md`，票 `reader-cognition-boundary-build/09`）：
+    // 书夹里那份**回卷原件**的原文（`工作区/读者情况回卷.md`，那一轮）：
     // 与上面那份同一条路（不经 `/textbook/file`），null ＝「这本书还没有回卷」——
     // 站 2 那一栏「缺口」据它 ＋ 合并件的 `readerSlices` ＋ 剔除记录**现算**（⛔ 不落第二份）。
     readerQuestionnaireReturn:
@@ -265,7 +264,7 @@ function normalizeCore(payload, { base = null, delta = false } = {}) {
     // 所以服务端**没有这一格**时要读成 `undefined`（＝还没读到 ⇒ 照旧放行），**不是** `null`：
     // 判成 `null` 就是让卡断言「这一稿的检查记录还没出来」——那是关于**文件**的断言，
     // 而客户端此刻并不知道（老宿主／半更新时这一格就是缺的），两颗键于是又灰回去，
-    // 正是票 `gold-finalize-blocked/01` 那个形状。上面几格用 `?? null` 是因为它们只影响显示。
+    // 正是那一轮那个形状。上面几格用 `?? null` 是因为它们只影响显示。
     goldAudit:
       payload.goldAudit === undefined
         ? undefined
@@ -290,22 +289,22 @@ function normalizeCore(payload, { base = null, delta = false } = {}) {
 }
 
 function normalizeWork(payload) {
-  if (!isRecord(payload) || !Array.isArray(payload.files)) {
+  if (!isPlainObject(payload) || !Array.isArray(payload.files)) {
     throw malformed('work 响应形状不合法')
   }
   return { files: payload.files }
 }
 
 function normalizeProcess(payload) {
-  if (!isRecord(payload) || !Array.isArray(payload.segments)) {
+  if (!isPlainObject(payload) || !Array.isArray(payload.segments)) {
     throw malformed('process 响应形状不合法')
   }
-  // 票 `demo-channel-full/05`：`/textbook/process` 早就随这一路下发 `shape`（两份表的对账视图：
+  // `/textbook/process` 早就随这一路下发 `shape`（两份表的对账视图：
   // 「应当有什么」的清单行数 ／「实际有什么」的登记行数 ／ 缺件与多件逐条），而壳那一侧
   // **一个字都没读它**——于是「这本书缺了哪几件产物」在界面上没有出口。
   // ⚠️ 这里**只做形状归一、不做判定**：不是对象就归一成 `null`（老书没有清单、或读侧兜底返回
   // `null` 时都走这一格），判定（缺件怎么算）仍在 `domain-rules.reconcileManifestRows` 那一处。
-  return { segments: payload.segments, shape: isRecord(payload.shape) ? payload.shape : null }
+  return { segments: payload.segments, shape: isPlainObject(payload.shape) ? payload.shape : null }
 }
 
 function classifyHttpFailure(status, message) {
@@ -388,7 +387,7 @@ async function readJsonResponse(fetchNow, url, pathname) {
   const status = Number.isSafeInteger(response.status) ? response.status : null
   if (!response.ok) {
     const message =
-      isRecord(payload) && typeof payload.error === 'string' && payload.error !== ''
+      isPlainObject(payload) && typeof payload.error === 'string' && payload.error !== ''
         ? payload.error
         : `HTTP ${status ?? '错误'}`
     throw classifyHttpFailure(status, message)
@@ -521,7 +520,7 @@ export function createBookProjection({
   }
 
   /**
-   * 把「机器替你做主，换了一本」这件事送出去（⛔ 不进 snapshot，见文件头票 13 那一节）。
+   * 把「机器替你做主，换了一本」这件事送出去（⛔ 不进 snapshot，见文件头那一轮那一节）。
    *
    * `name` 取**刚读回来那一份 core 的 `meta.name`**（屏上「📖 X」印的同一格），core 没给才退回
    * 书单里那一本的 `name`；两边都没有就是空串——壳那一侧要拼一句人话，⛔ 不许它自己猜、
@@ -665,7 +664,7 @@ export function createBookProjection({
       typeof error?.projectionKind === 'string' ? error.projectionKind : 'transport'
     if (channel !== 'projects' && IDENTITY_FAILURE_KINDS.has(kind)) {
       // 先把「哪一本、为什么」记下来再清身份：清完之后 `projectId` 就没了，而壳那一侧要能说
-      // 出一句人话（票 06 第 2 条：今天这里一个字都没有）。
+      // 出一句人话（第 2 条：今天这里一个字都没有）。
       const lost = Object.freeze({
         projectId: token.guard.projectId,
         kind,
@@ -733,7 +732,7 @@ export function createBookProjection({
       return false
     }
     commit({ core: readyResource(data) })
-    // 读回了这一本 ⇒ 身份又落定了：把「刚才那本打不开」那句告知撤掉（票 06）。
+    // 读回了这一本 ⇒ 身份又落定了：把「刚才那本打不开」那句告知撤掉。
     reportIdentityLost(null)
     return true
   }
@@ -771,7 +770,7 @@ export function createBookProjection({
     const discovered = await readProjects({ discover: true, exclude })
     if (!discovered) return
     if (!(await readCore('full'))) return
-    // 票 `ui-systematic-fixes/13`：`exclude` 非空 ⇒ 这一趟是**刚失效那一本的重新发现**，
+    // `exclude` 非空 ⇒ 这一趟是**刚失效那一本的重新发现**，
     // 真读回来另一本才算「接管发生」。初始发现（exclude 为 null）与轮询走的那条路不送。
     if (exclude !== null) reportIdentityTakeover({ from: exclude, to: state.projectId })
     startSidecars()
@@ -798,7 +797,7 @@ export function createBookProjection({
     if (nextProjectId === null) {
       clearBookState()
       publish()
-      // 显式清空（删书/换台）：那句「刚才那本打不开」跟着退场（票 06）。
+      // 显式清空（删书/换台）：那句「刚才那本打不开」跟着退场。
       reportIdentityLost(null)
       // clear 立即 resolve：不等待重新发现，随后 refresh() 才重新发现。
       return Promise.resolve(snapshotRef)
@@ -818,7 +817,7 @@ export function createBookProjection({
 
   function pollTick() {
     // 单飞照旧（决策 10）：一轮在飞时，后续 tick 直接返回。
-    // ⚠️ 但**不许永久**返回（票 06）：上一轮超过 `POLL_STUCK_MS` 还没落地 ⇒ 它已经挂死了，
+    // ⚠️ 但**不许永久**返回：上一轮超过 `POLL_STUCK_MS` 还没落地 ⇒ 它已经挂死了，
     // 这一轮照常起飞；旧那一轮的回包由 epoch 挡住（决策 10），落地也写不进任何 resource。
     if (pollInFlight !== 0 && now() - pollStartedAt < POLL_STUCK_MS) return
     const seq = (pollSeq += 1)

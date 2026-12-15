@@ -1,5 +1,5 @@
 /**
- * 造书工作台 · 状态存储（engine 内部子模块 3/4，票 `depth-review-2026-10/10`）
+ * 造书工作台 · 状态存储（engine 内部子模块 3/4，那一轮）
  *
  * 本簇是**状态的读写与落盘**：内存缓存、延迟批量写盘，以及 ADR-0016 决策 2 定的四个写入口
  * （`updateMeta` / `createMeta` / `appendEvent` / `rollbackLedger` 里前三个在本模块、第四个也在本模块）。
@@ -37,7 +37,7 @@ export function assertSessionOwned(projectId, sessionId) {
  *  - writeMeta 只更新内存 + 标记脏，setImmediate 收口批量写盘；
  *  - flushMeta 在 setImmediate 与每次 HTTP 响应边界同步落盘并清缓存，
  *    保证外部直读 project.json（工作台/测试）始终看到最新状态；
- *    ⚠️ 那个 HTTP 边界是 `sendJson`，票 `deep-module-scan/11` 起它住在 `src/workflow.js`
+ *    ⚠️ 那个 HTTP 边界是 `sendJson`，从那一轮起它住在 `src/workflow.js`
  *    （**引擎从此不认识 `res`**）——「回包前 flush」这条不变量由那边调用本函数兑现。
  *  - timeline.jsonl 事件账本仍逐条同步追加，不受影响。 */
 const metaCache = new Map() // projectId -> 最近一次读/写的深拷贝
@@ -47,24 +47,51 @@ const metaDirty = new Set() // projectId -> 待落盘
 let metaFlushHandle = null
 
 
-export function readMeta(projectId) {
-  const cached = metaCache.get(projectId)
-  if (cached !== undefined) return structuredClone(cached)
+/** 磁盘那一份（**不碰缓存**）——`readMeta` 与 `peekMeta` 共用的唯一解析。 */
+function readMetaFromDisk(projectId) {
   const path = metaPath(projectId)
   if (!existsSync(path)) return null
   try {
-    const meta = JSON.parse(readFileSync(path, 'utf8'))
-    metaCache.set(projectId, meta)
-    return structuredClone(meta) // 与命中路径同语义：调用方拿到独立拷贝，缓存私有副本不受污染
+    return JSON.parse(readFileSync(path, 'utf8'))
   } catch (error) {
     throw new Error(`textbook: corrupt project meta ${projectId}: ${String(error)}`)
   }
 }
 
+export function readMeta(projectId) {
+  const cached = metaCache.get(projectId)
+  if (cached !== undefined) return structuredClone(cached)
+  const meta = readMetaFromDisk(projectId)
+  if (meta === null) return null
+  metaCache.set(projectId, meta)
+  return structuredClone(meta) // 与命中路径同语义：调用方拿到独立拷贝，缓存私有副本不受污染
+}
+
+
+/**
+ * 只读一眼 meta，**不把这一格种进缓存**（那一轮续）。
+ *
+ * 为什么需要它：`readMeta` 命中磁盘时会把结果**缓存**起来，而缓存是「本进程里最新」的那一份。
+ * 测试夹具里到处是「直接写 `project.json` 摆事实」（`writeMetaFile` 那一族），它们绕过 store ⇒
+ * 一次只为读一个开关而做的 `readMeta` 会先把**写之前**那份种进缓存，之后每一处读都拿到旧值。
+ * 生产路径没有这种直写（写一律走 `updateMeta`），所以这不是线上问题；但「读一眼旗标」不该顺带
+ * 改变别人下一次读到的世界。
+ *
+ * 语义与 `readMeta` 同源、只是不写缓存：缓存命中 ⇒ 返回缓存（**含尚未落盘的改动**）；
+ * 缓存空 ⇒ 读磁盘（缓存空等价于没有待写，见 `flushMeta` 的清缓存口径）。
+ *
+ * @param {string} projectId
+ * @returns {object|null}
+ */
+export function peekMeta(projectId) {
+  const cached = metaCache.get(projectId)
+  if (cached !== undefined) return structuredClone(cached)
+  return readMetaFromDisk(projectId)
+}
+
 
 /** 把缓存里待写的 project.json 全部同步落盘，然后清空缓存（幂等，无脏可写时是空转）。
- *  清空缓存是刻意的：每次 HTTP 响应后缓存归零（那个 HTTP 边界见 `sendJson`，票 `deep-module-scan/11`
- *  起住在 `src/workflow.js`），工作流外的 project.json 直写/直读，
+ *  清空缓存是刻意的：每次 HTTP 响应后缓存归零（那个 HTTP 边界见 `sendJson`，那一轮起住在 `src/workflow.js`），工作流外的 project.json 直写/直读，
  *  下一次读一定命中磁盘最新——这是工作台/测试依赖的契约。
  *  落盘失败的 project 例外：保留副本 + 脏标记，下次 flush 重试（写本地 project.json 失败极罕见）。 */
 export function flushMeta() {
@@ -91,7 +118,7 @@ export function flushMeta() {
 /** 底层写入：只更新内存 + 标脏，落盘交给 setImmediate 与 HTTP 响应边界（`sendJson`，见上）。
  *  ⚠️ 它**导出到本 store 模块，但绝不上 engine 的导出面**（ADR-0016 决策 2）：对外只认
  *  updateMeta / createMeta / appendEvent / rollbackLedger 这四个入口——别处的「整份写回」
- *  正是票 02 的根因（写回一份旧状态会把旧账高一起带回来）。
+ *  正是当时的根因（写回一份旧状态会把旧账高一起带回来）。
  *
  *  ⚠️ **「store 之外」与「engine 导出面之外」是两件事，本条判据两条都要占**：
  *  · 本模块**必须**导出它——`appendEvent` 住在 `engine.js`，是 `eventCount` 与
@@ -114,7 +141,7 @@ export function writeMeta(meta) {
  * 为什么要有它：原先的习惯是「先读一份状态 → 中途往账本记了一笔 → 再把手里那份**旧**状态整份写回去」。
  * 状态是内存缓存 + 延迟落盘，读优先命中缓存，所以写回旧状态不只覆盖磁盘，**同一瞬间的下一次读也拿到旧值**
  * ——账高被带回旧值，下一笔事件的序号于是重号或回退，前端「给我序号大于 N 的」增量拉取再也拉不到新事件
- * （票 timeline-seq-integrity/02 的根因）。收成单一入口后，「旧状态写回」这个形状在结构上不再可能。
+ * （当时的根因）。收成单一入口后，「旧状态写回」这个形状在结构上不再可能。
  *
  * **账高（`eventCount`）与「最后动静时刻」（`updatedAt`）只归「记一笔」（appendEvent）所有**：
  * 改法里对这两个字段的任何改动一律丢弃（还原成写入前那份）。合法回退要「把账高调小」，

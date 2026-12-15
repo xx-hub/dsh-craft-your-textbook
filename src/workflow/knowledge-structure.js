@@ -1,6 +1,6 @@
 /**
- * 「知识结构.md」——**章级切片**的确定性派生件（票 `.scratch/chapter-teaching-handbook/issues/05`；
- * 口径见 `spec.md` §7 票 05）。
+ * 「知识结构.md」——**章级切片**的确定性派生件（git 历史里那一轮的收口记录；
+ * 口径见 `spec.md` §7 那一轮）。
  *
  * ## 它是什么
  *
@@ -21,7 +21,7 @@
  *   ⛔ 不剪人划掉的知识点（保留并挂 `NOT_IN_BOOK_MARK`，与知识链那一节同口径）；
  *   ⛔ 不碰 `book.md` 的拼装；⛔ 不把「哪条先修真讲过」写成判断（只抄图上的边与 `reason`）。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * ① **章归属与章内序只有一个读数**：`outline.chapters[].points` 的数组下标；「哪条知识点归第几章」
  *    走覆盖闸门同一把尺子 `normalizeKnowledgePointTitle`。points 写成同义改写／加编号时本模块
@@ -35,27 +35,22 @@
 
 import { writeFileSync, existsSync, readFileSync } from 'node:fs'
 
-import { MANIFEST_FILE_NAME, NOT_IN_BOOK_MARK, normalizeKnowledgePointTitle, productFamilyPath } from '../domain-rules.js'
-import { workFile } from './engine/paths.js'
+import { MANIFEST_FILE_NAME, NOT_IN_BOOK_MARK, knowledgeRel, normalizeKnowledgePointTitle, productFamilyPath } from '../domain-rules.js'
+import { contract, ensureDeliverableDir, knowledgePath, workFile } from './engine/paths.js'
 import { chapterPointIndex } from './cross-audit-ledger.js'
+import { isPlainObject } from '../plain-object.js'
+import { isNonEmptyText } from '../plain-text.js'
 import { readCoverageCollection } from './knowledge-map-exclusions.js'
 
 /** 这一份的书夹相对路径（**从产物清单派生**，⛔ 不手写第二份）。 */
 export const KNOWLEDGE_STRUCTURE_REL = productFamilyPath('知识结构')
 
-/** 文件名（`workFile` 的第二参；与上面那份路径同源，从它切出来）。 */
-export const KNOWLEDGE_STRUCTURE_NAME = KNOWLEDGE_STRUCTURE_REL.split('/').at(-1)
-
 /** 顶部那句「怎么用」——给 AI 老师看的，一句话。 */
 export const KNOWLEDGE_STRUCTURE_LEAD = '> 怎么用这份文件：给 AI 老师备课时**先看结构、再读正文**——'
   + '先按章找到这一章的知识点与先修，再回正文看它们怎么讲。'
 
-function nonEmptyText(value) {
-  return typeof value === 'string' && value.trim() !== ''
-}
-
 function textOf(value) {
-  return nonEmptyText(value) ? value.trim().replace(/\s+/g, ' ') : ''
+  return isNonEmptyText(value) ? value.trim().replace(/\s+/g, ' ') : ''
 }
 
 /** `reason` 只取一句摘要（原句可能很长；⛔ 这不是字数阈值，只是排版上的摘要）。 */
@@ -93,7 +88,7 @@ function prereqIn(edges) {
   const byTo = new Map()
   for (const edge of Array.isArray(edges) ? edges : []) {
     if (typeof edge !== 'object' || edge === null || Array.isArray(edge)) continue
-    if (edge.kind !== 'prereq' || !nonEmptyText(edge.from) || !nonEmptyText(edge.to)) continue
+    if (edge.kind !== 'prereq' || !isNonEmptyText(edge.from) || !isNonEmptyText(edge.to)) continue
     if (!byTo.has(edge.to)) byTo.set(edge.to, [])
     byTo.get(edge.to).push(edge)
   }
@@ -113,7 +108,7 @@ function pointIdentity(point, fallbackTitle = '') {
 
 /** 那张卡被哪几章认领（升序章号）；认不出返回空数组。 */
 function claimChapters(card, index) {
-  const key = nonEmptyText(card?.name) ? normalizeKnowledgePointTitle(card.name) : ''
+  const key = isNonEmptyText(card?.name) ? normalizeKnowledgePointTitle(card.name) : ''
   if (key === '') return []
   const chapters = []
   for (const chapter of index) {
@@ -130,14 +125,14 @@ function claimChapters(card, index) {
  * @returns {{text: string, readings: {chapters: number, points: number, cards: number, unclaimed: number, missingCard: number}}}
  */
 export function renderKnowledgeStructure(input = {}) {
-  const map = typeof input.map === 'object' && input.map !== null && !Array.isArray(input.map) ? input.map : {}
+  const map = isPlainObject(input.map) ? input.map : {}
   const points = Array.isArray(map.knowledgePoints) ? map.knowledgePoints : []
   const cards = Array.isArray(map.cards) ? map.cards : []
   const edges = Array.isArray(map.edges) ? map.edges : []
   const chapters = Array.isArray(input.chapters) ? input.chapters : []
   const excludedKeys = new Set(
     (Array.isArray(input.exclusions) ? input.exclusions : [])
-      .map((item) => (nonEmptyText(item?.key) ? item.key : ''))
+      .map((item) => (isNonEmptyText(item?.key) ? item.key : ''))
       .filter((key) => key !== ''),
   )
   const pointByName = pointsByName(points)
@@ -146,18 +141,18 @@ export function renderKnowledgeStructure(input = {}) {
   const chapterIndex = chapterPointIndex(chapters)
   const byCardKey = new Map()
   for (const card of cards) {
-    if (typeof card === 'object' && card !== null && nonEmptyText(card.key) && !byCardKey.has(card.key)) byCardKey.set(card.key, card)
+    if (typeof card === 'object' && card !== null && isNonEmptyText(card.key) && !byCardKey.has(card.key)) byCardKey.set(card.key, card)
   }
 
   const identityOfPoint = (point, fallbackTitle) => {
     const card = cardByName.get(normalizeKnowledgePointTitle(point?.title ?? fallbackTitle))
-    const suffix = nonEmptyText(card?.key) && excludedKeys.has(card.key) ? `（${NOT_IN_BOOK_MARK}）` : ''
+    const suffix = isNonEmptyText(card?.key) && excludedKeys.has(card.key) ? `（${NOT_IN_BOOK_MARK}）` : ''
     return `${pointIdentity(point, fallbackTitle)}${suffix}`
   }
 
   /** 一张卡的先修读数：第 1 层详给（名字＋id＋reason＋章号），更远的只给章号。 */
   const prereqLinesOf = (card) => {
-    if (card === undefined || !nonEmptyText(card.key)) return { direct: [], deeper: [] }
+    if (card === undefined || !isNonEmptyText(card.key)) return { direct: [], deeper: [] }
     const direct = []
     const deeperChapters = new Set()
     const seen = new Set([card.key])
@@ -165,14 +160,14 @@ export function renderKnowledgeStructure(input = {}) {
     for (const edge of prereqByTo.get(card.key) ?? []) queue.push({ key: edge.from, edge, distance: 1 })
     while (queue.length > 0) {
       const current = queue.shift()
-      if (!nonEmptyText(current.key) || seen.has(current.key)) continue
+      if (!isNonEmptyText(current.key) || seen.has(current.key)) continue
       seen.add(current.key)
       const upstream = byCardKey.get(current.key)
       if (upstream === undefined) continue
       const point = pointByName.get(normalizeKnowledgePointTitle(upstream.name))
       const chapterNumbers = claimChapters(upstream, chapterIndex)
       if (current.distance === 1) {
-        const id = textOf(point?.id) || (nonEmptyText(upstream.key) ? upstream.key : '')
+        const id = textOf(point?.id) || (isNonEmptyText(upstream.key) ? upstream.key : '')
         const mark = excludedKeys.has(upstream.key) ? `（${NOT_IN_BOOK_MARK}）` : ''
         const head = `${textOf(upstream.name)}${id === '' ? '' : `（\`${id}\`）`}${mark}`
         const reason = reasonSummary(current.edge?.reason)
@@ -219,7 +214,7 @@ export function renderKnowledgeStructure(input = {}) {
       const key = normalizeKnowledgePointTitle(rawPoint)
       const point = pointByName.get(key)
       const card = cardByName.get(key)
-      if (point !== undefined && nonEmptyText(point.id)) claimedIds.add(point.id)
+      if (point !== undefined && isNonEmptyText(point.id)) claimedIds.add(point.id)
       lines.push(`- 知识点：${point === undefined ? `${textOf(rawPoint)}（图上没有同名知识点）` : identityOfPoint(point, textOf(rawPoint))}`)
       readings.unclaimed += point === undefined ? 1 : 0
       if (card === undefined && point !== undefined) readings.missingCard += 1
@@ -228,7 +223,7 @@ export function renderKnowledgeStructure(input = {}) {
   }
 
   // 没被任何章节认领的知识点也要有落点：它们的 id 至少要出现一次（判据「漏一条即红」）。
-  const unassigned = points.filter((point) => !nonEmptyText(point?.id) || !claimedIds.has(point.id))
+  const unassigned = points.filter((point) => !isNonEmptyText(point?.id) || !claimedIds.has(point.id))
   if (unassigned.length > 0) {
     lines.push('', '## 未归章的知识点（`outline.md` 的 points 没有认领）', '')
     for (const point of unassigned) {
@@ -251,29 +246,32 @@ export function writeKnowledgeStructure(projectId, meta = null) {
   // 老书的 `产物清单.json` 是建档那一刻的「应当有什么」，里面**没有这一族**。
   // ⇒ 不能给它们凭空写一份：盘上多出来的件会以「多件」身份把形状对账弄红（见 `book-shape.js`）。
   // 建档时由新的族表写进清单的书才会走到下面这一支。
+  // 这一族的落点按**签名**（新契约 `书稿/知识结构.md`）。
+  const rel = knowledgeRel(contract(projectId) ?? 'legacy')
   const manifestPath = workFile(projectId, MANIFEST_FILE_NAME)
   if (!existsSync(manifestPath)) {
-    return { written: false, rel: KNOWLEDGE_STRUCTURE_REL, chapterCount: 0, readings: null, reason: `没有 ${MANIFEST_FILE_NAME}（老书路径）` }
+    return { written: false, rel, chapterCount: 0, readings: null, reason: `没有 ${MANIFEST_FILE_NAME}（老书路径）` }
   }
   let declared = false
   try {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-    declared = Array.isArray(manifest?.rows) && manifest.rows.some((row) => row?.path === KNOWLEDGE_STRUCTURE_REL)
+    declared = Array.isArray(manifest?.rows) && manifest.rows.some((row) => row?.path === rel)
   } catch {
     declared = false
   }
   if (!declared) {
-    return { written: false, rel: KNOWLEDGE_STRUCTURE_REL, chapterCount: 0, readings: null, reason: `${MANIFEST_FILE_NAME} 没有声明这一族（老书不补）` }
+    return { written: false, rel, chapterCount: 0, readings: null, reason: `${MANIFEST_FILE_NAME} 没有声明这一族（老书不补）` }
   }
   const collection = readCoverageCollection(projectId)
   if (collection.merged === null || !Array.isArray(collection.merged?.knowledgePoints) || collection.merged.knowledgePoints.length === 0) {
-    return { written: false, rel: KNOWLEDGE_STRUCTURE_REL, chapterCount: 0, readings: null, reason: '知识地图合并件不在或没有 knowledgePoints' }
+    return { written: false, rel, chapterCount: 0, readings: null, reason: '知识地图合并件不在或没有 knowledgePoints' }
   }
   const chapters = Array.isArray(meta?.outline?.chapters) ? meta.outline.chapters : []
   if (chapters.length === 0) {
-    return { written: false, rel: KNOWLEDGE_STRUCTURE_REL, chapterCount: 0, readings: null, reason: 'outline 没有章节清单' }
+    return { written: false, rel, chapterCount: 0, readings: null, reason: 'outline 没有章节清单' }
   }
   const { text, readings } = renderKnowledgeStructure({ map: collection.merged, chapters, exclusions: collection.items })
-  writeFileSync(workFile(projectId, KNOWLEDGE_STRUCTURE_NAME), text)
-  return { written: true, rel: KNOWLEDGE_STRUCTURE_REL, chapterCount: chapters.length, readings, reason: '' }
+  ensureDeliverableDir(projectId)
+  writeFileSync(knowledgePath(projectId), text)
+  return { written: true, rel, chapterCount: chapters.length, readings, reason: '' }
 }

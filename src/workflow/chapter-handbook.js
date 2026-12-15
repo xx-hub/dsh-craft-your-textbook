@@ -1,23 +1,25 @@
 /**
- * 章末「带读手册」的形状判据（票 `.scratch/chapter-teaching-handbook/issues/03`；
- * 口径见 `spec.md` §2／§3 的 G1′／G2′／G3′）。
+ * 章末「带读手册」的形状判据（git 历史里那一轮的收口记录；
+ * 口径见 `spec.md` §3 的 G1′／G3′）。
+ *
+ * ⚠️ **形态判据已退役**（`ADR-0052` 决策 2）：手册自 2026-11-24 起
+ * 是一块**普通板块**，形态（写成什么样、四子项在不在、顺序对不对）归卡片正文（人读），
+ * 机器只判**这一块在不在、位置对不对、正文有没有野块头**。归档的形态闸不在这里复活。
  *
  * ## 它判什么／不判什么
  *
- * - **G1′**：本章有 H2 章末教学区，位置与本书 `style-spec` 的「位置：」声明一致；内部第一块是本档形态。
+ * - **G1′**：本章有 H2 章末教学区，位置与本书 `style-spec` 的「位置：」声明一致。
  *   ⛔ 不要求它是章的最末一节（真书末节是「六、跨章回扣」，第 10 章还有「附：术语对照表」）。
- * - **G2′**：blueprint 四个子项在场且按顺序；**human 只判教学区在场且非空**（⛔ 不判散文、不判条数）。
- *   档位没拍定（`route` 缺失）时只查最低公共形态（H2 在 ＋ 有一块带读语），⛔ 不按默认档发错档。
  * - **G3′**：**结构白名单**——本书板块表之外的「短行＋冒号」块头（标题行／加粗行／纯标签行；
  *   整行短加粗标签可无冒号）即红；表格行**只在冒充板块名时**算块头
  *   （2026-11-01 维护者裁决：正文允许表格）；引用行退出形状表。
  *   扫描面是**正文**（教学区之前）：手册的块名只属于手册内部。
  *   拒收文案按形状**分类计数**（表格 N 张／命中 N 行、引用行 N 行、其它块头 N 处），
- *   并给最早一张表的本章行号与最近 H2 板块；⛔ 不再把三类合成一个「N 处」（票 `chapter-handbook-gate/02`）。
+ *   并给最早一张表的本章行号与最近 H2 板块；⛔ 不再把三类合成一个「N 处」。
  *
  * ⛔ **不判「教得好不好」**：题量、字数只出读数，不设阈值；不判「这段真的在讲这个知识点」。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * ① **位置声明只认 `style-spec` 里那一族「位置：」写法**：`倒数第 N 节`／`末节`／`第 N 节`
  *    （N 认阿拉伯数字与「一二三…十」）。写成散文（「放在跨章回扣之前」）⇒ 位置**不判**，
@@ -34,7 +36,7 @@
  *    `englishBlockNamesIn()` 的英文迁移护栏**不看围栏**（代码块里连分隔行上的 `Definition` 也咬，
  *    与改前同一口径）。围栏里不建表格分组：那里的 `> Definition:` 归「引用行」、
  *    `| Definition |` 归「其它块头」，不计入表格张数。
- * ⑥ **表格行只在「冒充板块名」时算块头**（票 `chapter-handbook-gate/01`，维护者 2026-11-01 裁决
+ * ⑥ **表格行只在「冒充板块名」时算块头**（维护者 2026-11-01 裁决
  *    「正文允许表格」）：任一单元格归一化后**等于**某板块名、或**以它开头**才红；普通内容行、
  *    `| --- |` 分隔行、**不写板块名的**纯数据行放行。⚠️ 两条窄处：① **同义改写**（把「例题拆解」
  *    写成「拆一道例题」）抓不到——判据只认归一化后的等于／前缀命中，不认语义；② **英文块名护栏
@@ -44,7 +46,7 @@
  * ⑧ **整行短加粗标签（无冒号）只认以 ASCII 字母开头**的 ≤12 字那一档（`**Q1**` 这一类 v1 绕过；
  *    有冒号的走加粗行）。⚠️ 纯中文 `**注意**` 与「中文＋数字」**不在面内**（本票不放宽这一档，
  *    要兜另开票）；更长的整行加粗句也看不见。
- * ⑨ **拒收文案的行号与板块只照正文实况**（票 `chapter-handbook-gate/02`）：行号＝章文行号
+ * ⑨ **拒收文案的行号与板块只照正文实况**：行号＝章文行号
  *    （正文是章首到教学区之前的前缀，与文件行号一致）；板块只按**最近的 H2** 反推，
  *    首个 H2 之前如实写「章首（第一个 H2 之前）」，⛔ 不猜第几章／第几节。
  *    「表格 N 张／命中 N 行」只数**有命中行的表**与命中行（普通内容行、`| --- |` 分隔行不进计数）；
@@ -53,25 +55,24 @@
  *    （旧实现按命中次数重复计数）；围栏里不建表格分组（`> Definition:` 归「引用行」、
  *    `| Definition |` 归「其它块头」）。
  */
+// 「非空 trimmed 文本」谓词住零依赖叶子 `src/plain-text.js`
+// （本文件原先那一份是 `src/**` 里 11 份逐字同构抄件之一；判据＝`test-book-shape.mjs` 的
+// 「单点 · 『非空 trimmed 文本』谓词只有一份定义」那一格）。
+import { isNonEmptyText } from '../plain-text.js'
+// 期一实施：板块名的归一化与「认哪种命中」**各只有一处**，
+// 住零依赖叶子 `src/board-name.js`。本文件不再持有第二份「剥括注／去装饰／截断」。
+import { normalizeBoardName, boardNameHit } from '../board-name.js'
 
-/** 两档的内部形态（**唯一出处**；`engine.js` 把它再导出给动作层与判据）。 */
-export const HANDBOOK_FORM_BY_ROUTE = Object.freeze({
-  human: Object.freeze({
-    label: '带读手册',
-    items: Object.freeze([]),
-    mode: 'presence',
-  }),
-  blueprint: Object.freeze({
-    label: '带读手册',
-    items: Object.freeze(['本章骨架与课堂顺序', '三档题与提示分级', '误区五字段', '图与实物的文字版']),
-    mode: 'items',
-  }),
-})
+// ⚠️ **两档形态常量已退役**（`ADR-0052` 决策 2）：
+// 那个按 `route` 分档的常量与它唯一那处消费一起删掉，四子项下沉成卡片正文里给人读的写法指引
+// （`resources/references/patterns/structure/teaching-handbook.md`）。⛔ 不在这里留一个空壳常量。
 
-/** 三条判据的机器名（界面/文案取词用；⛔ 不是 `QUALITY_CHECKS_TAIL_NAMES` 那一份）。 */
+/** 两条判据的机器名（界面/文案取词用；⛔ 不是 `QUALITY_CHECKS_TAIL_NAMES` 那一份）。
+ *
+ * ⚠️ 2026-11-24 起只剩两条：G2 那条「四子项在场且按顺序」随 `ADR-0052` 决策 2 退役。
+ */
 export const HANDBOOK_CHECK_NAMES = Object.freeze({
   G1: '章末教学区在场且位置一致',
-  G2: '带读手册形态齐全',
   G3: '正文没有板块表外的块头',
 })
 
@@ -79,10 +80,6 @@ export const HANDBOOK_CHECK_NAMES = Object.freeze({
 const ENGLISH_BLOCK_NAMES = Object.freeze(['Definition', 'Common Misconception', 'Concept Check', 'Exercises', 'Think Deeper'])
 
 const CHINESE_DIGITS = Object.freeze({ 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 })
-
-function nonEmptyText(value) {
-  return typeof value === 'string' && value.trim() !== ''
-}
 
 /** 中文/阿拉伯数字 → 正整数；认不出返回 null。 */
 export function positiveNumber(text) {
@@ -106,7 +103,7 @@ export function positiveNumber(text) {
  * @returns {{fromEnd: number}|null} `fromEnd: 1` ＝末节、`2` ＝倒数第二节
  */
 export function handbookPositionExpectation(styleSpec) {
-  if (!nonEmptyText(styleSpec)) return null
+  if (!isNonEmptyText(styleSpec)) return null
   const lines = styleSpec.split(/\r?\n/)
   const line = lines.find((item) => /位置\s*[:：]/.test(item))
   if (line === undefined) return null
@@ -124,17 +121,18 @@ export function handbookPositionExpectation(styleSpec) {
   return null
 }
 
-/** 归一化一个标题（去 markdown 装饰、编号、空格；取首个冒号之前那一截）。 */
+/**
+ * 归一化一个标题成**板块名**：去 markdown 装饰／行首编号与列表壳／剥括注／取首个冒号之前那一截／去空白。
+ *
+ * ⚠️ 这里**没有实现**：口径只有一处，住零依赖叶子 `src/board-name.js` 的 `normalizeBoardName()`
+ * （期一实施那一轮）。本函数只是那一处在这份文件的**别名**——
+ * 名字与导出面留着（它已有消费者），改它等于改那一处。
+ *
+ * @param {unknown} title
+ * @returns {string}
+ */
 export function normalizedHeadingName(title) {
-  return String(title ?? '')
-    .replace(/\*\*/g, '')
-    .replace(/`/g, '')
-    .trim()
-    .replace(/^#{1,6}\s*/, '')
-    .replace(/^[一二三四五六七八九十]+[、.．]\s*/, '')
-    .replace(/^\d+(?:\.\d+)*[、.．]?\s*/, '')
-    .replace(/[：:].*$/, '')
-    .replace(/\s+/g, '')
+  return normalizeBoardName(title)
 }
 
 /**
@@ -201,11 +199,15 @@ export function teachingAreaFromEnd(sections, index) {
   return after + 1
 }
 
-/** 归一化后的名字是否命中本书板块表（等于或以板块名开头）。 */
+/** 归一化后的名字是否命中本书板块表。
+ *
+ * ⚠️ 「认哪种命中」只有一处：`src/board-name.js` 的 `boardNameHit()`（期一实施票
+ * 期一实施那一轮；口径原句在那一处文件头，与契约 md 第一张表逐字一致）。
+ */
 function isDeclaredBoardName(name, boardNames) {
   if (name === '') return false
   for (const board of boardNames) {
-    if (board !== '' && (name === board || name.startsWith(board))) return true
+    if (boardNameHit(name, board)) return true
   }
   return false
 }
@@ -241,7 +243,7 @@ export function blockHeadShape(line, boardNames = new Set()) {
   if (text === '') return null
   const boards = boardNames instanceof Set ? boardNames : new Set(boardNames)
   // 表格行：只有**冒充板块名**才算块头；普通内容行、`| --- |` 分隔行、不写板块名的纯数据行都放行
-  // （票 `chapter-handbook-gate/01`；维护者 2026-11-01 裁决「正文允许表格」）。
+  // （维护者 2026-11-01 裁决「正文允许表格」）。
   if (/^\|.*\|$/.test(text)) {
     return tableRowImpersonatesBoard(text, boards) ? '表格行' : null
   }
@@ -253,7 +255,7 @@ export function blockHeadShape(line, boardNames = new Set()) {
   // ⛔ 别放宽成「整行加粗就算」。
   const shortBold = /^(?:\*\*|__)([^*_\n]{1,12})(?:\*\*|__)\s*$/.exec(text)
   if (shortBold !== null && /^[A-Za-z][A-Za-z0-9 ._-]*$/.test(shortBold[1])) return '加粗行'
-  // 引用行**已退出形状表**（票 `chapter-handbook-gate/01`）：它是内容不是版块。
+  // 引用行**已退出形状表**：它是内容不是版块。
   // ⚠️ 已知的放宽：`> 例题拆解：…` 不再由 G3′ 兜；要兜中文引用块头需另开票（文件头第 ⑦ 条）。
   // 标题行：只认**带冒号且很短**的那一档（真书正文小标题 11+ 字，不判；`### 定义：` 5 字，判）。
   const heading = /^#{2,6}\s+(.+)$/.exec(text)
@@ -285,7 +287,7 @@ function declaredBoardNames(boards) {
   return new Set((Array.isArray(boards) ? boards : []).map((board) => normalizedHeadingName(board)).filter((name) => name !== ''))
 }
 
-/** 首个 H2 之前的正文：反推不出板块名时照实写的降级名（票 `chapter-handbook-gate/02`：别猜）。 */
+/** 首个 H2 之前的正文：反推不出板块名时照实写的降级名（别猜）。 */
 const BEFORE_FIRST_H2 = '章首（第一个 H2 之前）'
 
 /** `[3, 5, 8]` → `第 3、5、8 行`；超过 limit 行时补「等，共 N 行」。 */
@@ -295,10 +297,10 @@ function lineNumbersText(numbers, limit = 5) {
 }
 
 /**
- * G3′ 的拒收文案（票 `chapter-handbook-gate/02`）：分类计数 ＋ 行号 ＋ 最早一张要改的表的板块 ＋ 一句改法。
+ * G3′ 的拒收文案：分类计数 ＋ 行号 ＋ 最早一张要改的表的板块 ＋ 一句改法。
  *
  * ⚠️ 枚举面窄处：
- * ① 「表格 N 张」只数**有命中行**的表，普通内容表不报（票 01 起正文允许表格）；
+ * ① 「表格 N 张」只数**有命中行**的表，普通内容表不报（从那一轮起正文允许表格）；
  *    「最早一张」＝最早**有命中行**的表，不是正文第一张表——干净表不需要改，报它反而误导。
  * ② 「引用行」只数引用里的**英文块名**（中文引用块头已退出形状表，是已知的放宽，见文件头 ⑦）。
  * ③ 板块只按**最近的 H2** 反推；之前没有 H2 ⇒ 照实写 `BEFORE_FIRST_H2`，⛔ 不猜第几章／第几节。
@@ -342,30 +344,33 @@ function g3RejectionMessage(hits) {
 }
 
 /**
- * 三条判据的本体（纯函数：同输入同输出，不读盘）。
+ * 两条判据的本体（纯函数：同输入同输出，不读盘）。
+ *
+ * ⚠️ `route` 仍是入参（调用方照旧传），但**不再有任何判据读它**：`ADR-0052` 决策 2 之后
+ * 「这本书给谁看」不改变机器判什么。留着这一格是为了不让调用点因为一次退役而改形状
+ * （`readings.route` 仍如实回给调用方）。
  *
  * @param {{chapterText?: string, route?: string|null, boards?: string[], position?: {fromEnd?: number, fromStart?: number}|null}} input
  * @returns {{problems: {code: string, name: string, message: string}[], readings: object}}
  */
 export function handbookProblems(input = {}) {
   const text = typeof input.chapterText === 'string' ? input.chapterText : ''
-  const boards = Array.isArray(input.boards) ? input.boards.filter(nonEmptyText) : []
+  const boards = Array.isArray(input.boards) ? input.boards.filter(isNonEmptyText) : []
   const boardNames = declaredBoardNames(boards)
-  const route = nonEmptyText(input.route) ? input.route.trim() : null
-  const form = route === null ? null : (HANDBOOK_FORM_BY_ROUTE[route] ?? HANDBOOK_FORM_BY_ROUTE.blueprint)
+  const route = isNonEmptyText(input.route) ? input.route.trim() : null
   const sections = h2Sections(text)
   const index = sections.findIndex((section) => isTeachingAreaTitle(section.title))
   const problems = []
   const add = (code, message) => problems.push({ code, name: HANDBOOK_CHECK_NAMES[code], message })
   const readings = { enabled: input.enabled !== false, sections: sections.length, boards: boards.length, route, teachingArea: index, fromEnd: null, handbookChars: 0, bodyChars: 0 }
 
-  // **书有没有采纳手册形态**：这是一条「板块内容级」判据，基线是本书 style-spec 声明的板块表。
-  // 没声明（老书／夹具书／还没写 style-spec 的书）⇒ 三条都不判，⛔ 不误杀。
+  // **书有没有采纳手册板块**：这是一条「板块内容级」判据，基线是本书 style-spec 声明的板块表。
+  // 没声明（老书／夹具书／还没写 style-spec 的书）⇒ 两条都不判，⛔ 不误杀。
   // ⚠️ 这一档是**有意的窄处**：不能靠删掉 style-spec 的声明来逃——那是本书契约违约（十九项之一）。
   if (readings.enabled === false) return { problems, readings }
 
   if (index === -1) {
-    add('G1', '本章没有 H2 章末教学区——每章都要有（human 档它就是带读手册本身；blueprint 档是它内部的第一块）')
+    add('G1', '本章没有 H2 章末教学区——每章都要有（它是本书板块表里声明的那一节，教学区内部第一块就是带读手册）')
     return { problems, readings }
   }
   const area = sections[index]
@@ -388,25 +393,17 @@ export function handbookProblems(input = {}) {
 
   const contentLines = areaBody.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '')
   if (contentLines.length === 0) {
-    add('G1', '本章章末教学区是空的——human 档它就是带读手册本身，⛔ 不许留空')
+    add('G1', '本章章末教学区是空的——它就是带读手册本身，⛔ 不许留空')
     return { problems, readings }
   }
 
-  if (form !== null && form.mode === 'items') {
-    const positions = form.items.map((item) => areaBody.indexOf(item))
-    const missing = form.items.filter((item, at) => positions[at] === -1)
-    if (missing.length > 0) {
-      add('G2', `blueprint 档的带读手册缺子项：${missing.join('、')}（四子项：${form.items.join('／')}）`)
-    } else {
-      // 「内部第一块是本档形态」：四个子项按声明顺序出现。
-      const ordered = positions.every((value, at) => at === 0 || value > positions[at - 1])
-      if (!ordered) add('G1', `blueprint 档带读手册的四子项顺序不对（要求按 ${form.items.join(' → ')} 的顺序）`)
-    }
-  }
+  // ⚠️ **G2′ 那一支已退役**（`ADR-0052` 决策 2）：
+  // 四子项在不在、顺序对不对，机器从 2026-11-24 起完全不判——权威改归卡片正文（人读）。
+  // ⛔ 别在这里补一条「不判就等于通过」的推论：那是 `docs/测试信任边界.md` 那一行窄处 ⑫ 记的事。
 
   // G3′：结构白名单，只扫正文（教学区之前）。
   //
-  // 拒收文案（票 `chapter-handbook-gate/02`）：按形状**分类计数**并带本章行号——
+  // 拒收文案：按形状**分类计数**并带本章行号——
   // 「表格 N 张／命中 N 行」只数命中行（分隔行与放行的普通内容行不进计数），
   // 不再把表格行、引用行与其它块头合成一个「N 处」；行号＝章文里的行号
   // （正文是章首到教学区之前的前缀，与文件行号一致）。

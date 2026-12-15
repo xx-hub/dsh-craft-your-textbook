@@ -1,13 +1,13 @@
 /**
- * 站 2 卡上那一栏「**这批条目拿不到读者输入**」（票 `reader-cognition-boundary-build/09`；
- * spec §3.8／§5.1／§6.2 G／§9.3；正文出处＝票 `15` 的 `## Answer`，方向出处＝票 `07` 决策 3）。
+ * 站 2 卡上那一栏「**这批条目拿不到读者输入**」（
+ * spec §3.8／§5.1／§6.2 G／§9.3；正文出处＝git 历史里那一轮的 `## Answer`，方向出处＝当时决策 3）。
  *
  * ## 它是什么，不是什么
  *
  * **是**一条**派生读数**：从三件**既有**事实现算——
- *   ① 书夹里那份回卷件（`工作区/读者情况回卷.md`，票 `03` 的形状判据在
+ *   ① 书夹里那份回卷件（`工作区/读者情况回卷.md`，当时的形状判据在
  *      `workflow/reader-questionnaire.js`；原文随 `/textbook/events` 下发到 `readerQuestionnaireReturn`）；
- *   ② 分组面＝合并件的 `readerSlices`（票 `01`；缺席／坏形状时消费侧退化成「整书一片」）；
+ *   ② 分组面＝合并件的 `readerSlices`（缺席／坏形状时消费侧退化成「整书一片」）；
  *   ③ 图上的裁决＝`工作区/knowledge-map-exclusions.json`（`reason` 两档）。
  * **不是**：不是第二份事实源（⛔ 不落任何件、⛔ 不落 `meta` 键）、⛔ **不带自己的状态位**
  * （承 `src/ui/material-gap.js` 文件头第 2 条的同一句口径）、⛔ 不落剔除记录、⛔ 不触发剔除、
@@ -16,38 +16,36 @@
  * ## 四条形状纪律（照「材料缺口」那一族 `src/ui/material-gap.js` 文件头）
  *
  * 1. **逐条不批次**：这里每一行只讲**这一片**（读数＝**片级一条 ＋「本片 N 条」**）；
- *    ⛔ **不逐条列 125 行**——那是红线的对偶（读的一侧也会变成「很多又臭又长的判断」，票 `15` 第 5 条）。
+ *    ⛔ **不逐条列 125 行**——那是红线的对偶（读的一侧也会变成「很多又臭又长的判断」，当时第 5 条）。
  * 2. **没有缺口时整块不渲染**（`return null`，⛔ 不是渲染一块空的）。
  * 3. **每条缺口旁必须有一个能走的动作**（承本仓口径「只显示一个没有补救的状态就是承诺过度」）。
- *    这里那颗动作＝**图上逐卡划**（票 `15` 第 7 条）——它就是本卡图那一块上已有的那些裁决键，
+ *    这里那颗动作＝**图上逐卡划**（第 7 条）——它就是本卡图那一块上已有的那些裁决键，
  *    ⛔ **不新开**「换成人话再问这一片」的按钮（那实质就是第 2 条关掉的那条路换个入口）。
  * 4. **三类屏上不许混成一栏**（`ADR-0041` 决策 3／后果 4）：① **没答** ② **答了「不确定」**
  *    ③ **问了不适配**（「这片不是问我的」）。三类各自的抬头／把手／那一行的动作**各不相同**。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 当时的纪律）
  *
  * 1. **解析面只认问卷自己印的那几种行型**（`renderReaderQuestionnaire` 的那几种，逐字）：
  *    `## 第 N 问 · <片名>`／`- [x] <片级三态>`／`- [x] 已经会　- [ ] 不确定 —— <成员>`。
  *    回卷**不要求合格式**（spec §3.6：跑题散文、只答一半都收）⇒ 真人写的「我都不会」「第 2 片跳过」
  *    这类自由文本**一条都读不出来**，它只会表现为「那一片没人答」。⛔ 本模块**不假装**能读懂散文。
  * 2. **「没答」是残差**：本片成员 减掉「逐条勾了已会」减掉「逐条勾了不确定」（本片被答
- *    「这片不是问我的」时整片归第三类）。所以**卷上没列到的成员**（票 `05`：逐条 ≤30 封顶）
- *    也算「没答」——那是票 `07`／`15` 的保守方向（没列到的一律照常讲）。
+ *    「这片不是问我的」时整片归第三类）。所以**卷上没列到的成员**（逐条 ≤30 封顶）
+ *    也算「没答」——那是当时那两轮的保守方向（没列到的一律照常讲）。
  * 3. **只看得到「图上已经划掉的那批」**：带 `reason: 已经会`／`不需要` 的成员不再算缺口。
  *    陈旧（键没了／`title` 变了）那一档的现算归 `liveExclusionsOf`，本模块**有意不复算**——
  *    同一条裁决「算不算数」由图那两处既有读者说话。
- * 4. **片级三态只认两种写法里的一种**：片级勾「说不准」⇒ 整片落第②类（票 `15` 的对齐表：
+ * 4. **片级三态只认两种写法里的一种**：片级勾「说不准」⇒ 整片落第②类（当时的对齐表：
  *    片级的「说不准」＝第二档在**片粒度**上的形态）；片级勾「这片我基本都会」**⛔ 不产生缺口、
- *    ⛔ 也不产生剔除**（票 `15` 第 4 条）——它只让**逐条没勾的那些**照旧落第①类。
+ *    ⛔ 也不产生剔除**（第 4 条）——它只让**逐条没勾的那些**照旧落第①类。
  * 5. **本模块不证好看**：无 DOM、无浏览器 ⇒ 三类区块的位置、配色、字号，以及那颗动作键点下去
  *    之后的滚动行为，都归人工边界（ADR-0035 画廊）。
  */
 import { createElement } from "react";
-import { S } from "./styles.js";
-// ⚠️ **唯一出处**：两套态词与 `title` 归一化都从问卷那一处取（票 `03` 的模块）
+// ⚠️ **唯一出处**：两套态词与 `title` 归一化都从问卷那一处取（当时的模块）
 //    ——⛔ 本文件不再手抄第二份态词表、⛔ 也不再自带一份 `normalizeTitle`。
-// ⚠️ 取的是**无 Node 依赖**的那一个文件（`src/reader-questionnaire-vocab.js`，票 `ui-workflow-seam/01`
-//    把它搬到了 `src/` 根级）：本模块进浏览器 bundle（`build.mjs` 的 `platform: 'browser'`），
+// ⚠️ 取的是**无 Node 依赖**的那一个文件（`src/reader-questionnaire-vocab.js`；后来把它搬到了 `src/` 根级）：本模块进浏览器 bundle（`build.mjs` 的 `platform: 'browser'`），
 //    从 `reader-questionnaire.js` 取会把它那串 `node:fs`／`node:os` 拖进来、bundle 当场解不出
 //    （收口修正实测）。⚠️ `workflow/reader-questionnaire-vocab.js` 是**同一个文件**的再导出，
 //    界面走根级这一条只是不再知道 `workflow/` 那个路径。
@@ -63,7 +61,7 @@ export const READER_GAP_KINDS = Object.freeze({
 	unanswered: "unanswered",
 	/** ② 答了「不确定」（片级「说不准」＝同一档在片粒度上的形态）。 */
 	unsure: "unsure",
-	/** ③ 问了不适配：「这片不是问我的」——归票 `15` 的那一档。 */
+	/** ③ 问了不适配：「这片不是问我的」——归那一轮的那一档。 */
 	unfit: "unfit",
 });
 
@@ -79,8 +77,8 @@ export const READER_GAP_LABELS = Object.freeze({
 
 /**
  * 三类的**一句解说**（把「为什么它算缺口」「补救是什么」说在明面上）。
- * ⚠️ 第①／②类那句「照常讲」是票 `07` 的保守方向；第③类那句「重写归书里、问卷不再问一遍」
- * 是票 `15` 第 2 条的收窄，⛔ 不许写成「下一轮再问一次」。
+ * ⚠️ 第①／②类那句「照常讲」是当时的保守方向；第③类那句「重写归书里、问卷不再问一遍」
+ * 是当时第 2 条的收窄，⛔ 不许写成「下一轮再问一次」。
  */
 export const READER_GAP_NOTES = Object.freeze({
 	[READER_GAP_KINDS.unanswered]:
@@ -93,7 +91,7 @@ export const READER_GAP_NOTES = Object.freeze({
 });
 
 /**
- * 那处**代价**的如实登记（spec §3.8 末条／票 `15` 的「一处如实说明」）。
+ * 那处**代价**的如实登记（spec §3.8 末条／当时的「一处如实说明」）。
  * 它同时出现在第③类那一块上：定了「不再问一轮」⇒ 那批条目**永远拿不到读者输入**。
  */
 export const READER_GAP_UNFIT_COST =
@@ -107,10 +105,16 @@ export const READER_GAP_UNFIT_COST =
 export const READER_GAP_ACTION_TEXT = "在图上逐卡划（去图那一块）";
 
 /**
- * 那颗动作的**去向**：本卡「知识点图」那一块的锚（`data-kg-block`，`knowledge-graph-map.js` 上）
- * ＋ 一个真锚点 `href`（`#` ＋ 那个把手）。两者同源，⛔ 不留第二份手抄。
+ * 那颗动作的**去向**：本卡「知识点图」那一块的锚。
+ *
+ * ⚠️ 2026-12-10（修死键）：站 2 卡上「清单与图合一」之后，这一块由 `confirm-cards.js` 的
+ * `ExplorePointsBlock` 渲染、把手是 **`data-kg-merged`**（`confirm-cards.js:1186`）；
+ * `data-kg-block` 只留在**补图那一档的只读块**（`knowledge-graph-map.js` 的 `KnowledgeGraphBlock`，
+ * 只由 `knowledge-graph-backfill.js` 挂载）上。原目标指向 `data-kg-block` ⇒ 这一屏上
+ * `querySelector` 恒 `null`，点了既不滚也不聚焦（`preventDefault` 之后连原生锚点跳转都没有）。
+ * 老版面（只读块那一档）仍作兜底，见 {@link goToGraphVerdicts}。
  */
-export const READER_GAP_ACTION_TARGET = "data-kg-block";
+export const READER_GAP_ACTION_TARGET = "data-kg-merged";
 export const READER_GAP_ACTION_HREF = `#${READER_GAP_ACTION_TARGET}`;
 
 /** 从「`- [x] …` 那一行」里取勾上的那一项（认不出／勾了多个 ⇒ 返回 `null`）。 */
@@ -244,16 +248,19 @@ export function readerGapReading({
 
 /**
  * 那一颗动作键点下去要发生的事：**不是**新开一条通路，只是把用户送到**本卡图那一块**上
- * （票 `15` 第 7 条：那栏旁边能走的动作＝图上逐卡划）。
+ * （第 7 条：那栏旁边能走的动作＝图上逐卡划）。
  *
  * ⚠️ 它**有意只做导航**：滚到那一块、把第一颗裁决键的焦点交出去。⛔ 不发任何请求、
  * ⛔ 不改任何状态、⛔ 不替用户划任何一张（「图上逐卡划」是**人的动作**）。
  * 无 DOM（`react-test-renderer`）或那一块不在场时，它**什么都不做**（不抛）——
- * 那时 `<a href="#data-kg-block">` 这一半仍在（浏览器的原生锚点跳转）。
+ * 那时 `<a href="#data-kg-merged">` 这一半仍在（浏览器的原生锚点跳转）。
  */
 export function goToGraphVerdicts() {
 	if (typeof document === "undefined") return;
-	const block = document.querySelector(`[${READER_GAP_ACTION_TARGET}]`);
+	// 「清单与图合一」那一块优先（`ExplorePointsBlock` 的把手）；补图那一档的只读块作兜底
+	// （`KnowledgeGraphBlock`，老版面）。两处都不在 ⇒ 如实什么都不做。
+	const block = document.querySelector(`[${READER_GAP_ACTION_TARGET}]`)
+		?? document.querySelector("[data-kg-block]");
 	if (block === null) return;
 	if (typeof block.scrollIntoView === "function") block.scrollIntoView({ block: "start" });
 	const firstKey = typeof block.querySelector === "function"
@@ -263,7 +270,7 @@ export function goToGraphVerdicts() {
 }
 
 /**
- * 缺口那一栏（站 2 卡尾**独立一块**；票 `09` 的逐条落点 2）。
+ * 缺口那一栏（站 2 卡尾**独立一块**；当时的逐条落点 2）。
  *
  * ⚠️ 它**只是读数的呈现**：⛔ 不落任何件、⛔ 不参与任何放行判断、⛔ 没有自己的状态位。
  *
@@ -342,6 +349,14 @@ export function ReaderGapBlock({ reading }) {
 								"data-reader-gap-action-kind": "graph-verdict",
 								"data-reader-gap-action-target": READER_GAP_ACTION_TARGET,
 								href: READER_GAP_ACTION_HREF,
+								// hover 文案如实写目的地。⚠️ 这颗键是**纯导航**（滚到图上那一块、
+								// 把焦点交给第一颗裁决键）：走查器的死键判据只看请求／宿主回调／
+								// 文本结构／样式指纹四路，**滚动与焦点不在面内**（`dev/walkthrough/README.md`
+								// 窄处 1）⇒ 它认「导航键」的形状就是 `title` 以 `去「…」这一步` 开头
+								// （`dev/walkthrough/judges.mjs` 的 `navigationExemption`）。
+								// ⛔ 目标本身仍然是真锚：改回死锚会让 `test/test-reader-gap.mjs`
+								// 那条导航格当场红（那条判据不看 title，直接咬住 `data-kg-merged`）。
+								title: `去「知识点图」这一步`,
 								style: { fontSize: "12px" },
 								onClick: (event) => {
 									if (event !== null && typeof event.preventDefault === "function") event.preventDefault();

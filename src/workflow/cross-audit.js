@@ -1,13 +1,13 @@
 /**
- * 合并前跨章审计（票 `.scratch/context-budget/issues/05` · ADR-0030 决策 2 · 改派第一刀 · merge 段）
+ * 合并前跨章审计（context-budget 那一轮，已结 · ADR-0030 决策 2 · 改派第一刀 · merge 段）
  * 的**机器侧形状判据**：五项核对逐项有交代才放行合并。
  *
  * ## 这一层只断接线与形状（判据声称的强度＝实现强度）
  *
  * 它断的是「那五节在不在、每节有没有交代」——**不证明审计小助手真读了章**
- * （行号／引文是否真实，属真机层，票 07）。所以这里的名字、措辞与文档都按「形状」写。
+ * （行号／引文是否真实，属真机层，那一轮）。所以这里的名字、措辞与文档都按「形状」写。
  *
- * ## 第 7 条：跨章审计的**条数对账**（票 `knowledge-graph-build/11` · spec §5 第 7 条）
+ * ## 第 7 条：跨章审计的**条数对账**（那一轮 · spec §5 第 7 条）
  *
  * 第 4 项那一节判「通过」时，交代行必须写成 `已核，未见——逐边清单 N 条全核（跨章 X／章内 Y），
  * 无倒置、无「只出现名字」`——机器从那一行里**解析 N／X／Y**，与它**自己现算的**（同一份清单，
@@ -16,7 +16,7 @@
  * ⛔ 这一层**不判结论对错**（「数对得上、结论说反了」在这里全绿），⛔ **不判「是不是只出现名字」**，
  * ⛔ 也不判审计有没有真读原文。
  *
- * ⚠️ **我的枚举面比现实窄在哪里**（`dev-gate-scan/17`）：
+ * ⚠️ **我的枚举面比现实窄在哪里**（窄处纪律）：
  * · **对账解析的是报告的写法**（spec §5 末段逐字）：「这一行写对了」**不证明审计真读了原文**——
  *   把清单照抄一遍、数字抄对，本模块一样绿；真读没读属真机层（ADR-0005）。
  * · 「哪一节是清单那一项」按**判定表第 4 行**绑定（spec §4 逐字把逐边清单指给「第 4 项」）。
@@ -39,13 +39,19 @@
  * 静默放行等于把一道闸门悄悄关掉，而没人会知道为什么。
  */
 import { readResource } from '../content-lib.js'
+import { productFamilyPath, productFamilyPathFor } from '../domain-rules.js'
 import { ledgerCountsClause, parseLedgerCounts } from './cross-audit-ledger.js'
 
 /** 跨章审计派发模板在 resources/ 下的相对路径（**单一出处**：判定词、判定口径、回灌结构都在那儿）。 */
 export const CROSS_AUDIT_TEMPLATE_REL = 'references/subagent-prompts/cross-audit-prompt.md'
 
-/** 模板里那张判定表的节标题——解析从它开始，到下一个同级 `##` 为止。 */
-const ITEMS_HEADING = '## 五项核对判定表'
+/**
+ * 模板里那张判定表的节标题——解析从它开始，到下一个同级 `##` 为止。
+ *
+ * 那一轮把派发模板信封化，五项从「表格」改成「编号＋加粗词」的列表；
+ * 旧表头仍认（迁移期与历史模板）。
+ */
+const ITEMS_HEADINGS = Object.freeze(['## 五项（判定词与口径的唯一起处）', '## 五项核对判定表'])
 
 /** 一节里的结论行：`结论：通过` / `结论：不通过`。 */
 const VERDICT_RE = /结论\s*[:：]\s*(通过|不通过)/
@@ -56,11 +62,31 @@ export const CROSS_AUDIT_PASS_MARK = '已核，未见'
 /** 点名条目：每条一行列表项（`- …` / `* …` / `+ …`）。 */
 const BULLET_RE = /^[ \t]*[-*+][ \t]+\S/
 
-/** 审计报告的落盘件（书夹相对路径）。 */
-export const CROSS_AUDIT_REPORT_REL = '工作区/audit-cross.md'
+/**
+ * 审计报告的落盘件（书夹相对路径）。
+ *
+ * ⚠️ 从产物清单的族声明派生（`productFamilyPath('跨章审计')`），⛔ 不再逐字照抄。
+ * 与 `artifact-fields.js` 的 `CROSS_AUDIT_REL` 是同值的两个出口，同值关系由
+ * `test/test-ledger-artifact-fields.mjs` 钉住。
+ */
+export const CROSS_AUDIT_REPORT_REL = productFamilyPath('跨章审计')
 
-/** 除全部章之外，跨章审计还要读的三份约束件（**纯路径**，不带正文）。 */
-export const CROSS_AUDIT_CONSTRAINTS = Object.freeze(['工作区/outline.md', '工作区/knowledge-map.json', '工作区/style-spec.md'])
+/**
+ * 除全部章之外，跨章审计还要读的三份约束件（**纯路径**，不带正文；从那一轮起从族声明派生）。
+ *
+ * ⚠️ 章节安排那一格按**本书签名**投影（新书 `工作区/outline.json`、老书 `工作区/outline.md`）：
+ * 契约由调用链算好传进来（`contract`），⛔ 本函数不读盘、不猜。其余两份两代同名。
+ *
+ * @param {'new'|'legacy'} [contract] 本书的契约代（缺省沿老契约，与族表的识别面同口径）
+ * @returns {string[]} 三份约束件的书夹相对路径
+ */
+export function crossAuditConstraints(contract = 'legacy') {
+  return [
+    productFamilyPathFor('章节安排', { contract }),
+    productFamilyPath('知识地图'),
+    productFamilyPath('写作规范'),
+  ]
+}
 
 /**
  * **逐边清单那一项**在判定表里的**序号**（spec §4 逐字：「跨章审计第 4 项」）——绑定靠这个数，
@@ -73,7 +99,7 @@ export const LEDGER_ITEM_NUMBER = 4
 /**
  * 这一道闸的问题码表（**下游按码取值的那一份**；顺序＝`judgeCrossAuditReport` 报问题的顺序）。
  *
- * 前四个是**逐项**的接线形状（票 05 那一层，本票补上了码；判定词有几项就按几项逐个查——第五项同形，不需要新码），最后一个（**本票新加**，
+ * 前四个是**逐项**的接线形状（那一轮那一层，本票补上了码；判定词有几项就按几项逐个查——第五项同形，不需要新码），最后一个（**本票新加**，
  * spec §5 第 7 条那条硬闸）是**条数对账**——它排在所有各项的接线检查**之后**，
  * 因为「那一节的形状先站得住」才是「数对得上」的前提（形状没过时不再报第二遍）。
  */
@@ -82,7 +108,7 @@ export const CROSS_AUDIT_PROBLEM_CODES = Object.freeze([
   'cross-audit-verdict-missing',
   'cross-audit-pass-mark-missing',
   'cross-audit-item-bullets-missing',
-  // 票 `knowledge-graph-build/11`：条数对账（逐边清单 N＝跨章 X＋章内 Y 且与机器现算逐数相等）
+  // 条数对账（逐边清单 N＝跨章 X＋章内 Y 且与机器现算逐数相等）
   'cross-audit-ledger-count',
 ])
 
@@ -100,7 +126,7 @@ export function ledgerClaimLine(counts) {
 }
 
 /**
- * 默认参数要的那一份模板全文——**读不出就回空串**（票 `resource-read-result/04`）。
+ * 默认参数要的那一份模板全文——**读不出就回空串**。
  *
  * ⚠️ 为什么不能把 `readResource()` 直接当默认参数：`crossAuditItemLabels` 的签名只装得下
  * `string`，而分档答案不是字符串。默认参数这一处是**唯一**读盘点，它必须显式吃掉分档：
@@ -124,16 +150,20 @@ function defaultCrossAuditTemplateText() {
  */
 export function crossAuditItemLabels(text = defaultCrossAuditTemplateText()) {
   const source = String(text ?? '')
-  const from = source.indexOf(ITEMS_HEADING)
-  if (from < 0) return []
-  const rest = source.slice(from + ITEMS_HEADING.length)
+  const heading = ITEMS_HEADINGS.find((candidate) => source.includes(candidate))
+  if (heading === undefined) return []
+  const from = source.indexOf(heading)
+  const rest = source.slice(from + heading.length)
   const nextAt = rest.search(/\n##\s/)
   const section = nextAt >= 0 ? rest.slice(0, nextAt) : rest
   const labels = []
   for (const line of section.split(/\r?\n/)) {
     // 表行形状：`| 1 | 判定词 | … |`——只认带序号的行，免得把表头/分隔行也吃进来。
-    const m = /^\|\s*\d+\s*\|\s*([^|]+?)\s*\|/.exec(line)
-    if (m !== null && m[1] !== '') labels.push(m[1])
+    const table = /^\|\s*\d+\s*\|\s*([^|]+?)\s*\|/.exec(line)
+    if (table !== null && table[1] !== '') { labels.push(table[1]); continue }
+    // 列表形状（信封版）：`1. **判定词**：口径…`——只认第一列的加粗词，口径另在正文里。
+    const item = /^\d+\.\s+\*\*([^*]+)\*\*/.exec(line.trim())
+    if (item !== null && item[1] !== '') labels.push(item[1])
   }
   return labels
 }
@@ -152,7 +182,7 @@ const HEADING_RE = /^(#{1,6})\s+(.*)$/
  * 外加 spec §5 第 7 条那条**条数对账**（只压「清单那一项判通过」那一支，见下面第五步）。
  *
  * 机器**不**判断结论对不对、不判断点名是否属实、不判断判定表之外的东西——
- * 那是真机层（票 07）。
+ * 那是真机层。
  *
  * @param {string} reportText `工作区/audit-cross.md` 的全文
  * @param {string[]} [labels] 判定词（默认从派发模板解析）
@@ -285,7 +315,7 @@ export function crossAuditRejectReason(verdict) {
   const template = `resources/${CROSS_AUDIT_TEMPLATE_REL}`
   if (verdict.wiringBroken) {
     if (typeof verdict.wiringWhy === 'string' && verdict.wiringWhy !== '') return verdict.wiringWhy
-    // 票 `resource-read-result/04`：判定词清单读不到时，**把原因说准**——「缺文件」与「文件在、
+    // 判定词清单读不到时，**把原因说准**——「缺文件」与「文件在、
     // 但那一节没解析出条目」是两件事，从前它们混在同一句里。判据强度不动：两档都仍然是
     // `wiringBroken: true` ⇒ 拒合并（⛔ 不许为了好判而放宽成「缺就跳过这道闸」）。
     // ⚠️ 这里**再读一次**盘（命中 mtime+size 缓存，代价是一次 stat）：为的是不把
@@ -295,7 +325,7 @@ export function crossAuditRejectReason(verdict) {
     if (!read.ok) {
       return `机器读不到跨章审计的判定词清单：派发模板 ${template} 读不出（${read.reason}）。这是仓内接线坏了，不是这本书的问题；五项判定词只住在那一份模板里，机器与 AI 读的是同一份。`
     }
-    return `机器读不到跨章审计的判定词清单：派发模板 ${template} 在盘上，但它的「${ITEMS_HEADING}」一节没解析出条目。这是仓内接线坏了，不是这本书的问题；五项判定词只住在那一份模板里，机器与 AI 读的是同一份。`
+    return `机器读不到跨章审计的判定词清单：派发模板 ${template} 在盘上，但它的「${ITEMS_HEADINGS[0]}」一节没解析出条目。这是仓内接线坏了，不是这本书的问题；五项判定词只住在那一份模板里，机器与 AI 读的是同一份。`
   }
   const names = verdict.missing.map((item) => item.label).join('、')
   const why = verdict.missing.map((item) => `${item.label}——${item.why}`).join('；')

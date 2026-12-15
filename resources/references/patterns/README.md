@@ -1,6 +1,12 @@
+---
+name: cyt-patterns-readme
+description: 模式卡总索引：按教学问题组织的可组合解决方案菜单。
+user-invocable: true
+disable-model-invocation: true
+---
 # 参考模式库
 
-> 21 张模式卡，按"教学问题"组织（不按学科）。每张卡解决一个具体的教学设计问题。
+> 全部模式卡，按"教学问题"组织（不按学科）。每张卡解决一个具体的教学设计问题。
 > 这些不是"你必须套用"的模板，是"你可以选/混搭/新造"的解决方案菜单。
 
 ---
@@ -12,10 +18,10 @@
 
 ## 卡的分层
 
-- **整书架构层**（`structure/`）：设计章节骨架时先翻这组——地基章、收网章、跨章引用、附录汇编、多源裁决、主题低音线
+- **整书架构层**（`structure/`）：设计章节骨架时先翻这组——地基章、收网章、跨章引用、附录汇编、多源裁决、主题低音线、章末教学区
 - **章内板块层**（其他目录）：设计章内板块语法时翻
   - `concept-anchoring/`：概念锚定类（精确呈现、误区桩、苏格拉底提问、事实vs判断分离、深度铺陈）
-  - `assessment/`：评估/练习类（判断题、速判题、推理题、例题、练习梯度、必背锚）
+  - `assessment/`：评估/练习类（判断题、速判题、推理题、例题、练习梯度、必背锚、疑难点、逐题解析）
   - `narrative/`：叙事结构类（情境钩子、贯穿案例、主角）
   - `language-learning/`：语言学习特化（词汇分层）
 
@@ -45,7 +51,7 @@
 
 ## 参考架构起点（预装配包）
 
-不想从 21 张原子卡拼装时，可以从这三个预装配包出发再定制。选用时在写作规范里说明"为什么这个起点适合本书、做了哪些定制"。
+不想从原子卡一张张拼装时，可以从这三个预装配包出发再定制。选用时在写作规范里说明"为什么这个起点适合本书、做了哪些定制"。
 
 ### 认证应试蓝本
 **适合**：PMP/CPA/法考/医师资格等认证类
@@ -71,11 +77,11 @@
 **拒绝**：character-protagonist（认证类不需要第二人称主角）、socratic-questioning（被探索脚本+速判脚本替代）
 
 ### CPA 审计教材（human-readable，叙事入门起点）
-**选用**：precise-definition（Definition 双讲）、misconception（Common Misconception）、socratic-questioning（探索脚本）、application-problem（Application Problems）、worked-example（审计程序设计题）、scenario-hook（华明制造开章）、character-protagonist（老周/注册会计师视角）、running-case（华明制造贯穿案例）、recurring-leitmotif（职业怀疑/风险→程序→证据→结论/华明低音线）
+**选用**：precise-definition、misconception、socratic-questioning、application-problem、worked-example、scenario-hook、character-protagonist、running-case、recurring-leitmotif
 **拒绝**：judgment-card（CPA 不考"四选项都对选首选"）、quick-judgment（CPA 考长推理不考 77 秒反射）
 
 ### 英语七上教材（pure-blueprint，AI 教学蓝本起点）
-**选用**：socratic-questioning（💬三类引导问题）、precise-definition（📌知识锚定）、scenario-hook（🎬场景）、vocabulary-dimension（🎯弹药库词汇表）、cross-ref-trace（🔗跨单元连接表）
+**选用**：socratic-questioning、precise-definition、scenario-hook、vocabulary-dimension、cross-ref-trace
 **拒绝**：judgment-card、quick-judgment（英语不考判断题）、fact-vs-judgment（英语无判断vs事实分离需求）
 
 ---
@@ -90,6 +96,7 @@
 | socratic-questioning | 怎么设计提问路线图引导学生自己推导 |
 | fact-vs-judgment | 确定性知识（要背）和判断（要推理）怎么分离才不混淆 |
 | depth-elaboration | 核心概念怎么写才有深度（机理/脉络/边界/专家视角） |
+| predict-first | 让读者先写下预测，再读解释，打掉「我懂了」的错觉。 |
 
 ### 评估/练习类（assessment/）
 | 卡 | 解决什么问题 |
@@ -100,6 +107,11 @@
 | worked-example | 例题/代码/计算题怎么做"示范解题" |
 | practice-gradient | 练习怎么按 recall→transfer→open 梯度分层 |
 | deterministic-anchor | 必背/确定知识清单怎么组织 |
+| exam-stuck-point | 做完题仍错在同一处时，怎么把那一处岔路拆开讲 |
+| exam-explanation | 成套题目的解析怎么写，让人看完能自己做下一道 |
+| item-index | 章首一张表，列清题号、出处与难度星级。 |
+| transfer-variant | 每题后追一句哪一步可搬、边界在哪，把方法从这道题里带出去。 |
+| figure-transcription | 把带图的题转成不看原图也能做的文字，图上有什么、依赖哪一处、替代读数。 |
 
 ### 叙事结构类（narrative/）
 | 卡 | 解决什么问题 |
@@ -107,6 +119,11 @@
 | scenario-hook | 章首怎么用具体情境开章 |
 | running-case | 怎么用一个贯穿案例做连续情境语料 |
 | character-protagonist | 要不要用主角/第二人称戏剧化 |
+| chapter-three-events | 具体损失、当众说错、被逼结论，缺一件这一章不成立。 |
+| pov-consistency | 整章守住同一个视点，切换要有明确交代。 |
+| prose-bridge | 用上一段的情境把读者送进下一段，不用「如上所述」。 |
+| scene-beats | 一章几拍、每拍推进什么、拍与拍怎么接。 |
+| next-chapter-hook | 章末用下一章的问题或代价把读者送进下一章。 |
 
 ### 整书架构类（structure/）
 | 卡 | 解决什么问题 |
@@ -117,8 +134,20 @@
 | appendix-compilation | 附录从哪些章末板块汇编、怎么汇编 |
 | multi-source-arbitration | 多份权威源冲突时怎么表述和裁决 |
 | recurring-leitmotif | 贯穿全书的主题低音线怎么设（非人物非案例） |
+| teaching-handbook | 章末教学区怎么写：骨架、三档题、误区、图与实物的文字版 |
+| chapter-frontmatter | 章号、章节类型、任务锚定放在章首的字段约定。 |
+| section-grammar | 一章允许有哪些板块，必含、循环、可选各是谁。 |
+| source-ledger | 源定位统一收在章末，正文零括注。 |
+| scope-boundary | 在正文之前把本书不做什么、不替代谁划清楚。 |
+| conversation-seeds | 章末留几颗开放话头，让读者和 AI 伙伴接着聊。 |
+| teaching-contract | 章首写给 AI 导师的接手规则，先给原题、不抢跑、答错才引导。 |
+| chapter-lead | 接哪一章、收多少题、难度分布与本章做法，章首三五句话。 |
+| chapter-summary | 把一章收成读者合上书还能复述的几条判断。 |
+| knowledge-table | 把并列对象放进同一组维度，让人一眼看出差别。 |
 
 ### 语言学习特化（language-learning/）
 | 卡 | 解决什么问题 |
 |---|---|
 | vocabulary-dimension | 词汇怎么按 L1-L4 分层管理 |
+| word-field | 按语义场把词、义项、搭配与坑型织成一张网。 |
+| pronunciation-loop | 每个单元跑一遍听、跟、纠，让读者真的开口。 |

@@ -1,9 +1,9 @@
 /**
- * 读者情况问卷的态词与归一化 —— **原位置再导出**（票 `ui-workflow-seam/01`）。
+ * 读者情况问卷的态词与归一化 —— **原位置再导出**。
  *
  * 声明已搬到 `src/reader-questionnaire-vocab.js`（`src/` 根级、零 import）：界面那一侧
  * （`src/ui/reader-gap.js`）也要读这三样，而界面不该知道 `workflow/` 的内部路径
- * （`AGENTS.md` 的「Frontend layout」；票 `ui-workflow-seam/04` 改路）。
+ * （`AGENTS.md` 的「Frontend layout」；那一轮改路）。
  *
  * ⚠️ **本文件不是第二份真值**：`export * from` 是**同一个绑定**，没有一份拷贝。
  * 既有消费者（`src/workflow/reader-questionnaire.js` 的 `:62-64` 那一行 import 与它自己的

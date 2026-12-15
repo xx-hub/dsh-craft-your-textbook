@@ -1,5 +1,5 @@
 /**
- * 机器事实的只读投影（票 `skill-catchup/09`）。
+ * 机器事实的只读投影。
  *
  * 本模块只做两件事：把 `src/` 里**已经存在**的声明面读成一份纯对象，再把同一份对象
  * 渲染成给人/给 AI 读的固定文本。它不是权威源——权威仍在各声明面；这里不复制任何表，
@@ -279,7 +279,7 @@ export function renderMechanism(facts) {
 
   lines.push('<!-- 生成物，勿手改；改机器请改 src/ 的声明面，再跑 node scripts/gen-skill-mechanism.mjs --write -->')
   lines.push(sourceLine(sources))
-  lines.push('判据：`test/test-skill-mechanism-drift.mjs`（`npm test` main 段）')
+  lines.push('判据：本文件由生成器现算（2026-12-06 起不再有独立的漂移对账测试）')
 
   lines.push('')
   lines.push('## 工具面')
@@ -343,7 +343,7 @@ export function renderMechanism(facts) {
   lines.push(`- 推进次序：${Object.entries(artifacts.advance).map(([from, to]) => `${quote(from)}→${quote(to)}`).join('；')}`)
 
   lines.push('')
-  lines.push('## 闸门与推进')
+  lines.push('## 确认点与推进')
   lines.push(`- 三次设计关卡（${countOf(gates.topics)}）：${gates.topics.map((gate) => gate.human).join('；')}`)
   lines.push(`- 进度账本：${gates.ledger}`)
   lines.push(`- 推进次序（NEXT_STAGE_VALUES）：${Object.entries(gates.advance).map(([from, to]) => `${quote(from)}→${quote(to)}`).join('；')}`)
@@ -354,12 +354,15 @@ export function renderMechanism(facts) {
   lines.push(`- 权威入口：${quote(quality.entry)}`)
   lines.push(`- 尾段名单（${countOf(quality.tailNames)} 项，QUALITY_CHECKS_TAIL_NAMES）：${joinNames(quality.tailNames)}`)
   lines.push('- 尾段只是尾段，权威是 `runQualityChecks`；条件项与 style-spec 追加的 0–2 项不在名单里。')
+  // 上面两行是**快照**（数字与名单都随声明面变）：把「怎么现数／怎么核漂」写在旁边，
+  // 漂了才有人管（commit b1e487ca ⑦：独立的漂移对账测试已废止）。
+  lines.push('- 尾段名单是快照：现数／对账命令 `node scripts/gen-skill-mechanism.mjs --check`（盘上这份与声明面逐字对账，漂了会红；改机器后跑 `--write` 重生成）。')
 
   lines.push('')
   lines.push('## 派发')
   lines.push(`- 派发档（${countOf(kinds)}）：${joinNames(kinds)}`)
   lines.push(`- 模板落点（\`dispatchKindSpec(kind).shapeRel\`）：${DISPATCH_TEMPLATES.map((item) => `${quote(item.kind)}→${quote(item.shapeRel)}`).join('、')}`)
-  // ⚠️ 这一行的数**已经漂过一次**（票 `reader-questionnaire-ai-authoring/04` 添了第十一档时它仍写「十档」）
+  // ⚠️ 这一行的数**已经漂过一次**（那一轮添了第十一档时它仍写「十档」）
   // ⇒ 现在从 `kinds.length` 现算，⛔ 不再手写一个数（同一个句子里已经有一个现算的数，两个数并存必漂）。
   lines.push(`- 这 ${countOf(kinds)} 档的派单正文由机器按模板代填（\`workbench_act(action=agent-assign, dispatchKind=…)\`）。`)
   lines.push(`- 主笔可调用动作（${countOf(actions)}）：${joinNames(actions)}`)

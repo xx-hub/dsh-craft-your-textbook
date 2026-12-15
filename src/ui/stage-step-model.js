@@ -13,7 +13,7 @@
  *   · { kind: "phase", phase, focus?, optimisticSegmentKey? } 阶段页用：阶段名 / intro / 完整行 / 焦点 / 计数
  *   · { kind: "focus", ref, fallbackPhase? } 工作台焦点用：这一步 / 这一段落在第几阶段
  *
- * `runningSubagentCount`（在跑的小助手数，票 20 加的第三个入参）只喂章那几行：「我正在做」凭什么说得出来。
+ * `runningSubagentCount`（在跑的小助手数，当时加的第三个入参）只喂章那几行：「我正在做」凭什么说得出来。
  * 它与章节卡徽章（`chapters-map.js`）走**同一个判据函数**，两屏因此不可能一个说有人在写、
  * 另一个说没人认领。
  *
@@ -26,7 +26,7 @@
  *
  * 继承的不变量（只编码、不重决；依据见 `.scratch/stage-step-model/spec.md` 的继承指针）：
  *   · 服务端整数 `seg.phase` 无条件优先，缺值才按 `domain-rules.SEGMENT_PHASE[kind]` 兜底（ADR-0012 决策 8）。
- *   · 一章＝写 / 审 / 复核三步；材料准备＝第一步；已排定 `total=3N+10`，未排定 `known=10`/`total=null`（票 01）。
+ *   · 一章＝写 / 审 / 复核三步；材料准备＝第一步；已排定 `total=3N+10`，未排定 `known=10`/`total=null`。
  *   · 当前步只由 `pendingStage` / `pendingGate` / `meta.status` 决定，不由 `meta.phase` 推断（CONTEXT「当前步」）。
  *   · 定点修改粒度＝分段（ADR-0014）；行只带 `modify.segmentKey`，材料准备 / 合成章步 `modify:null`。
  *   · 导航只换屏、不开文件、不发动作（ADR-0010 / 0012）。
@@ -50,10 +50,10 @@ import {
 	segmentHuman,
 } from "./view-rules.js";
 // ⚠️ 直连 `domain-rules` 的**只剩** `SEGMENT_PHASE` 一个——它是**机器身份**（`seg.phase` 缺值时按
-// `kind` 兜底的那张表），不是界面词。**界面词一律经 `view-rules` 再导出**（票 `deep-module-scan/05`：
+// `kind` 兜底的那张表），不是界面词。**界面词一律经 `view-rules` 再导出**（
 // 同一份事实有两条都合法的路径、只有一条被约定过时，漏一处不会报错、只会漂；改 import 不改行为，
 // `segmentHuman` 是同一个函数）。`goldChapterNo` / `judgeMaterialUploadSize` 那几处**故意直连**——
-// 它们是判据与机器身份，见 `.scratch/deep-module-scan/issues/05-…md`「核实结论」那张分类表。
+// 它们是判据与机器身份，见当时深模块扫描「核实结论」那张分类表。
 import { SEGMENT_PHASE } from "../domain-rules.js";
 
 // ── 只读工具 ──────────────────────────────────────────────────────────────
@@ -66,17 +66,17 @@ function deepFreeze(value) {
 	return value;
 }
 
-// ── 章内三步（票 01 §2 的逐格表） ──────────────────────────────────────────
+// ── 章内三步（§2 的逐格表） ──────────────────────────────────────────
 const CHAPTER_STEPS = Object.freeze([
 	{ key: "write", name: "写" },
 	{ key: "audit", name: "审" },
 	{ key: "finalize", name: "复核" },
 ]);
 
-/** 步名与 `segmentHuman` 只差这一格（票 01 §2 的表里这一步叫「最后检查与交付」）。 */
+/** 步名与 `segmentHuman` 只差这一格（§2 的表里这一步叫「最后检查与交付」）。 */
 const SEGMENT_STEP_TITLE = Object.freeze({ final: "最后检查与交付" });
 
-/** 材料准备那一步的 key（阶段 1 没有分段，但票 01 Q2 裁决它算第一步）。——只在本 module 内用。 */
+/** 材料准备那一步的 key（阶段 1 没有分段，但当时 Q2 裁决它算第一步）。——只在本 module 内用。 */
 const MATERIAL_STEP_KEY = "material";
 
 /** 范例章在写完整本里注明来源时使用的唯一一句话。 */
@@ -85,11 +85,15 @@ const GOLD_SOURCE_NOTE = "最佳范例章，第 4 阶段已写";
 /** 章内三步各自的稳定 key 后缀：`chapter-3:write`。 */
 const chapterStepKey = (segmentKey, stepKey) => `${segmentKey}:${stepKey}`;
 
-/** 四态图标（票 04：全览条清单与阶段页共用的那一份；没登记的态退回「还没到」的圈，不猜）。 */
-const STEP_ICON = Object.freeze({ done: "✓", "waiting-user": "⚡", active: "▶", pending: "○" });
+/** 步态图标（全览条清单与阶段页共用的那一份；没登记的态退回「还没到」的圈，不猜）。
+ *
+ * 第五档 `skipped`（AFK 记成「未验」、引擎已越过的那一关）用 `⏭`：与 `waiting-user` 的
+ * `⚡` 必须分得开——两者原来都长成「轮到你」，正是真书 `book-mxivz72t` 那一屏卡死的形状。
+ */
+const STEP_ICON = Object.freeze({ done: "✓", "waiting-user": "⚡", active: "▶", skipped: "⏭", pending: "○" });
 const stepIcon = (state) => STEP_ICON[state] ?? STEP_ICON.pending;
 
-/** 四态行的可见文字：`图标 步名（状态词）`。全览条与阶段页都吃行上算好的 `rowText`，不再各拼。 */
+/** 步态行的可见文字：`图标 步名（状态词）`。全览条与阶段页都吃行上算好的 `rowText`，不再各拼。 */
 const buildRowText = (title, status, statusWord) => {
 	const word =
 		typeof statusWord === "string" && statusWord !== "" ? statusWord : stepWord(status);
@@ -98,22 +102,22 @@ const buildRowText = (title, status, statusWord) => {
 
 // ── 归一：材料准备 / 章内五态 / 章数 ───────────────────────────────────────
 
-/** 章内五态 → 写 / 审 / 复核 三步各走到哪（票 01 §2 的完成判据）。
+/** 章内五态 → 写 / 审 / 复核 三步各走到哪（§2 的完成判据）。
  *
- * ⚠️ 票 22（2026-09-29 真机走查）：**机器事实先判**。原来 AI 自报的 `stage` 排在 `segStatus` 前面，
+ * ⚠️ （2026-09-29 真机走查）：**机器事实先判**。原来 AI 自报的 `stage` 排在 `segStatus` 前面，
  * 于是「AI 最后一次报的是 auditing」会**永久压住**随后落到账本上的交工事件——
  * 走查那一屏正是这样冻着的：`▶ 第 2 章 · 审（我正在做）`／`○ 第 2 章 · 复核（还没到这一步）`，
  * 而账本与章节卡都已经记下「第 2 章 22:10:42 交工」，那一屏**一个子智能体都没在跑**。
  * 交工是**账本事件**，清单既然是账本的投影就该在同一轮刷新里跟上；AI 自报的是「我刚才到哪了」，
  * 那是**过去某一刻**的读数。两件事都真，冲突时**机器的那一件赢**。
  *
- * ⚠️⚠️ 票 20（2026-09-30 用户裁决 · 换掉状态**来源**）：**AI 自报的五态只答「这一章上一刻走到哪了」**，
+ * ⚠️⚠️ （2026-09-30 用户裁决 · 换掉状态**来源**）：**AI 自报的五态只答「这一章上一刻走到哪了」**，
  * 它**不表示此刻有人在写它**。原先 `active` 直接由它推导，于是铺章里排队的章逐行亮起
  * 「▶ 我正在做」——与章节卡那几行、顶栏那个「N 个小助手在跑」三处互相打架。
  * 现在 **五态映射只在「这一章被认领」时**（`claimed`，判据与章节卡徽章**同一份**：
  * `view-rules.indexRunningChapterClaims`）才给 `active`；没被认领就落回 `pending`，
  * 由 `chapterStatusWord` 按「产物在不在盘上」说准是「还没完成」还是「还没到这一步」——
- * 与票 24 在这一档上定的口径同款：**产物在 ≠ 有人在写**。
+ * 与当时在这一档上定的口径同款：**产物在 ≠ 有人在写**。
  * ⚠️ **服务端给的段状态 `active` 对章段**也**要认领**，尽管它长着机器的样子：
  * `buildProcessMap` 的章段那一格是 `phase >= 5 && stageN !== null`（`src/workflow.js`）——
  * **`stageN !== null` 就是 AI 自报过**，所以对章而言这一位是自报的**改写**，不是第二个来源。
@@ -137,11 +141,11 @@ function chapterStepStatuses(stage, segStatus, claimed) {
 	// ① 机器判定的「这一章已交工」（`segStatus` 来自服务端 `chapterDone`）——最高优先。
 	if (segStatus === "done") return ["done", "done", "done"];
 	// ② 「做完」与「在写」是**两件不同的事**：自报 `done` 说的是这一章已经走完（与①同族，
-	// 都由机器随后盖章），它不占用名额、不需要认领。票 20 只管「我正在做」那一支。
+	// 都由机器随后盖章），它不占用名额、不需要认领。当时只管「我正在做」那一支。
 	if (stage === "done") return ["done", "done", "done"];
 	// ③ 轮到用户（与「在写」也无关，它说的是「等你拍板」）。
 	if (segStatus === "waiting-user") return ["waiting-user", "pending", "pending"];
-	// ④ 票 20：章段上「我正在做」**只有一个来源**——认领（判据与章节卡徽章同一份）。
+	// ④ 章段上「我正在做」**只有一个来源**——认领（判据与章节卡徽章同一份）。
 	//    没认领就一律 pending，哪怕服务端把这一段判成 `active`（对章而言那是自报的改写，见上）。
 	if (claimed !== true) return ["pending", "pending", "pending"];
 	return CHAPTER_STAGE_STEPS[stage] ?? CHAPTER_STEPS_UNPLACED;
@@ -178,7 +182,7 @@ function chapterPipelineStage(meta, chapterNo) {
 	return entry !== null && typeof entry === "object" ? (entry.stage ?? null) : null;
 }
 
-// ── 票 24（P17）：「还没到这一步」那一档要说准 ────────────────────────────────
+// ── （P17）：「还没到这一步」那一档要说准 ────────────────────────────────
 //
 // 那一档（pending）过去混着两件不同的事：①真没开始 ②开始写了、但这一章还没交工。
 // ②那一档说「还没到这一步」是**假话**（正文已经在盘上，用户据此以为没写）——2026-09-27 走查 P17
@@ -194,18 +198,21 @@ function chapterPipelineStage(meta, chapterNo) {
 // 界面里「交工」是**会改结果**那颗按钮的用词（test-phase-page 的只读断言按这条子串扫），
 // 状态词里带它会让那道守卫分不清导航与写操作。
 //
-// 📖 **口径不在本文件里定，在词条里定**（票 `walkthrough-fixes/16` · 2026-09-29 用户拍板选「甲」）：
-// 见 `CONTEXT.md`「工作台状态词」2026-09-29 那两条边界——
+// 📖 **口径不在本文件里定，在词条里定**（2026-09-29 用户拍板选「甲」）：
+// 见 `GLOSSARY.md`「工作台状态词」2026-09-29 那两条边界——
 //   · 「还没到这一步」与「还没完成」是**步清单四态里那两个步态说法**，不占「轮到你 / 我正在做 /
 //     已完成」三个词的名额，也不受「任一时刻只允许出现一个」约束（三档里**已完成／轮到你／
 //     我正在做**仍取自那三个词）；三词上限**不改成五词**。
+//   · 2026-12-11 加第五档 `skipped`（AFK 记成「未验」的那一关）：同上，它是**步态**那一层，
+//     词取 `view-rules.stepWord`，⛔ 不是第四个工作台状态词。它进「还剩 N 步」的口径（算已过），
+//     不进「N/M 步已完成」（那句只数真 done）。
 //   · 出口**保持两处**：`view-rules.stepWord` 给默认词，`makeRow` 在拿到非空串时用
 //     `statusWord` 覆盖——**不收成一处**（那会反转 `view-rules` 声明的「模型单向 import 本文件」）。
-// ⇒ **本文件是那段口径的实现，不是它的副本**：改词先改 `CONTEXT.md`，本文件跟着；
+// ⇒ **本文件是那段口径的实现，不是它的副本**：改词先改 `GLOSSARY.md`，本文件跟着；
 // 不要在这里另立一套说法（另立过一次，见 2026-09-29 之前的「第五个说法」写法）。
-// 本票**零行为变更**：下面的逻辑与 2026-09-27 落地时逐字相同。
+// 这一轮**零行为变更**：下面的逻辑与 2026-09-27 落地时逐字相同。
 
-/** 步态补充说法：产物已落盘、这一章还没完成（AI 又没上报阶段）——**不是**工作台状态词，见 `CONTEXT.md`「工作台状态词」。 */
+/** 步态补充说法：产物已落盘、这一章还没完成（AI 又没上报阶段）——**不是**工作台状态词，见 `GLOSSARY.md`「工作台状态词」。 */
 const CHAPTER_NOT_DONE_YET_WORD = "还没完成";
 
 /** 这一章的产物是不是已经在盘上（正文/检查记录任一即可，都是服务端判过的事实）。 */
@@ -220,10 +227,10 @@ function chapterStartedOnDisk(seg) {
  * 章内一步的状态词：只在这一档（pending）上做区分，其余档交回默认的 `stepWord`。
  * 返回 null ＝「按默认词走」；调用方 `makeRow` 只在给了非空串时覆盖。
  *
- * ⚠️ 票 20：AI 自报的阶段**不再**足以压住这一档的「产物判据」——自报的是过去某一刻，
+ * ⚠️ AI 自报的阶段**不再**足以压住这一档的「产物判据」——自报的是过去某一刻，
  * 此刻谁在写由 `chapterStepStatuses` 的认领那一支管。只有**这一章真被认领**时，五态映射才知道
  * 剩下那几步各自该说「还没到这一步」，那才是自报阶段能贡献的信息。
- * 没被认领而产物已在盘上的章，落回「还没完成」（票 24 的口径）：产物在 ≠ 有人在写。
+ * 没被认领而产物已在盘上的章，落回「还没完成」（当时的口径）：产物在 ≠ 有人在写。
  */
 function chapterStatusWord(status, stage, seg, claimed) {
 	if (status !== "pending") return null; // 已完成/轮到你/我正在做：各走各的默认词
@@ -258,7 +265,7 @@ function stepDetailFields(step, meta) {
 	return { detailLines, factText, sourceNote };
 }
 
-// ── 下游影响预告（人读名字，票 11） ────────────────────────────────────────
+// ── 下游影响预告（人读名字） ────────────────────────────────────────
 function downstreamNames(seg, segments) {
 	const keys = Array.isArray(seg?.downstream) ? seg.downstream : [];
 	const byKey = new Map();
@@ -291,7 +298,7 @@ function downstreamNames(seg, segments) {
  */
 function makeRow(step, segments, enriched) {
 	const status = step.status;
-	// 步可以自带状态词覆盖（票 24：章那一档要按「产物在不在盘上」把「还没到这一步」说准）；
+	// 步可以自带状态词覆盖（章那一档要按「产物在不在盘上」把「还没到这一步」说准）；
 	// 没给或给了空串就取默认的那一份 `stepWord`（界面状态词只此一份，见 view-rules）。
 	const statusWord = typeof step.statusWord === "string" && step.statusWord !== "" ? step.statusWord : stepWord(status);
 	const segmentKey = step.segmentKey ?? null;
@@ -321,6 +328,11 @@ function makeRow(step, segments, enriched) {
 		segmentKey,
 		canDeepModify: canModify,
 		auditSummary: step.segment?.auditSummary ?? null,
+		// 这一章的闸门读数（`{state, reason, productModifiedAt, auditedModifiedAt}`，服务端算好递下来）：
+		// 章卡把「机器检查结论」压在它上面，阶段页那句「N/M 步已完成」按它点明卡在哪几章。
+		// ⚠️ 界面只读这一格，⛔ 不拿两个 mtime 自己比新旧（新鲜判定的唯一实现在服务端，
+		//    `engine.chapterGateReading` → `chapterAuditReading`）。
+		chapterGate: step.segment?.chapterGate ?? null,
 		decision: decisionText(step.segment),
 		artifacts: openableArtifacts(step.segment),
 		downstream: downstreamNames(step.segment, segments),
@@ -349,7 +361,7 @@ function deriveSteps(meta, segments, chapterClaims) {
 
 	const pushChapterSteps = (n, seg) => {
 		const stage = seg?.stage ?? chapterPipelineStage(meta, n);
-		// 票 20：这一章此刻有没有在跑的小助手认领它——**与章节卡徽章同一份判据**
+		// 这一章此刻有没有在跑的小助手认领它——**与章节卡徽章同一份判据**
 		// （`view-rules.indexRunningChapterClaims`，在 `createStageStepProjector` 里算一次）。
 		const claimed = chapterClaims.has(n);
 		const statuses = chapterStepStatuses(stage, seg?.status, claimed);
@@ -361,7 +373,7 @@ function deriveSteps(meta, segments, chapterClaims) {
 				title: `第 ${n} 章 ${CHAPTER_STEPS[i].name}`,
 				phase: chapterStepPhase(seg),
 				status: statuses[i],
-				// 票 24（P17）：这一档的说法由「产物在不在盘上」决定，不让 UI 自己猜。
+				// （P17）：这一档的说法由「产物在不在盘上」决定，不让 UI 自己猜。
 				statusWord: chapterStatusWord(statuses[i], stage, seg, claimed),
 				chapter: n,
 				segmentKey: seg?.key ?? null,
@@ -418,7 +430,7 @@ function deriveSteps(meta, segments, chapterClaims) {
  * 只经 `project` 投影。`rowByStepKey` / `rowBySegmentKey` 都 first-wins（只在缺键时写），
  * 保住 legacy `.find()` first-match 语义（Map 若 last-wins 会悄悄改重复 key 的行为）。
  *
- * ⚠️ 票 20：「谁在写哪一章」的认领**在这里算一次**，全览条与阶段页的所有行共用同一份
+ * ⚠️ 「谁在写哪一章」的认领**在这里算一次**，全览条与阶段页的所有行共用同一份
  * （`indexRunningChapterClaims` 与 `chapters-map.js` 的章卡徽章是**同一个函数**，
  * 不许两处各判各的——两处各判一次就是两套真相）。
  */
@@ -446,7 +458,11 @@ function buildSnapshot({ meta, segments, runningSubagentCount }) {
 		chaptersPlanned: chapters > 0,
 		known: steps.length,
 		total: chapters > 0 ? 3 * chapters + 10 : null,
-		remaining: steps.filter((step) => step.status !== "done").length,
+		// 「还剩 N 步」里**跳过算已过**（2026-12-11 用户裁决）：书确实被 `meta.skippedSteps`
+		// 带着越过去了，不能再让那两步压着计数。⚠️ 它**不**进阶段页那句「N/M 步已完成」
+		// （`projectPhase` 的 `doneCount` 只数真 `done`）——「已过」与「已完成」是两个问题，
+		// 第五态存在的全部意义就是「越过去了、但没人实质判过」。
+		remaining: steps.filter((step) => step.status !== "done" && step.status !== "skipped").length,
 	};
 
 	// 阶段片文件数：按分段条目累计（**不**按路径去重）——与阶段页的 `uniqueFileCount` 是有意不同的两个事实。
@@ -458,12 +474,12 @@ function buildSnapshot({ meta, segments, runningSubagentCount }) {
 			(artifactEntryCountByPhase[phase] ?? 0) + openableArtifacts(seg).length;
 	}
 
-	// 阶段 1 的「有几份」数的是**材料**，不是产物（票 walkthrough-2026-10/03）：阶段 1 在宿主
+	// 阶段 1 的「有几份」数的是**材料**，不是产物：阶段 1 在宿主
 	// 分段表里**没有分段**（`domain-rules.js` 的 `SEGMENT_PHASE` 没有 1，`workflow.js` 的首段是
 	// explore），所以上面那份按分段累计的表**结构上**永远给不出阶段 1 的读数——那一格此前恒说
 	// 「还没有文件」，而同屏的卡上明明列着材料。材料清单的单一出处是 `meta.sources`。
 	// ⚠️ 这里**不**把材料并进 `artifactEntryCountByPhase`：两者是两个轴的事实
-	// （`CONTEXT.md`「素材角色」「材料分量」与产物分轴），混进去会让下面那份"按条目"的口径说谎。
+	// （`GLOSSARY.md`「素材角色」「材料分量」与产物分轴），混进去会让下面那份"按条目"的口径说谎。
 	const materialCount = Array.isArray(normMeta?.sources) ? normMeta.sources.length : 0;
 
 	return {
@@ -509,7 +525,7 @@ function projectOverview(snapshot) {
 		groups: groupRows(snapshot.overviewRows),
 		artifactEntryCountByPhase: { ...snapshot.artifactEntryCountByPhase },
 		// 阶段 1 那一格要的读数（材料清单的份数），与上面那份产物计数**并列而不同源**
-		// （票 walkthrough-2026-10/03）：那一格没有分段，靠上面那份表恒为 0。
+		// 那一格没有分段，靠上面那份表恒为 0。
 		materialCount: snapshot.materialCount,
 	};
 }
@@ -564,7 +580,7 @@ function projectPhase(snapshot, request) {
 		kind: "phase",
 		phase,
 		name: PHASE_UI[phase] ?? String(phase),
-		// ⚠️ 抬头那一句**带生效条件**（票 `pre-gold-build/08` 的承诺面②）：阶段 5 的「每章机器检查过」
+		// ⚠️ 抬头那一句**带生效条件**（当时的承诺面②）：阶段 5 的「每章机器检查过」
 		// 在演示书与勾过 `audit-skip` 豁免的书上**零判据**，`phaseIntro` 在那两支换一句实话。
 		// 唯一出口就是这里——阶段页只摆 `page.intro`，⛔ 别处不许自己拼这句。
 		intro: phaseIntro(phase, snapshot.meta),
@@ -615,9 +631,9 @@ function projectFocus(snapshot, request) {
  * 负责用 `useMemo([meta, processSegs])` 保证同一快照只建一次。
  * 返回 `{ project }`——调用方只经 `projector.project(request)` 读事实。
  *
- * ⚠️ 票 20：`runningSubagentCount`（在跑的小助手数，与顶栏「🔎 N 个小助手在跑」同一份读数）是**第三个入参**，
+ * ⚠️ `runningSubagentCount`（在跑的小助手数，与顶栏「🔎 N 个小助手在跑」同一份读数）是**第三个入参**，
  * 章那几行凭什么说「我正在做」全由它决定。**缺这一格按 0 算**——那意味着清单不说「我正在做」，
- * 是安全方向（少说一句收得回来，多说一句就是票 20 那个病）。
+ * 是安全方向（少说一句收得回来，多说一句就是当时那个病）。
  */
 export function createStageStepProjector(input) {
 	const snapshot = buildSnapshot(input ?? {});

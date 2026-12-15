@@ -1,4 +1,24 @@
+---
+name: cyt-cross-ref-trace
+description: 行内回溯引用：章与章之间的知识回扣怎么做。
+user-invocable: true
+disable-model-invocation: false
+---
 # 行内回溯引用（Cross-Reference Trace）
+
+## 机器面
+
+```json
+{
+  "satisfies": [
+    "I4"
+  ],
+  "checks": [
+    "跨章引用写出章名与结论，不只写「前面讲过」",
+    "引用指向的章真实存在且位置可查"
+  ]
+}
+```
 
 ## 解决什么教学问题
 章与章之间怎么做知识回扣——是用行内回溯标注、连接表、还是主题低音线。
@@ -10,11 +30,6 @@
 
 ## 长什么样（结构示例）
 
-PMP 行内回溯（human，技术回根）：
-```markdown
-**判断依据**：回溯**团队绩效域**（营造协作环境）与**十二原则之原则6 展现领导力行为**。
-```
-
 英语教材连接表（blueprint，连接表板块）：
 ```markdown
 ## 与后续单元的连接
@@ -23,15 +38,9 @@ PMP 行内回溯（human，技术回根）：
 | be 动词 am/is/are | Unit 3 复数 are / Unit 5 过去式 was/were | 强 |
 ```
 
-CPA 行内交叉引用（human，自然语言）：
-```markdown
-独立性这条低音，我们会在全书里反复听到，到第 20 章再系统地展开。
-```
-
-三种形式：
-1. **行内回溯标签**（PMP 风格）：在 judgment-card 里加一行"回溯 Ch2 原则6"，blueprint/human 都适用
-2. **连接表**（英语教材风格）：章末一张表列本章知识点→后续章节，blueprint 风格
-3. **自然语言交叉引用**（CPA 风格）：prose 里"正如第 X 章讨论过的""我们会在第 Y 章看到"，最适合 human
+另外两种形式各一句话：
+1. **行内回溯标签**（PMP 风格）：在 judgment-card 里加一行"判断依据：回溯 Ch2 原则6"，blueprint/human 都适用
+2. **自然语言交叉引用**（CPA 风格）：prose 里写"正如第 X 章讨论过的""我们会在第 Y 章看到"，最适合 human
 
 ## 已知陷阱
 - 回溯指向不存在的章/概念 → 跨章审计必扫
@@ -39,8 +48,6 @@ CPA 行内交叉引用（human，自然语言）：
 - human 用 blueprint 风格的行内标签 → 破坏 prose 流畅感
 
 ## 变体
-- blueprint：可以用 emoji 标记 + 连接表
-- human：自然语言交叉引用为主，关键判断可加技术回根
 - 与 recurring-leitmotif 区别：leitmotif 是主题重复（"职业怀疑"在全书出现），cross-ref-trace 是具体指向某章某节
 
 ## 不要这样用

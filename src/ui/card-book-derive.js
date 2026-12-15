@@ -1,18 +1,18 @@
 /**
- * 造书工作台 · 书级袋子的**值**（票 `depth-round-3/02`）
+ * 造书工作台 · 书级袋子的**值**
  *
  * `card-book.js` 回答「递给每一张卡的那本书**有哪些键**」（声明 ＋ 构造器，两个方向都当场抛）。
  * 本模块回答另一半：**那些键的值从哪来**——`deriveCardBook({ snapshot, shellState, wiring })`
  * 一处算完，生产壳（`src/client-entry.js`）与画廊的下钻适配器（`dev/gallery/cards.js`）
  * 递**同一份**三个输入里的东西，谁也不许再自写一份派生。
  *
- * 它治的病（票面逐字）：键已共用（`gallery-realign/01`），而**值仍两份**——画廊自写
+ * 它治的病（票面逐字）：键已共用（画廊对齐那一轮），而**值仍两份**——画廊自写
  * `workKnown: workPayload !== null`／`processToken: JSON.stringify({ segments })`／
  * `goldDraftVersion: … ?? 1`，壳写的是 `book.work.known`／上一次成功 process 提交的 token／
  * `coreData.goldDraftVersion`。**同名不同源** ⇒ 画廊可以整屏「看着对」而值是假的
  * （`ADR-0035` 的 `## Amendment · 2026-10-18` 把这一格写成窄处的直接来源）。现在三条派生
  * 只此一处，壳与画廊各自只摆**输入**。
- * ⚠️ 票 `ui-display-redesign/20`：原先还有一条 `deletingId ← shellState.deletingId === projectId`
+ * ⚠️ 原先还有一条 `deletingId ← shellState.deletingId === projectId`
  * ——删书改一步之后卡片不再消费确认态，那一格随 `onDeleteStart` 一起退役（底栏小条自己的
  * 两步确认仍走壳里的 `deletingId`，不进卡片袋）。
  *
@@ -46,7 +46,7 @@
  *     且**规范化内容确实变化**的 process 提交」的**推进计数**，判据住在壳那枚 latest-ref 里
  *     （`src/client-entry.js` 的「process commit token」那一段：引用不等 ＋ 内容不同 ⇒ ＋1）。
  *     ⚠️ **不由本模块按内容签名**（收口 review A1）：`JSON.stringify(process.data)` 当 token 值是
- *     另一条判据（它不认成功／身份两格），票 `depth-round-3/02` 是**纯等价重构**，这里只许原样收、
+ *     另一条判据（它不认成功／身份两格），当时是**纯等价重构**，这里只许原样收、
  *     ⛔ 不许另算一份。画廊给夹具等价物（静态一屏没有新提交 ⇒ 0／1 那一档），值域与壳同为计数。
  *   · `goldDraftVersion` ← `snapshot.core.data.goldDraftVersion`（`normalizeCore` 已把它归一到 ≥1 的整数）
  *   · 其余：`core.data` / `work` / `process` 那几格按 `src/client-entry.js` 原来逐格写死的同一口径取
@@ -66,10 +66,12 @@
  * 与画廊（开发期件）import 的是同一份，这条与 `card-book.js` ／ `card-view.js` 同一条中性纪律。
  * ⚠️ 它有一条 **import**：`./card-book.js`（它要 `createCardBook` 造那个冻结的袋子 ＋ `CardBookError`）。
  * 若把票面那句照字面读成「一条 import 都不许有」，它与「返回 `createCardBook` 造的冻结袋子」这条
- * 写死的接口**自相矛盾**（构造器住在 `card-book.js`）；本票按「零外部依赖」这一读法落，
+ * 写死的接口**自相矛盾**（构造器住在 `card-book.js`）；这一轮按「零外部依赖」这一读法落，
  * `card-book.js` 自己仍然**字面**零 import（由 `test/test-card-view.mjs` 那一条钉着）。
  */
 
+// 通用对象判据从零依赖叶子取（同形不同名的抄件已清）。
+import { isPlainObject } from '../plain-object.js'
 import { CardBookError, createCardBook } from './card-book.js'
 
 // 与生产壳同口径的几个「没有」常量（`src/client-entry.js` 的 `NO_*`）：`core`／`work`／`process`
@@ -125,11 +127,13 @@ const WIRING_KEYS = Object.freeze([
   'onReplaceSource',
   'onRemoveSource',
   'onDemoNext',
+  // 上传卡那一档开关的回调（壳里绑 `book-set-afk`）。
+  'onAfkToggle',
   'onResume',
   'onPreview',
   'onApprove',
   'onReject',
-  // 票 `ui-display-redesign/20`：删书一步 ⇒ 只留真正发动作的那颗回调。
+  // 删书一步 ⇒ 只留真正发动作的那颗回调。
   'onDeleteConfirm',
   'confirmExplore',
   'confirmGoals',
@@ -152,8 +156,6 @@ const WIRING_KEYS = Object.freeze([
   'onDeepUndo',
   'onBackfillGraph',
 ])
-
-const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** `snapshot` 必须是**投影那一份**：少了这几格说明递进来的不是它（而不是「这本书还没有这些」）。 */
 const PROJECTION_REQUIRED_FIELDS = Object.freeze(['projectId', 'core', 'work', 'process'])
@@ -183,7 +185,7 @@ function takeNamed(target, source, keys, label) {
  * @returns {object} 冻结的袋子（键集与顺序＝`CARD_BOOK_KEYS`）。
  */
 export function deriveCardBook({ snapshot, shellState, wiring } = {}) {
-  if (!isRecord(snapshot)) {
+  if (!isPlainObject(snapshot)) {
     throw new CardBookError(
       'deriveCardBook 的 snapshot 必须是 createBookProjection(...).snapshot() 那一份（书级只读数据）；'
         + `实得 ${snapshot === null ? 'null' : typeof snapshot}。`,
@@ -197,22 +199,22 @@ export function deriveCardBook({ snapshot, shellState, wiring } = {}) {
         + '画廊那一份在 `dev/gallery/cards.js` 的 `snapshotOfRoutes`）：别把 `snapshot.core` 或 `core.data` 递进来。',
     )
   }
-  if (!isRecord(shellState)) {
+  if (!isPlainObject(shellState)) {
     throw new CardBookError(
       'deriveCardBook 的 shellState 必须是「只有壳知道的那几位」那个对象（busy／contextPercent／'
         + `browsingKey／gateOpen／…）；实得 ${shellState === null ? 'null' : typeof shellState}。`,
     )
   }
-  if (!isRecord(wiring)) {
+  if (!isPlainObject(wiring)) {
     throw new CardBookError(
       'deriveCardBook 的 wiring 必须是回调组那个对象（postAction／onDecide／各 on*／readArtifact…）；'
         + `实得 ${wiring === null ? 'null' : typeof wiring}。`,
     )
   }
 
-  const core = isRecord(snapshot.core) ? (snapshot.core.data ?? null) : null
-  const work = isRecord(snapshot.work) ? snapshot.work : null
-  const process = isRecord(snapshot.process) ? snapshot.process : null
+  const core = isPlainObject(snapshot.core) ? (snapshot.core.data ?? null) : null
+  const work = isPlainObject(snapshot.work) ? snapshot.work : null
+  const process = isPlainObject(snapshot.process) ? snapshot.process : null
   const meta = core === null ? null : core.meta
   const workData = work === null ? null : (work.data ?? null)
   const processData = process === null ? null : (process.data ?? null)

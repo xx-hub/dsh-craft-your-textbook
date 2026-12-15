@@ -1,4 +1,24 @@
+---
+name: cyt-worked-example
+description: 例题演练：程序性知识怎么写才能让学生跟着走一遍。
+user-invocable: true
+disable-model-invocation: false
+---
 # 例题演练（Worked Example）
+
+## 机器面
+
+```json
+{
+  "satisfies": [
+    "I1"
+  ],
+  "checks": [
+    "例题走读题、定思路、写步骤、核验四段",
+    "读者能照着文字独立复现，不依赖图或跳步"
+  ]
+}
+```
 
 ## 解决什么教学问题
 需要展示"怎么做"的程序性知识——例题/代码/计算题/标准流程怎么写得让学生能跟着走一遍。
@@ -35,9 +55,7 @@ def fib(n):
 关键改进：@lru_cache 缓存已计算结果，时间复杂度从 O(2^n) 降到 O(n)。
 ```
 
-数学/审计同理：完整展示一道题的解题过程，标注关键步骤和常见错在哪。
-
-以上编程示例为构造示例。真实教材中，worked-example 的形态因学科而异：CPA 审计教材的 worked-example 形态为审计程序设计题（见 CPA Ch1），其结构更接近 application-problem + worked-example 的混合体。
+CPA 审计教材的 worked-example 形态是审计程序设计题（见 CPA Ch1），结构更接近 application-problem + worked-example 的混合体。
 
 ## 已知陷阱
 - ❌ 跳过中间步骤直接给最终代码/答案 → 学生看不出"怎么想到的"

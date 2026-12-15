@@ -1,12 +1,12 @@
 /**
- * 跨章审计的**逐边清单**（票 `.scratch/knowledge-graph-build/issues/11`；口径来源
+ * 跨章审计的**逐边清单**（git 历史里那一轮的收口记录；口径来源
  * `.scratch/knowledge-graph-step/spec.md` §4「跨章审计那一格」＋ §5 第 7 条那条硬闸）。
  *
  * ## 它做什么／不做什么（这一段就是本模块的边界，别在别处另写一句）
  *
  * - **做**：吃一份**合并件**（`工作区/knowledge-map.json` 解析出来的对象）＋ `outline` 的章节
  *   （`chapters[].points` 是「这条被哪一章认领」与「章内序」的唯一读数）＋ 可选的一份**人的裁决产物**
- *   （被划掉的卡，票 09 那份），把**全量** `prereq` 边**逐条**列成一行：两端卡名 ／ 两端各被哪一章
+ *   （被划掉的卡，那一轮那份），把**全量** `prereq` 边**逐条**列成一行：两端卡名 ／ 两端各被哪一章
  *   认领 ／ 章序关系（跨章给章序，同章给章内序） ／ 两端位置索引。**章序倒置的排最前并显式标出。**
  * - **不做**：**不产判断**（「前章真的讲过没有」是审计小助手的判断，本模块只把账摆全）、
  *   **不读时钟、不写随机数**（`crossAuditEdgeLedger()` 是纯函数，见下）、⛔ 不判「是不是只出现名字」。
@@ -23,7 +23,7 @@
  * （`dispatchValues()` 只收算好的清单）。落盘的只有 {@link readCrossAuditEdgeLedger} 这一个
  * **读侧入口**：调用方（动作层）用它把清单读出来，再**当值**交给派发与验货两边。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * · **章序的读数只有一个来源**：`outline.chapters[].points` 的**数组下标**（spec §4 逐字：
  *   「今天唯一现成的章内序读数」）。⇒ 一条边若两端落在**同一章**，本模块能给的只有「谁在 points
@@ -37,12 +37,12 @@
  * · **只认 `prereq`**：`alias`／`see-also` 不主张方向，不进清单（spec §5 末段那条有意收窄同款）。
  * · **位置索引只对「材料号 ＋ 行段」负责**（`cards[].locations` 或 `anchor` ＋ key 前缀的材料号）——
  *   它**不证明「这条原文到底在哪」**（spec §5 末段逐字）。
- * · **被划掉的卡只影响那一句人话**（票 `exclusion-flow/04`，F4）：命中
+ * · **被划掉的卡只影响那一句人话**（F4）：命中
  *   `工作区/knowledge-map-exclusions.json` 的 `items[].key` 时，**没人认领**照旧报
  *   「未被任何章认领（人已划掉）」，**有章认领**报「第 N 章认领（人已划掉）」——两个事实
  *   （认领／人已划掉）同时说出，⛔ 不把认领那句吞掉（`claimOfCard` 的另一个读者面还要认章）。
  *   没被划掉的两档**逐字不变**。本模块**不剪边、不硬传播、不提前拦**（spec §9：那是「如实报」的
- *   对象，不是要修的问题）；那份文件不在场时**什么都不做**（票 09 的产物，读侧前向兼容）。
+ *   对象，不是要修的问题）；那份文件不在场时**什么都不做**（当时的产物，读侧前向兼容）。
  */
 import { existsSync, readFileSync } from 'node:fs'
 
@@ -52,9 +52,10 @@ import {
   normalizeKnowledgePointTitle,
 } from '../domain-rules.js'
 import { bookRelOnDisk } from './engine/paths.js'
-// 票 `quality-review-2026-10-29/07`：`isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
+// `isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
 // 逐字抄件之一；判据＝`test-book-shape.mjs` 的「单点 · 对象判据」那一格）。
 import { isPlainObject } from '../plain-object.js'
+import { isNonEmptyText } from '../plain-text.js'
 import { materialNumbersOfCard } from './knowledge-map-merge.js'
 import { readBookGraphInputs } from './knowledge-graph-build.js'
 
@@ -62,10 +63,10 @@ import { readBookGraphInputs } from './knowledge-graph-build.js'
 export const LEDGER_EDGE_KIND = 'prereq'
 
 /**
- * 票 09 那份**人的裁决产物**（⛔ 本模块不创建它、不写它：不在场就什么都不做）。
+ * 那一轮那份**人的裁决产物**（⛔ 本模块不创建它、不写它：不在场就什么都不做）。
  *
  * ⚠️ 路径**不在本模块另拼一份**（收口 review 的 S2）：它就是 `domain-rules.js` 的
- * `KNOWLEDGE_MAP_EXCLUSIONS_REL`（票 09 的落点），这里只是换个名字再给本模块的读者用。
+ * `KNOWLEDGE_MAP_EXCLUSIONS_REL`（当时的落点），这里只是换个名字再给本模块的读者用。
  * 此前这里自己拼 `${WORK_DIR_NAME}/knowledge-map-exclusions.json`——与 `domain-rules.js`
  * 那一份逐字等价，两处各写各的就会各漂各的（单点出处的纪律）。
  */
@@ -74,11 +75,11 @@ export const CROSS_AUDIT_EXCLUSIONS_REL = KNOWLEDGE_MAP_EXCLUSIONS_REL
 /** 卡没被任何章认领时的那句话（spec §4／§9 逐字）。 */
 export const UNCLAIMED_TEXT = '未被任何章认领'
 
-/** 那一句话在**人已划掉**时的形态（票 09 §D：如实报，⛔ 不剪、不硬传播、不提前拦）。 */
+/** 那一句话在**人已划掉**时的形态（那一轮的 §D：如实报，⛔ 不剪、不硬传播、不提前拦）。 */
 export const UNCLAIMED_DROPPED_TEXT = `${UNCLAIMED_TEXT}（人已划掉）`
 
 /**
- * **有章认领**、**人已划掉**那一档（票 `exclusion-flow/04`，F4／决策 5）：两个事实**同时**说出。
+ * **有章认领**、**人已划掉**那一档（F4／决策 5）：两个事实**同时**说出。
  *
  * ⚠️ 为什么是独立常量、⛔ 不与 {@link UNCLAIMED_DROPPED_TEXT} 共用：两句说的是**不同的交集**
  * （没人认领 vs 有人认领），共用一个模板会让将来改一句时静默改掉另一句。⇒ 这五个字在本文件里
@@ -97,10 +98,6 @@ const CLAIMED_DROPPED_SUFFIX = '（人已划掉）'
  */
 const LEDGER_COUNTS_RE = /逐边清单\s*(\d+)\s*条全核\s*[（(]\s*跨章\s*(\d+)\s*[／/]\s*章内\s*(\d+)\s*[）)]\s*[，,]\s*(?:无倒置|(\d+)\s*条章序倒置)\s*[、，,]\s*无「只出现名字」/u
 
-function nonEmptyText(value) {
-  return typeof value === 'string' && value.trim() !== ''
-}
-
 /**
  * `outline.chapters[].points` 归一化之后的那张表（章号 → 逐项 `{key, index}`）。
  *
@@ -118,7 +115,7 @@ export function chapterPointIndex(chapters) {
       if (key === '') return
       entries.push({ key, index })
     })
-    return { n: at + 1, title: nonEmptyText(chapter?.title) ? chapter.title : '', entries }
+    return { n: at + 1, title: isNonEmptyText(chapter?.title) ? chapter.title : '', entries }
   })
 }
 
@@ -128,7 +125,7 @@ export function chapterPointIndex(chapters) {
  * ⚠️ 与 {@link chapterPointIndex} 同一把尺子、同样**两个读者面共用**（写作面那一格也读它）。
  */
 export function claimOfCard(card, chapterIndex) {
-  const key = nonEmptyText(card?.name) ? normalizeKnowledgePointTitle(card.name) : ''
+  const key = isNonEmptyText(card?.name) ? normalizeKnowledgePointTitle(card.name) : ''
   if (key === '') return { chapters: [], firstIndex: null }
   const chapters = []
   let firstIndex = null
@@ -143,7 +140,7 @@ export function claimOfCard(card, chapterIndex) {
 
 /** 某一张卡在**指定那一章**里的 `points` 下标（章内序；认不出返回 `null`）。 */
 function pointIndexOf(card, chapter, chapterIndex) {
-  const key = nonEmptyText(card?.name) ? normalizeKnowledgePointTitle(card.name) : ''
+  const key = isNonEmptyText(card?.name) ? normalizeKnowledgePointTitle(card.name) : ''
   if (key === '') return null
   const row = chapterIndex.find((entry) => entry.n === chapter)
   const hit = row?.entries.find((entry) => entry.key === key)
@@ -151,7 +148,7 @@ function pointIndexOf(card, chapter, chapterIndex) {
 }
 
 /**
- * 两端各被哪一章认领那句人话（三支：没人认领的两档按票 09 那份裁决产物决定用哪一句，
+ * 两端各被哪一章认领那句人话（三支：没人认领的两档按那一轮那份裁决产物决定用哪一句，
  * **有人认领**那一档再多问一句「人已划掉」——F4 补的就是这第三支）。
  *
  * ⚠️ 第三支**不吞掉认领事实**：同一张卡的两件事实（被哪几章认领／人已划掉）在写作面
@@ -243,7 +240,7 @@ function orderOf({ fromClaim, toClaim, from, to, chapterIndex }) {
  * @param {{merged?: unknown, chapters?: unknown, excludedKeys?: Iterable<string>|null, exclusionsPresent?: boolean}} input
  *   `merged` ＝ 合并件对象（`工作区/knowledge-map.json` 解析出来的那一份；缺／坏传 `null`）；
  *   `chapters` ＝ `outline.chapters`（章序与章内序的唯一读数）；
- *   `excludedKeys` ＝ 票 09 那份人产物里 `items[].key` 的集合（不在场传空集）；
+ *   `excludedKeys` ＝ 那一轮那份人产物里 `items[].key` 的集合（不在场传空集）；
  *   `exclusionsPresent` ＝ 那份件在不在场（只影响一句提示，⛔ 不影响任何判定）
  * @returns {{rows: object[], counts: object, text: string, notes: string[]}}
  */
@@ -275,7 +272,7 @@ export function crossAuditEdgeLedger({ merged = null, chapters = [], excludedKey
       edgeIndex: index,
       from: { key: edge.from, name: from.name, chapters: fromClaim.chapters, claim: claimText(fromClaim, edge.from, excluded), locations: locationsText(from) },
       to: { key: edge.to, name: to.name, chapters: toClaim.chapters, claim: claimText(toClaim, edge.to, excluded), locations: locationsText(to) },
-      confidence: nonEmptyText(edge.confidence) ? edge.confidence : '',
+      confidence: isNonEmptyText(edge.confidence) ? edge.confidence : '',
       group: order.group,
       order: order.order,
       inverted: order.inverted,
@@ -355,10 +352,10 @@ export function parseLedgerCounts(line) {
 }
 
 /**
- * 票 09 那份人产物里 `items[].key` 的集合（**纯函数**：吃解析好的对象，不读盘）。
+ * 那一轮那份人产物里 `items[].key` 的集合（**纯函数**：吃解析好的对象，不读盘）。
  *
  * ⚠️ 函数体**不住在本模块**（收口 review 的 S2）：口径的唯一出处是 `./domain-rules.js` 的
- * `exclusionKeysOf`（票 09 的 `## Answer` 逐字写的就是「与审计面同一口径：`domain-rules.exclusionKeysOf(document)`」）。
+ * `exclusionKeysOf`（当时的 `## Answer` 逐字写的就是「与审计面同一口径：`domain-rules.exclusionKeysOf(document)`」）。
  * 这里此前自己复制了一份逐字等价的实现 ⇒ 已删，改成从 `../domain-rules.js` 取、原样再导出给
  * 本模块的既有读者（`test-cross-audit-ledger.mjs` 与 `knowledge-graph-chain.js` 都从这一处拿它）。
  * 那边自己写着：**读侧前向兼容**——坏形状／键认不出 ⇒ 空集。
@@ -384,7 +381,7 @@ export function readCrossAuditEdgeLedger(projectId, meta = null) {
   const chapters = Array.isArray(readMeta?.outline?.chapters) ? readMeta.outline.chapters : []
   let excluded = new Set()
   let exclusionsPresent = false
-  // ⚠️ 这一段**有意**不走票 09 那个唯一读侧入口
+  // ⚠️ 这一段**有意**不走那一轮那个唯一读侧入口
   //    （`knowledge-map-exclusions.js` 的 `readCoverageCollection`；收口 review 的 S2 点名要核这一处）。
   //    两条理由都当场核过：
   //    ① 它顺带把**整份合并件**再读一遍（`readBookGraphInputs`），而本函数手上已经有一份
@@ -399,7 +396,7 @@ export function readCrossAuditEdgeLedger(projectId, meta = null) {
     try {
       excluded = exclusionKeysOf(JSON.parse(readFileSync(exclusionsPath, 'utf8')))
     } catch {
-      // 坏形状不在这里报（那是票 09 的闸的活）：读侧前向兼容只承诺「在场就用」。
+      // 坏形状不在这里报（那是当时的闸的活）：读侧前向兼容只承诺「在场就用」。
       excluded = new Set()
     }
   }

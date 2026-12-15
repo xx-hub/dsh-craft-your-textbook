@@ -1,11 +1,11 @@
 /**
  * 「同一件事在几份材料里各出现一次」的**合并步**：把对齐小助手交来的「对齐结论」落成
- * **一条知识点 ＋ N 个位置索引**（票 `.scratch/knowledge-graph-build/issues/06`；
+ * **一条知识点 ＋ N 个位置索引**（git 历史里那一轮的收口记录；
  * 口径来源 `.scratch/knowledge-graph-step/spec.md` §3（合并规则）／§7（跨材料）／§8.2（`locations` 形状））。
  *
  * ## 它做什么／不做什么（本模块的边界就写在这一段，别在别处另写一句）
  *
- * - **做**：吃一份**已经拼装完的合并件**（`{materials, knowledgePoints, cards, edges, …}`，票 01／03 那份
+ * - **做**：吃一份**已经拼装完的合并件**（`{materials, knowledgePoints, cards, edges, …}`，那几轮那份
  *   「分片 ＋ 书级键的确定函数」）＋ 主笔交来的**对齐结论**（`{merges: [{survivor, absorbed, reason?}]}`），
  *   纯函数地做四件：① 校验结论本身站得住（指得到真卡、不重、确实跨材料）；
  *   ② 被并的卡**整张**记进 survivor 的 `mergedFrom`（`name`／`testable`／锚都在 ⇒ 可回滚）；
@@ -25,7 +25,7 @@
  * ⇒ 位置索引的材料号只能从**书内复合键** `M<材料号>-…` 里现算，而那是合并这一刻才有的视野。
  * ⛔ **章号不进索引**（精读那一刻章号不存在）。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * · **只对「材料号」负责**（spec §5 末段那一条照抄）：位置索引证明的是「这条属于哪几份材料、
  *   在那份材料的哪一段」——它**不证明「这条原文到底在哪」**（行号整体偏移、或指着同一份材料里
@@ -44,10 +44,13 @@
  *   （`alignment-card-material-unknown`）——造不出位置索引就静默少一条，正是本仓点名的病。
  */
 
-import { EDGE_KINDS } from './knowledge-graph.js'
-// 票 `quality-review-2026-10-29/07`：`isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
+// `isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
 // 逐字抄件之一；判据＝`test-book-shape.mjs` 的「单点 · 对象判据」那一格）。
+// 拒收文案那句 `实为 …` 的形状描述改取零依赖叶子（原先本文件自己抄了一份，
+// 与 `knowledge-graph.js`／`knowledge-map-gate.js` 那两份是同一句话的三种写法）。
 import { isPlainObject } from '../plain-object.js'
+import { isNonEmptyText } from '../plain-text.js'
+import { describeShape } from '../shape-text.js'
 
 /** 留下的那一条卡上，被并卡的**整张**记在这个字段里（spec §3：可回滚）。 */
 export const MERGED_FROM_FIELD = 'mergedFrom'
@@ -56,7 +59,7 @@ export const MERGED_FROM_FIELD = 'mergedFrom'
 export const LOCATIONS_FIELD = 'locations'
 
 /** 对齐结论里认得的键（⛔ 族外键不许静默丢——与 `bookLevelProblems` 同一条纪律）。 */
-const ALIGNMENT_KEYS = Object.freeze(['merges'])
+const ALIGNMENT_KEYS = Object.freeze(['merges', 'noMerges'])
 
 /** 书的**内复合键**里那一段材料号（`M<材料号>-<片内组:02>-<序号:02>`）。 */
 const MATERIAL_KEY_RE = /^M(\d+)-/u
@@ -73,6 +76,7 @@ const CONSUMED_KINDS = Object.freeze(['alias', 'see-also'])
 export const ALIGNMENT_PROBLEM_CODES = Object.freeze([
   'alignment-not-object',
   'alignment-key-unknown',
+  'alignment-merges-missing',
   'alignment-merges-shape',
   'alignment-group-shape',
   'alignment-key-unknown-card',
@@ -80,25 +84,17 @@ export const ALIGNMENT_PROBLEM_CODES = Object.freeze([
   'alignment-group-not-cross-material',
   'alignment-card-material-unknown',
   'alignment-card-point-missing',
+  'alignment-no-merges-missing',
+  'alignment-no-merges-shape',
+  'alignment-no-merges-unknown-card',
+  'alignment-no-merges-not-cross-material',
+  'alignment-no-merges-duplicate',
 ])
-
-function nonEmptyText(value) {
-  return typeof value === 'string' && value.trim() !== ''
-}
-
-/** 一句能进拒收文案的形状描述（⛔ 不 `JSON.stringify` 整份输入）。 */
-function shapeOf(value) {
-  if (value === null) return 'null'
-  if (Array.isArray(value)) return `数组(${value.length})`
-  if (typeof value === 'string') return value === '' ? '空串' : `字符串(${value.length} 字)`
-  if (value === undefined) return '没这个键'
-  return typeof value
-}
 
 /** 卡的人读点名（`key「name」`，缺哪个用哪个）。 */
 function cardLabel(card, fallback) {
-  const key = nonEmptyText(card?.key) ? card.key : fallback
-  const name = nonEmptyText(card?.name) ? `「${card.name}」` : ''
+  const key = isNonEmptyText(card?.key) ? card.key : fallback
+  const name = isNonEmptyText(card?.name) ? `「${card.name}」` : ''
   return `${key}${name}`
 }
 
@@ -108,7 +104,7 @@ function cardLabel(card, fallback) {
  * ⚠️ 只认这一个前缀（见文件头那条窄处）：别的写法一律 `null`，由调用方**点名**，⛔ 不猜。
  */
 export function materialOfCardKey(key) {
-  if (!nonEmptyText(key)) return null
+  if (!isNonEmptyText(key)) return null
   const match = MATERIAL_KEY_RE.exec(key.trim())
   if (match === null) return null
   const n = Number(match[1])
@@ -144,7 +140,7 @@ export function materialNumbersOfCard(card) {
 export function cardMaterialIndex(cards) {
   const index = new Map()
   for (const card of Array.isArray(cards) ? cards : []) {
-    if (!isPlainObject(card) || !nonEmptyText(card.key)) continue
+    if (!isPlainObject(card) || !isNonEmptyText(card.key)) continue
     index.set(card.key, materialNumbersOfCard(card))
   }
   return index
@@ -171,10 +167,18 @@ export function isCrossMaterialEdge(edge, index) {
  */
 export function alignmentProblems(merged, alignment) {
   const problems = []
-  if (alignment === undefined || alignment === null) return { problems, groups: [] }
   const push = (code, message) => problems.push({ code, message })
+  const cards = Array.isArray(merged?.cards) ? merged.cards : []
+  // 老书那一档：合并件根本没有图键（或一张卡都没有）⇒ 没有东西可并，对齐结论整格缺席合法
+  // （`ADR-0067` 决策 4；⛔ 别把「老书还没补图」判成「主笔漏交结论」）。
+  const hasGraphKeys = cards.length > 0
+  if (alignment === undefined || alignment === null) {
+    if (!hasGraphKeys) return { problems, groups: [] }
+    push('alignment-merges-missing', '主笔没交对齐结论（body.alignment）——本书的合并件里有 cards，这一轮必须先做语义合并：有合并交 {merges:[{survivor, absorbed, reason?}]}；确实一条都合并不了就交 merges:[] ＋ noMerges:[{a,b,reason}]（逐对说明为什么这两条不该合并）。⛔ 缺省不再按「没合并」读。')
+    return { problems, groups: [] }
+  }
   if (!isPlainObject(alignment)) {
-    push('alignment-not-object', `对齐结论必须是一个对象（形如 {merges: [{survivor, absorbed}]}），实为 ${shapeOf(alignment)}——它逐字来自对齐小助手的回灌，主笔原样带进 stage-submit(explore) 的同名参数`)
+    push('alignment-not-object', `对齐结论必须是一个对象（形如 {merges: [{survivor, absorbed}]}），实为 ${describeShape(alignment)}——它逐字来自对齐小助手的回灌，主笔原样带进 stage-submit(explore) 的同名参数`)
     return { problems, groups: [] }
   }
   for (const key of Object.keys(alignment)) {
@@ -183,22 +187,105 @@ export function alignmentProblems(merged, alignment) {
     }
   }
   const merges = alignment.merges
-  if (merges === undefined || merges === null) return { problems, groups: [] }
-  if (!Array.isArray(merges)) {
-    push('alignment-merges-shape', `对齐结论里的 merges 必须是数组（实为 ${shapeOf(merges)}）——一组一条，没合并就交空数组`)
+  if (merges === undefined || merges === null) {
+    if (!hasGraphKeys) return { problems, groups: [] }
+    push('alignment-merges-missing', '对齐结论里必须交 merges 数组——有合并交 [{survivor, absorbed, reason?}]；一条都合并不了就交 merges:[] ＋ noMerges:[{a,b,reason}]。⛔ 缺省不再按「没合并」读。')
     return { problems, groups: [] }
   }
-  const cards = Array.isArray(merged?.cards) ? merged.cards : []
+  if (!Array.isArray(merges)) {
+    push('alignment-merges-shape', `对齐结论里的 merges 必须是数组（实为 ${describeShape(merges)}）——一组一条，没合并就交空数组`)
+    return { problems, groups: [] }
+  }
   const byKey = new Map()
   for (const card of cards) {
-    if (isPlainObject(card) && nonEmptyText(card.key) && !byKey.has(card.key)) byKey.set(card.key, card)
+    if (isPlainObject(card) && isNonEmptyText(card.key) && !byKey.has(card.key)) byKey.set(card.key, card)
+  }
+  // 「有跨材料的卡对可交代吗」：单材料书（如演示书只有 1 份源）一张跨材料对都凑不出——
+  // 那种书 `merges: []` ＋ 空的 noMerges 是**如实**的，⛔ 不逼它编一对。有一张卡认不出材料号
+  // 也算「与谁都不相交 ⇒ 算跨材料」（与闸那条「宁可压上限」同向）。
+  const cardMaterials = new Set()
+  for (const card of cards) for (const n of materialNumbersOfCard(card)) cardMaterials.add(n)
+  const hasCrossMaterialPair = cards.some((card) => materialNumbersOfCard(card).length === 0) || cardMaterials.size >= 2
+  // ── 「无可合并」清单（`ADR-0067` 决策 4）：merges 空 ⇒ 逐对交代，机器逐条验 ──────────
+  const noMerges = alignment.noMerges
+  if (hasGraphKeys && merges.length === 0) {
+    if (noMerges === undefined || noMerges === null) {
+      if (hasCrossMaterialPair) {
+        push('alignment-no-merges-missing', 'merges 是空数组时必须带 noMerges:[{a,b,reason}]——逐对说明哪两张卡看着像、为什么不该合并；⛔ 空数组不是「没得说」的出口。')
+      }
+    } else if (!Array.isArray(noMerges)) {
+      push('alignment-no-merges-shape', `对齐结论里的 noMerges 必须是数组（实为 ${describeShape(noMerges)}）——每一对形如 {a, b, reason}`)
+    } else if (noMerges.length === 0 && hasCrossMaterialPair) {
+      push('alignment-no-merges-missing', 'merges 与 noMerges 都是空数组——这一轮既没有合并、也没有逐对交代；至少要给出一对「看着像、其实不该并」的卡。')
+    }
+  }
+  if (noMerges !== undefined && noMerges !== null && !Array.isArray(noMerges)) {
+    if (hasGraphKeys && merges.length !== 0) push('alignment-no-merges-shape', `对齐结论里的 noMerges 必须是数组（实为 ${describeShape(noMerges)}）`)
+  }
+  if (Array.isArray(noMerges)) {
+    const pairSeen = new Set()
+    const keySeen = new Map() // key → 第几对，一张卡在「无可合并」里只许出现一次
+    noMerges.forEach((pair, at) => {
+      const where = `无可合并清单第 ${at + 1} 对`
+      if (!isPlainObject(pair)) {
+        push('alignment-no-merges-shape', `${where} 不是一个对象（实为 ${describeShape(pair)}）——一对形如 {a, b, reason}`)
+        return
+      }
+      for (const key of Object.keys(pair)) {
+        if (!['a', 'b', 'reason'].includes(key)) {
+          push('alignment-no-merges-shape', `${where} 里的「${key}」不是这一对的字段（只认 a／b／reason）`)
+        }
+      }
+      const a = isNonEmptyText(pair.a) ? pair.a : null
+      const b = isNonEmptyText(pair.b) ? pair.b : null
+      if (a === null || b === null) {
+        push('alignment-no-merges-shape', `${where} 的 a／b 必须是两张卡的非空 key（实为 a=${describeShape(pair.a)}、b=${describeShape(pair.b)}）`)
+        return
+      }
+      if (a === b) {
+        push('alignment-no-merges-shape', `${where} 的 a 与 b 是同一张卡「${a}」——「无可合并」说的是两张不同的卡`)
+        return
+      }
+      for (const key of [a, b]) {
+        if (!byKey.has(key)) {
+          push('alignment-no-merges-unknown-card', `${where} 的「${key}」不在 cards 的 key 里——「无可合并」也必须指着真卡（写错 key 机器不猜）`)
+          return
+        }
+      }
+      const signature = [a, b].sort().join('\u0000')
+      if (pairSeen.has(signature)) {
+        push('alignment-no-merges-duplicate', `${where}（${a}／${b}）重复了前面已经交代过的那一对——同一对只说一次`)
+        return
+      }
+      pairSeen.add(signature)
+      for (const key of [a, b]) {
+        if (keySeen.has(key)) {
+          push('alignment-no-merges-duplicate', `${where} 的「${key}」在第 ${keySeen.get(key)} 对里已经出现过——「无可合并」清单里每张卡只点一次名，否则同一张卡会与好几张各说一遍「不该并」`)
+          return
+        }
+      }
+      const aMaterials = materialNumbersOfCard(byKey.get(a))
+      const bMaterials = materialNumbersOfCard(byKey.get(b))
+      const cross = aMaterials.length === 0 || bMaterials.length === 0 || !aMaterials.some((n) => bMaterials.includes(n))
+      if (!cross) {
+        push('alignment-no-merges-not-cross-material', `${where}（${a}／${b}）在同一份材料里（材料 ${aMaterials.join('、')}）——「无可合并」清单只收**跨材料**的对照对；同一份材料里的两个名字维持 alias，不必在这里交代`)
+        return
+      }
+      const reason = isNonEmptyText(pair.reason) ? pair.reason : null
+      if (reason === null) {
+        push('alignment-no-merges-shape', `${where}（${a}／${b}）缺 reason（一句人话说明这两张卡为什么不该合并）`)
+        return
+      }
+      keySeen.set(a, at + 1)
+      keySeen.set(b, at + 1)
+    })
   }
   const seen = new Map() // key → 「第 N 组（survivor／absorbed）」，同一张卡不许出现在两处
   const groups = []
   merges.forEach((group, at) => {
     const where = `对齐结论第 ${at + 1} 组`
     if (!isPlainObject(group)) {
-      push('alignment-group-shape', `${where} 不是一个对象（实为 ${shapeOf(group)}）——一组形如 {survivor, absorbed: [key…], reason?}`)
+      push('alignment-group-shape', `${where} 不是一个对象（实为 ${describeShape(group)}）——一组形如 {survivor, absorbed: [key…], reason?}`)
       return
     }
     for (const key of Object.keys(group)) {
@@ -208,12 +295,12 @@ export function alignmentProblems(merged, alignment) {
     }
     const survivor = group.survivor
     const absorbed = group.absorbed
-    if (!nonEmptyText(survivor)) {
-      push('alignment-group-shape', `${where} 的 survivor 必须是非空字符串（留下的那一条卡的 key；实为 ${shapeOf(survivor)}）`)
+    if (!isNonEmptyText(survivor)) {
+      push('alignment-group-shape', `${where} 的 survivor 必须是非空字符串（留下的那一条卡的 key；实为 ${describeShape(survivor)}）`)
       return
     }
-    if (!Array.isArray(absorbed) || absorbed.length === 0 || !absorbed.every((key) => nonEmptyText(key))) {
-      push('alignment-group-shape', `${where}（survivor=${survivor}）的 absorbed 必须是**非空**的 key 数组（被并进去的那几条；实为 ${shapeOf(absorbed)}）`)
+    if (!Array.isArray(absorbed) || absorbed.length === 0 || !absorbed.every((key) => isNonEmptyText(key))) {
+      push('alignment-group-shape', `${where}（survivor=${survivor}）的 absorbed 必须是**非空**的 key 数组（被并进去的那几条；实为 ${describeShape(absorbed)}）`)
       return
     }
     const members = [survivor, ...absorbed]
@@ -237,7 +324,7 @@ export function alignmentProblems(merged, alignment) {
       return
     }
     members.forEach((key) => seen.set(key, where))
-    groups.push({ survivor, absorbed: [...absorbed], reason: nonEmptyText(group.reason) ? group.reason : null, materials: [...materials].sort((a, b) => a - b) })
+    groups.push({ survivor, absorbed: [...absorbed], reason: isNonEmptyText(group.reason) ? group.reason : null, materials: [...materials].sort((a, b) => a - b) })
   })
   return { problems, groups }
 }
@@ -287,7 +374,7 @@ export function applyKnowledgeMapMerge(merged, alignment) {
 
   const byKey = new Map()
   for (const card of merged.cards) {
-    if (isPlainObject(card) && nonEmptyText(card.key) && !byKey.has(card.key)) byKey.set(card.key, card)
+    if (isPlainObject(card) && isNonEmptyText(card.key) && !byKey.has(card.key)) byKey.set(card.key, card)
   }
   /** 被并的 key → survivor 的 key（查表用）。 */
   const survivorOf = new Map()
@@ -302,7 +389,7 @@ export function applyKnowledgeMapMerge(merged, alignment) {
   const localProblems = []
   const newCards = []
   for (const card of merged.cards) {
-    if (!isPlainObject(card) || !nonEmptyText(card.key)) {
+    if (!isPlainObject(card) || !isNonEmptyText(card.key)) {
       newCards.push(card)
       continue
     }
@@ -403,7 +490,7 @@ export function applyKnowledgeMapMerge(merged, alignment) {
       readings.droppedConsumedEdges += 1
       continue
     }
-    if (nonEmptyText(from) && nonEmptyText(to) && nonEmptyText(next.kind)) {
+    if (isNonEmptyText(from) && isNonEmptyText(to) && isNonEmptyText(next.kind)) {
       const signature = `${from}\u0000${to}\u0000${next.kind}`
       const seen = signatures.get(signature)
       if (seen !== undefined && (seen.rewritten || rewritten)) {

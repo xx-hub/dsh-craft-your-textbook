@@ -1,4 +1,24 @@
+---
+name: cyt-application-problem
+description: 长情境多步推理题的设计：完整推理链怎么摊开、什么时候别用。
+user-invocable: true
+disable-model-invocation: false
+---
 # 长情境多步推理题（Application Problem）
+
+## 机器面
+
+```json
+{
+  "satisfies": [
+    "I6"
+  ],
+  "checks": [
+    "题干是长情境，且含完整推理链所需的全部条件",
+    "答案的每一步都能在题干里找到依据"
+  ]
+}
+```
 
 ## 解决什么教学问题
 复杂、多步骤、需要展示完整推理链的综合题怎么设计。CPA 审计/数学证明/编程设计/案例分析的核心练习模式。

@@ -1,4 +1,24 @@
+---
+name: cyt-misconception
+description: 误区桩：提前暴露并拆解学习者最常见的错误直觉。
+user-invocable: true
+disable-model-invocation: false
+---
 # 误区桩（Common Misconception）
+
+## 机器面
+
+```json
+{
+  "satisfies": [
+    "I1"
+  ],
+  "checks": [
+    "先摆出错误做法，再拆解错在哪一步",
+    "拆解后给出正路，而不是只说「不对」"
+  ]
+}
+```
 
 ## 解决什么教学问题
 学习者对某个概念最常见的误解/错误直觉怎么提前暴露和拆解，让 AI 老师专挑易错点操练。
@@ -18,13 +38,7 @@ PMP Ch4 样本（见 PMP Ch4 chapter-04.md L90-93）：
 这是把"职权型管理者"当成了"领导者"。真相是：PMI 推崇的现代项目领导，更接近**仆人式领导（servant leadership）**——领导者先服务团队、扫清障碍、赋能成员，而不是站在团队上面发号施令。
 ```
 
-CPA Ch1 样本（见 CPA Ch1 chapter-01.md L34-38）：
-```markdown
-### Common Misconception
-很多人以为"审计就是会计师再把账重新做一遍，看管理层算得对不对"。这是个常见的误解。
-
-审计不是替管理层重做账。账是管理层的责任……（下略）
-```
+CPA Ch1 样本（见 CPA Ch1 chapter-01.md L34-38）：同形——`### Common Misconception` + 一句"很多人以为审计就是会计师再把账重做一遍" + "审计不是替管理层重做账……"的拆解。
 
 结构要点：
 - `### Common Misconception` 作为子标题（blueprint 可改中文"### 常见误区"，但要在写作规范统一）

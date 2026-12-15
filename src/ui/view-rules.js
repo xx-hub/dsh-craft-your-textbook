@@ -5,9 +5,9 @@
  *   - STAGE_HUMAN / stageHuman：stage（机器内部简称）→ 界面全称
  *     （表的**定义**在 `src/domain-rules.js` 的「界面词」区，本文件再导出；见下面那段注释）
  *   - workEntryAction / openableArtifacts：产物 → 「打开一份文件看看」该做什么（ADR-0010）
- *   - artifactName / artifactKind：产物路径 → **人读名字 / 类型词**（票 05：任何屏同一个名字）
- *   - workEntryForEvent / workPathForEvent：事件卡片 → 结果文件（"查看"入口；票 13：结构字段 →
- *     label 形状 → 存在性；票 08：把"本来没有候选"与"认得出候选但文件还不在产物清单里"分开）
+ *   - artifactName / artifactKind：产物路径 → **人读名字 / 类型词**（任何屏同一个名字）
+ *   - workEntryForEvent / workPathForEvent：事件卡片 → 结果文件（"查看"入口；结构字段 →
+ *     label 形状 → 存在性；把"本来没有候选"与"认得出候选但文件还不在产物清单里"分开）
  *   - phaseOfSegment：分段的阶段号（服务端 `phase` 优先，缺了按 `SEGMENT_PHASE[kind]` 兜底）
  *   - stepWord：工作台状态词（**共用**：`materialConversionActivityText` 与
  *     `stage-step-model` 的阶段 / 步模型都取它这一份）
@@ -26,6 +26,24 @@ import {
 	chapterRel,
 	goldChapterNo,
 	productOpenMode,
+	// 下面那几处「产物路径 → 界面名字／候选」不再逐字照抄族路径，
+	// 一律从族声明出口取（`productFamilyPath(族名)`）。界面够得着 `domain-rules`（本文件就在直连），
+	// ⛔ 不新建 `src/ui/*door*.js`——那形状只在「够不着、必须经根级单文件转一手」时才用。
+	productFamilyPath,
+	// 新契约名字的识别面。**成品是动态名**（`书稿/<书名>.md`）⇒
+	// `path === productFamilyPath("成品")` 这类相等比较对新名恒假，判族一律走族匹配器；
+	// 另三条是新名常量（`书稿/` 两固定名 ＋ `过程/记录.md`）——本文件不另手抄第二份形状。
+	DELIVERABLE_KNOWLEDGE_REL,
+	DELIVERABLE_PREFACE_REL,
+	// 当时评审修补（B7）：动态成品名的**当前**那一份——同一族新旧并存时
+	// 靠它决定打开哪一份（与 `paths.existingProductFile` 的「当前名优先」同一口径）。
+	deliverableBookRel,
+	isProcessRecordRel,
+	isProductFamilyRel,
+	sameArtifactRel,
+	// 路径归一（反斜杠 ＋ `./` 前缀）只有一个出处：本文件的 `relPath` 包装已删，四处直接取它。
+	// 判据是 `test-book-shape.mjs` §6j（不许在别处手抄那两步）。
+	posixBookRel,
 	gateHuman,
 	stageLabelHuman,
 	segmentHuman,
@@ -34,11 +52,11 @@ import {
 	GATE_TOPIC,
 	PHASE_UI_SOURCE,
 	SEGMENT_PHASE,
-	// 票 `arch-deepening-2026-11/01`：阶段 → 界面词那张表的**定义**已搬进领域规则的「界面词」区
+	// 阶段 → 界面词那张表的**定义**已搬进领域规则的「界面词」区
 	// （`stageHuman` 仍住本文件，见下面那段注释）。这里只为本文件的 `stageHuman` 建一个本地绑定；
 	// 对组件的出口是同文件下方的 `export { STAGE_HUMAN } from "../domain-rules.js"`。
 	STAGE_HUMAN,
-	// 票 `demo-flow-fidelity/06`：最后检查那句演示提示的项名单点（服务端 name，见 domain-rules）。
+	// 最后检查那句演示提示的项名单点（服务端 name，见 domain-rules）。
 	QUALITY_CHECKS_TAIL_NAMES,
 } from "../domain-rules.js";
 import {
@@ -46,19 +64,19 @@ import {
 	humanDuration,
 	stageScopedProgressDetail,
 	deriveStallJudgment,
-	// 票 `ui-systematic-fixes/02`：兜底出口与它的两个方向（spec §2）。
+	// 兜底出口与它的两个方向（spec §2）。
 	fallbackWord,
 	FALLBACK_FREE,
 } from "./rules.js";
-// ── 拍板契约要**引各卡自己的键文案与后果句**（票 `ui-systematic-fixes/11` · spec 实现决策 §5）──
+// ── 拍板契约要**引键文案与后果句**（spec 实现决策 §5）───────────
 //
 // ⛔ 本文件**不另抄一份字**：`options[].label`／`keysAt` 必须就是卡上那颗键的文案，而
-// 「同一句话只许有一个出口」（`CONTEXT.md`「界面用词表」）⇒ 字住卡片模块、契约引它的绑定。
+// 「同一句话只许有一个出口」（`GLOSSARY.md`「界面用词表」）。
 //
-// ⚠️ 这组导入让本文件与卡片模块成**环**（卡片早就 import 本文件）。环安全的**唯一前提**：
-// 本文件**顶层不读**下面任何一个绑定——所有读取都发生在 `decisionOf()` 被调用时（渲染期，
-// 两侧模块体都已求值完）。⛔ 别把 `options` 提升成顶层常量（那会在求值顺序反过来时撞 TDZ）。
-// 判据：`test/test-wording-invariants.mjs` 的票 11 那一节逐条断「每张卡的键文案在源码里只有一份」。
+// ⚠️ 此后：这批名字的**定义**住在 `../domain-rules.js` 的「拍板键文案」区，
+// 5 张拍板卡从那里再导出供各自取词，**本文件与卡片之间没有 import 边**——环于是归零。
+// 守卫它的判据是 `dev/ui-source-gates.mjs` 的 `uiCycleProblems()`，
+// ⛔ 别再为了取几个绑定把卡片 import 回来：那正是那个 7 文件环的成因。
 import {
 	GATE_PASS_LABEL,
 	GATE_REJECT_LABEL,
@@ -71,53 +89,45 @@ import {
 	FINAL_APPROVE_LABEL,
 	FINAL_REJECT_LABEL,
 	FINAL_APPROVE_EFFECT,
-} from "./event-cards.js";
-import {
 	EXPLORE_CONFIRM_ACCEPT_LABEL,
 	EXPLORE_CONFIRM_REWRITE_LABEL,
 	EXPLORE_PASS_EFFECT,
 	OUTLINE_CONFIRM_ACCEPT_LABEL,
 	OUTLINE_PASS_EFFECT,
-} from "./confirm-cards.js";
-import {
 	GOAL_CONFIRM_ACCEPT_LABEL,
 	GOAL_CONFIRM_REWRITE_LABEL,
 	GOAL_REWRITE_EFFECT,
 	goalConfirmPassEffect,
-} from "./goal-cards.js";
-import {
 	GOLD_DRAFT_ACCEPT_LABEL,
 	GOLD_DRAFT_REWRITE_LABEL,
 	GOLD_SEAL_LABEL,
 	GOLD_WRITE_TARGETS_LABEL,
 	GOLD_DRAFT_PASS_EFFECT,
 	GOLD_SEAL_EFFECT,
-	// 票 `ui-display-redesign/07`：保存键的提示从卡模块取（唯一出口）；未拍板那件事实的
-	// 契约理由也换了名字——它**不再上屏**（卡片那句提示整句删了），只给 `blocked.reason`。
+	// 保存键的提示与未拍板那件事实的契约理由都从这里取；
+	// 后者**不再上屏**（卡片那句提示整句删了），只给 `blocked.reason`。
 	GOLD_WRITE_TARGETS_HINT,
 	GOLD_STATION9_NOT_DECIDED,
-} from "./gold-table.js";
-import {
 	CHAPTERS_APPROVE_LABEL,
 	CHAPTERS_REVIEW_LABEL,
 	CHAPTERS_APPROVE_EFFECT,
-} from "./chapters-map.js";
+} from "../domain-rules.js";
 
 // 界面词的两侧共用部分（关卡主题表 / 「第 N 次拍板」模板 / 交办阶段标签翻译 / 六格阶段词）
 // 住在 src/domain-rules.js 的「界面词」区：服务端也要产出人话文本（《过程记录.md》、交办唤醒
 // 消息、提案正文标题都是给人读的），共用件只住 UI 层就得在服务端抄第二份（grill Q24）。
 // 这里只保留 UI 专属映射，并把共用件再导出——UI 组件照旧从本文件取词。
 export { artifactKind, gateHuman, stageLabelHuman, convertedState };
-// 站 3 那份正文的文件名判据（票 `goals-handoff-missing/01`）：与 `productOpenMode` 的预览准入
+// 站 3 那份正文的文件名判据：与 `productOpenMode` 的预览准入
 // **同一个出口**（`goal-doc-format.isGoalDocRel`——那一族文件名形状只有一个来源）。
 // ⚠️ 只 `import`、**不**再 `export … from`：本文件外面今天没有第二处需要它，转一手只是多一个
 // 没人读的导出面（收口 review 的 Speculative Generality）。
 import { isGoalDocRel } from "../goal-doc-format.js";
-// 原件那一格（票 `mineru-formats/11` / `ADR-0029`）：判据与路径形状住在领域规则模块（它们由
+// 原件那一格（`ADR-0029`）：判据与路径形状住在领域规则模块（它们由
 // `MATERIAL_FORMATS[].family` 派生，那份表在那边），UI 组件照旧只从本文件取——与 `convertedState`
 // 同一处置，组件不许自己去 import 领域规则模块里的那一格。
 export { originalPreviewOpenable, originalSourceRel } from "../domain-rules.js";
-// 「转换完成的那几份，连同它们的序号（1 基）」——票 `pre-gold-build/02`：阶段页材料行要把合并件
+// 「转换完成的那几份，连同它们的序号（1 基）」——阶段页材料行要把合并件
 // `materials[].role` 对回每一份材料，序号口径必须与分片／细目／档位**同一份**（`okMaterialShards`
 // 是那一份唯一算法）⇒ 与上面那个原件出口同一处置，UI 组件只从本文件取。
 export { okMaterialShards } from "../domain-rules.js";
@@ -128,14 +138,14 @@ export const GATE_UI = GATE_TOPIC;
 // event-cards 的 SHORT_PHASE_LABELS、后端 stageLabel、以及 domain-rules 的 PHASES。
 // 现在**界面词只此一份**：UI 组件一律经这里取词，不再直接渲染服务端 label。
 // ⚠️ 只改「用户会读到的字」；账本字段名 / 文件名 / 事件 type / 产物路径一律不动。
-// 依据：.scratch/_archive/2026-11/ui-rebuild/行话替换表.md；术语见 CONTEXT.md。
+// 依据：.scratch/_archive/2026-11/ui-rebuild/行话替换表.md；术语见 GLOSSARY.md。
 
 /**
  * 六阶段 → 界面词（阶段片那 6 个窄格与「一起做到：X」共用）。
  *
  * ⚠️ 2026-09-20 复审：这张表**下沉到领域规则模块**（`PHASE_UI_SOURCE`）再由此再导出。
  * 原先是本文件与 `domain-rules.STAGE_LABEL_UI`（六阶段 canonical 全称 → 界面词）各存一份、
- * 两处逐字相同的映射——改一处漏一处就是本批在治的「同一件事说两种话」，故按 CONTEXT.md
+ * 两处逐字相同的映射——改一处漏一处就是本批在治的「同一件事说两种话」，故按 GLOSSARY.md
  * 「界面上的字只此一份：两侧共用部分住领域规则模块、展示派生模块再导出」合并为一份。
  * 取词路径不变（UI 仍旧 `import { PHASE_UI } from "./view-rules.js"`）。
  */
@@ -144,13 +154,13 @@ export const PHASE_UI = PHASE_UI_SOURCE;
 export const phaseUi = (n) => PHASE_UI[n] ?? "";
 
 /**
- * 阶段片那一格 hover 文案的**前缀**：`去「<阶段界面词>」`（票 `ui-display-redesign/17` ·
+ * 阶段片那一格 hover 文案的**前缀**：`去「<阶段界面词>」`（
  * 收口 review F5）。
  *
  * ⚠️ **唯一出处**：`src/ui/event-cards.js` 的 `PhaseBar` 拼 `title`（前缀后面再接「这一步…」）
  * 与画廊驱动器 `dev/gallery/knobs.js` 的 `phaseChipTitleOf`（按前缀选中那一格）都调它——
  * 修前两处各写一份 `去「${…}」` 字面量，注释却声称「两边不会各记各的」。
- * 判据：`test/test-ui-state-gallery-adapter.mjs` 的票 17·F5 那一格（两边源码的代码面都不许再出现
+ * 判据：`test/test-ui-state-gallery-adapter.mjs` 的那一轮·F5 那一格（两边源码的代码面都不许再出现
  * 自带前缀的字面量）。
  *
  * @param {string} label 阶段界面词（`PHASE_UI[n]` 或该格的兜底 label）
@@ -172,26 +182,26 @@ export function phaseChipTitlePrefix(label) {
 export { segmentHuman };
 
 // 阶段（stage）→ 界面词。⚠️ 与后端 stageLabel 的「范例章」是故意分工：
-// 机器内部/账本/文件用简称，界面给用户看界面词（见 CONTEXT.md 与界面用词表）。
+// 机器内部/账本/文件用简称，界面给用户看界面词（见 GLOSSARY.md 与界面用词表）。
 //
-// ⚠️ 2026-09-27 补齐 `gate`（票 `audit-matrix-contract/05`）：这张表原来**独独缺 `gate`**，
+// ⚠️ 2026-09-27 补齐 `gate`：这张表原来**独独缺 `gate`**，
 // `stageHuman('gate')` 返回空串——空串正是「谁想在界面上说方案关都拼不出来」的同一种病。
 // 机器阶段是**七个**（`docs/协作模型.md` 的「**阶段标签**」那一行逐字列的就是这七个：explore / gate（带第几关）/
 // outline / gold / chapters / merge / final），今天一格不漏。
 //
 // `gate` 那一格取**既有措辞**「拍板定方案」，**不新创风格**：
-//   · `CONTEXT.md` 的「阶段片六格＝」那一行（2026-09-20 用户逐行拍板）：第 3 格＝「拍板定方案」；
+//   · `GLOSSARY.md` 的「阶段片六格＝」那一行（2026-09-20 用户逐行拍板）：第 3 格＝「拍板定方案」；
 //   · 与本表其余几格同属 `PHASE_UI_SOURCE` 家族——`explore`/`gold`/`chapters`/`final`
 //     四格与 `PHASE_UI_SOURCE[2]/[4]/[5]/[6]` 逐字相同，`gate` ＝ `PHASE_UI_SOURCE[3]`；
 //     （本表另两格 `outline`/`merge` 不在 `PHASE_UI_SOURCE` 里，是阶段层面更细的说法。
 //     防漂由 `test-wording-invariants.mjs` 那条断言兜住，不靠这里改写法。）
-//   · `CONTEXT.md` 的「含三次拍板 + 章节安排」那一行（原句主语是「拍板定方案」）——所以**阶段层面**
+//   · `GLOSSARY.md` 的「含三次拍板 + 章节安排」那一行（原句主语是「拍板定方案」）——所以**阶段层面**
 //     `gate` 叫「拍板定方案」、`outline` 叫「章节安排」，两格分工不同、各叫各的，
 //     **不要**因为阶段片第 3 格叫「拍板定方案」就把 `outline` 也改成那一句。
-//   · ⚠️ **不叫「第 N 关」**（`CONTEXT.md` 的「设计关卡＝」那一句明写界面不叫那个；`ALT_GATE_NUMBER_RE` 会判红）。
+//   · ⚠️ **不叫「第 N 关」**（`GLOSSARY.md` 的「设计关卡＝」那一句明写界面不叫那个；`ALT_GATE_NUMBER_RE` 会判红）。
 //     带关卡号的那一档是**另一份词**：`gateHuman(n)`→「第 N 次拍板 · <主题>」。
 //
-// ⚠️ 2026-11-15（票 `arch-deepening-2026-11/01`）：这张表的**定义**搬进了
+// ⚠️ 2026-11-15：这张表的**定义**搬进了
 // `src/domain-rules.js` 的「界面词」区（那里与 `PHASE_UI_SOURCE`／`gateHuman`／`stageLabelHuman`
 // 同一个 concern），本文件只剩**再导出**——与同文件 `originalPreviewOpenable`／`okMaterialShards`
 // 同一处置。原因不是风格：`src/workflow/mechanism-facts.js` 那份后端投影要读它，它住这里就把
@@ -201,8 +211,8 @@ export { STAGE_HUMAN } from "../domain-rules.js";
 /**
  * 阶段名 → 界面词。
  *
- * ⚠️ 2026-09-27（票 `audit-matrix-contract/05`）：原来是 `STAGE_HUMAN[stage] ?? ""`——
- * **收到未知阶段就静默返回空串**。空串不是「兜底」，它和本票那格病因**是同一种病**：
+ * ⚠️ 2026-09-27：原来是 `STAGE_HUMAN[stage] ?? ""`——
+ * **收到未知阶段就静默返回空串**。空串不是「兜底」，它和这一轮那格病因**是同一种病**：
  * 调用点拿到的不是词、是「没有词」，而界面那一格**照旧渲染、只是悄悄少一截**
  * （`src/ui/event-cards.js` 判 `pendingStageLabel !== ""` 才出「我正在做 · <阶段名>」，
  * 空串会让它整个不出现——**屏上看不出出过错**）。
@@ -241,7 +251,7 @@ export const EVENT_UI = {
 	"textbook/gold-seal": "最佳范例章定稿",
 	"textbook/gold-chapter": "最佳范例章",
 	"textbook/final-approve": "最后检查认可",
-	// 票 10（判定三 #10）：服务端 EVENT_META 的 label 是「AI 自查报告」——「自查」是机器视角
+	// （判定三 #10）：服务端 EVENT_META 的 label 是「AI 自查报告」——「自查」是机器视角
 	// （谁查谁？），界面一律说「检查」。这条覆盖让兜底分支也走同一份词。
 	"textbook/ai-report": "AI 检查报告",
 };
@@ -251,29 +261,34 @@ export const eventHuman = (type, fallback) =>
 
 /**
  * 机器检查项 → 界面词（批 2）。
- * ⚠️ 服务端的 `name` 是**机器身份**：CONTEXT.md、docs/adr、以及机器回给主 AI 的 `issues`
+ * ⚠️ 服务端的 `name` 是**机器身份**：GLOSSARY.md、docs/adr、以及机器回给主 AI 的 `issues`
  * 都按它说话，所以不改服务端；由 UI 翻译。未登记的项原样显示（宁可露出机器词，也不猜错）。
  */
 export const CHECK_UI = {
 	"成品文件齐全": "整本书文件齐全",
-	// 票 `audit-state-regression/01`：机器名「所有章节都有审计记录」不改（`CONTEXT.md` 判定线：
+	// 机器名「所有章节都有审计记录」不改（`GLOSSARY.md` 判定线：
 	// 机器检查 `name` 是机器身份词），改的是它背后那条判据——从「有检查记录」变成「有且不过期」。
 	// 界面词跟着判据说全：只说「都有」会漏掉「旧稿」那一半。
 	"所有章节都有审计记录": "每章的检查记录都在且不过期",
-	// ⚠️ 票 06 收口（2026-10-08）订正：这一格的键原来是「没有遗留的 AI 笔记/脚手架」——
-	// `engine.js` 在票 20 把那条 check 的 `name` 改成了「没有遗留的通用脚手架标记」，这张表的键
+	// ⚠️ 当时收口（2026-10-08）订正：这一格的键原来是「没有遗留的 AI 笔记/脚手架」——
+	// `engine.js` 在当时把那条 check 的 `name` 改成了「没有遗留的通用脚手架标记」，这张表的键
 	// 没跟着改，于是 `checkHuman` 认不出它、**屏上原样印机器名**（键必须是服务端 `name`，
 	// 见本表上面那段注释）。值一个字没动。
 	"没有遗留的通用脚手架标记": "没有留下 AI 的草稿痕迹",
 	"练习与答案齐全": "练习和答案都在",
-	// 票 `chapter-teaching-handbook/03`：章交工验里的章末带读手册三条（G1′／G2′／G3′）。
+	// commit 2a0bff85：交付尾段那条「成品正文 0 处自指」——机器名是服务端身份词，
+	// 界面词按判据写实（它数的是「书里／本书」这类把源书写成自己的措辞，不是文风好坏）。
+	"正文没有自指": "正文没有拿「这本书」自称",
+	// 章交工验里的章末带读手册两条（G1′／G3′）。
 	// ⚠️ 它们**不在** `QUALITY_CHECKS_TAIL_NAMES`（那一份是 `runQualityChecks` 尾段的项名）；
-	// 三条只住在章交工验，⛔ 不挂终检。界面词按判据写实：只判形状与在场，不判教得好不好。
+	// 两条只住在章交工验，⛔ 不挂终检。界面词按判据写实：只判形状与在场，不判教得好不好。
+	// ⚠️ G2′ 那一键（名字是「四子项齐全」那一句）随 `ADR-0052` 决策 2 退役：
+	// 机器不再判四子项，这一格再留着就是一颗永远没有生产者的死键。删除的前提是「已入库的书与账本里
+	// 零处存过这个机器名」——那是一次读数，机器不再兜底（窄处⑫见 `docs/测试信任边界.md`）。
 	"章末教学区在场且位置一致": "每章都有章末教学区，位置和写作规范说的一致",
-	"带读手册形态齐全": "章末带读手册的块都在",
 	"正文没有板块表外的块头": "正文没有被写成表单",
 	"与已拍板的设计一致": "和你说定的设计一致",
-	// ⚠️ 票 14（承诺账 E）：这两条白话名原来把机制说大了——
+	// ⚠️ （承诺账 E）：这两条白话名原来把机制说大了——
 	//   「源材料引用可追溯」的机器判据只是 `sourceCount > 0`（用上了至少一份材料），不验任何一处内容；
 	//   「进度账本齐全」只验 `工作区/progress.md` 存在，不验「每一步」都有行。
 	// 名字即承诺，所以按机制收（收名，不动服务端判据）。
@@ -282,54 +297,80 @@ export const CHECK_UI = {
 	"进度账本齐全": "有工作记录可查",
 	"成品无乱码（U+FFFD）": "没有乱码",
 	"章节数符合大纲": "章节数和说好的一致",
-	// 票 `walkthrough-fixes/36`：机器判据是「成品逐字等于各章正文拼出来的那一份」。界面词按机制写实
+	// 机器判据是「成品逐字等于各章正文拼出来的那一份」。界面词按机制写实
 	// （不说「没有手抄痕迹」那种猜测），点名第几章不一致那一半由服务端 note 承担。
 	"成品与各章正文一致": "成品和每章正文对得上",
-	// 票 `exclusion-flow/03`（F3）：机器判据只是「那一串 title 在不在成品里」（同一份规范化），
+	// 当时（F3）：机器判据只是「那一串 title 在不在成品里」（同一份规范化），
 	// ⛔ 不证「这一段真的在讲它」——所以界面词按机制写实：说「没有你不让写的那几条」，
 	// 不说「没有越界内容」那种猜语义的话；点名第几章、哪一条由服务端 note 承担。
 	"成品里没有已划掉的知识点": "成品里没有你划掉的知识点",
 	"必含板块齐全（契约项）": "该有的板块都在",
+	// 当时（`ADR-0050` 决策 7）：契约 md 缺件那一项——它会**拦交付**。
+	// 界面词按机制写实：说的是「缺了那份声明契约」，不说「规则写得对不对」（机器判不了那个）。
+	"板块契约面（契约项）": "板块声明的契约文件在",
+	// 翻译点查不到编号那一项（它会拦交付）。界面词按机制写实：
+	// 说的是「编号查得到名字」，不承诺「板块表是不是设计想要的」（机器判不了那个）。
+	"板块编号查得到中文名（契约项）": "每个板块编号都查得到中文名",
 	"无禁用词（契约项）": "没有出现不该用的词",
-	// ⚠️ 票 `pre-gold-build/16` 补的三条（键＝服务端 `name` 逐字，见 `domain-rules.js` 的
+	// ADR-0054 决策 4）：声明写成不认的形状那一项（它会拦交付）。
+	// 界面词按机制写实：说的是「那一行写法机器读不懂」，不承诺「词禁得对不对」（机器判不了那个）。
+	// ⚠️ 界面词里⛔ 不许出现机器词「禁用词」（`GLOSSARY.md` 的界面用词表：屏上说「不该用的词」）。
+	"禁用词声明写法可读（契约项）": "「不该用的词」那一行写法读得懂",
+	// 当时（`ADR-0051` 决策 6 第三行）：L1 体式基线算不出来那一项（它会拦交付）。
+	// 界面词按机制写实：说的是「这份骨架的清单读得出来」，不承诺「选的那份对不对」（机器判不了那个）。
+	// ⚠️ 上屏那一句⛔ 不说「体式」：那是决定包内部编号（`ADR-0051`／期二 spec §9 明写期二不把它做成界面词），
+	//    `GLOSSARY.md` 也没有这个词条——收口 review 硬④ 把原先那句改掉了。
+	"体式基线可用（契约项）": "这本书选的成品骨架，清单读得出来",
+	// 按 `spec.md` D6）：站 7 交工的章节形态组合在交付期兜底的那一项（会拦交付）。
+	// 界面词按机制写实：说的是「组合本身站不站得住」（覆盖／预算／理由），不承诺「选得对不对」。
+	"章节形态组合（契约项）": "每章摆的板块和底线都说得通",
+	// commit 09a0e215：板块基线改读渲染件之后，「专件不在／读不出块名」那一项（会拦交付）。
+	// 界面词按机制写实：说的是「那份机器渲染的章节形态读得出来」，不承诺「选的卡对不对」（机器判不了）。
+	"章节形态基线（契约项）": "章节形态基线可读",
+	// 按 `spec.md` D17）：交付清单那两行**人读读数**（不拦交付）。这一处只登记
+	// 界面词——两行由 `runQualityChecks()` push，判定与措辞住在 `engine.js`／`format-spec.js`。
+	"章节形态覆盖": "每章摆了几块、渲染得出几块",
+	"章节形态版本（契约项）": "全书按哪一版模式卡写的",
+	// ⚠️ 当时补的三条（键＝服务端 `name` 逐字，见 `domain-rules.js` 的
 	// `QUALITY_CHECKS_TAIL_NAMES`）：界面词按机制写实——「八类」在机器那一侧是 6 类硬查、
 	// 2 类只提示，所以界面词只说「造书的草稿痕迹」这个用户看得懂的结果，不承诺「八类都查了」。
 	"拆脚手架八类残留": "没有留下造书的草稿痕迹",
 	"正文无元指令残留（human-readable）": "正文里没有给机器看的指令块",
 	"章节引用可追溯（无引用矛盾）": "每章标的材料出处都真实存在",
 	"交叉引用指向真实存在的章": "正文里提到的章都真的存在",
-	// 2026-09-30 诊断后按判据写实：这一项现在只查**同一章内**的小节标题重名（跨章同名多半是
-	// 每章都有的板块名，只提示不拦，见 ADR-0008 修订 2026-09-30）；章名唯一性单独立下一条。
-	"无重复标题": "同一章里没有重名的小节",
+	// commit 8f063f5e：旧的「同一章内标题重名」已换成「同一章里同一组块连排 >2 次」——
+	// 只认字面重名会被「｜节名」后缀合法绕过。跨章同名块只提示不拦（第三态仍见 ADR-0008）；
+	// 章名唯一性单独立下一条。
+	"块组重复": "同一章里没有反复连排同一组块",
 	"章名全书唯一": "每章的章名在全书中都不一样",
-	// 票 `word-budget-ineffective/02`：字数兜底（低于不过、超过不限）——界面词不承诺上限。
+	// 字数兜底（低于不过、超过不限）——界面词不承诺上限。
 	"字数兜底读数": "每章的兜底字数与实际字数",
-	// 票 `flow-audit-2026-10/01`：演示书在认可交付那一跳按登记豁免不重跑硬检查；交付账上那一行
+	// 演示书在认可交付那一跳按登记豁免不重跑硬检查；交付账上那一行
 	// 是**显式的「未检查」**（不是通过）。界面词说清楚它是什么。
 	"认可交付当场重跑": "交付时重跑机器检查",
 };
 
-// 未登记的项**原样显示**（宁可露出机器词，也不猜错）——票 `ui-systematic-fixes/02`：
+// 未登记的项**原样显示**（宁可露出机器词，也不猜错）——
 // 这是**自由文本**那一档（服务端 `name` 是机器身份词，但它不是本仓代码产的四类闭集），
 // 兜底方向改由 `fallbackWord` 一处决定（行为逐字不变：未登记 ⇒ 原样）。
 export const checkHuman = (name) => fallbackWord(CHECK_UI, name, FALLBACK_FREE);
 
-// ── 演示书在终检那两块上的那句提示（票 `demo-flow-fidelity/06`）────────────────────────
+// ── 演示书在终检那两块上的那句提示────────────────────────
 //
 // 用户看得到终检那两块的地方有**两处**：焦点区的终检认可卡（`event-cards.js` 的
 // `FinalApprovalCard`）与阶段页第 6 阶段那块（`phase-page.js` 的 `FinalChecksBlock`）。
 // 演示书在这两处与真书**只差一项**：真书后半那一段（名单见 `src/domain-rules.js` 的
-// `QUALITY_CHECKS_TAIL_NAMES`）里还有若干项演示通道不跑（AI 检查报告那一块票 08 起演示书也有了）
+// `QUALITY_CHECKS_TAIL_NAMES`）里还有若干项演示通道不跑（AI 检查报告那一块此后演示书也有了）
 // ——所以两处要说**同一句话**。句子**只此一份**：两个渲染点都调下面这个函数，谁也不许自己拼一遍。
 //
-// 项名**从票 08 的声明面派生**：`src/demo-exemptions.js` 的 `quality-checks-tail`
+// 项名**从当时的声明面派生**：`src/demo-exemptions.js` 的 `quality-checks-tail`
 // 那条的机器可读元数据 `checkNames` 就是这里的 `QUALITY_CHECKS_TAIL_NAMES`（**同一个数组
 // 引用**，不是抄一份）——但那份数组装的是**服务端 `name`**，所以这句拼接时**逐项过
 // `checkHuman`**（`CHECK_UI`，键＝服务端名）：屏上是界面词（「有工作记录可查」），
-// 不是「进度账本齐全」这类机器名（`CONTEXT.md`「界面用词表」把「进度账本」「禁用词」
+// 不是「进度账本齐全」这类机器名（`GLOSSARY.md`「界面用词表」把「进度账本」「禁用词」
 // 列为界面避免词）。
 //
-// ⚠️ 票 `demo-channel-full/04` 改过两处（改的都是**会变成假话**的地方）：
+// ⚠️ 当时改过两处（改的都是**会变成假话**的地方）：
 //   ① 首句原来承诺**位置**（「只跑前 N 项机器检查」）。那一票起演示书跑的是「前 6 项 ＋ 进度账本
 //      那一项」——是**挑选**、不是前缀（进度账本那一格在真实名单里位置在风格线之后）⇒ 位置承诺去掉。
 //      ⛔ 别再往首句里加任何「前几项」的说法。
@@ -340,7 +381,7 @@ export const checkHuman = (name) => fallbackWord(CHECK_UI, name, FALLBACK_FREE);
 // N（这一屏列了几项）**来自这一屏真的列了几项**（两个渲染点上手上就有 `checks` 数组，
 // 由调用方递进来）：这是**这一屏的事实**，不是拿条数猜「这是不是演示书」——
 // 是不是演示书只由 `meta.demo` 判（见 `isDemoBook`，票面明令不许用条数反推）。
-// ⚠️ 为什么**不**再从「名义总数 − 名单项数」算（票 06 原版就是 14 − 8 ＝ 6）：
+// ⚠️ 为什么**不**再从「名义总数 − 名单项数」算（原版就是 14 − 8 ＝ 6）：
 //   ① 那个 14 在 `src/` 里**没有出处**、只能手抄（原注释自陈「算不出来所以写死」），
 //      而纪律是「别手抄一个会腐烂的数」；
 //   ② 名单按服务端 `name` 补成 9 项那天，`14 − 9 ＝ 5` 会当场把演示书那几项说错——
@@ -348,7 +389,7 @@ export const checkHuman = (name) => fallbackWord(CHECK_UI, name, FALLBACK_FREE);
 //   这一屏列的那几项**就是演示通道真跑的那几项**（同一份数组递进来），所以按它现算既准确、
 //   又不靠一份手抄的清单。收口时选的就是这一路（票面二选一）。
 //
-// ⚠️ 这一句是**说明文字、不是判据**（票 06 要做的第 3 条）：声明面若比现实窄，它就少说／多说几项
+// ⚠️ 这一句是**说明文字、不是判据**（要做的第 3 条）：声明面若比现实窄，它就少说／多说几项
 // ——那份窄处逐条写在 `QUALITY_CHECKS_TAIL_NAMES` 的注释里，没有任何机器闸门咬它说的项数
 // 对不对。真正被判据钉住的有三格：**它上了屏**（演示 payload）、**屏上每个项名都是界面词**
 // （过 `checkHuman`，`test-component-cards.mjs` / `test-phase-page.mjs` 逐项断）、
@@ -357,9 +398,9 @@ export const checkHuman = (name) => fallbackWord(CHECK_UI, name, FALLBACK_FREE);
  * 演示书在终检那两块上的那句提示（两个渲染点共用这一句）。
  *
  * ⚠️ **改过两次，两次都是「删掉会变成假话的那半句」**：
- * · 票 `demo-channel-full/08` 删了结尾的「并附一份 AI 检查报告」——那一票起演示书的终检支**也产**
+ * · 当时删了结尾的「并附一份 AI 检查报告」——那一票起演示书的终检支**也产**
  *   自查报告，那块正文此刻就在同一张卡上，再说「并附」就是假话；
- * · 票 `demo-channel-full/04` 删了首句的位置承诺「只跑前 N 项」——那一票起演示书**还跑**进度账本
+ * · 当时删了首句的位置承诺「只跑前 N 项」——那一票起演示书**还跑**进度账本
  *   那一格（`runQualityChecks` 的后半里唯一真跑的一项），它**不在前缀里**；同时把「不跑的那些项」
  *   改成**从这一屏真跑了的清单现算**（原先列的是整份名单，会把这一项也说成「真书上还会跑」）。
  *
@@ -376,7 +417,7 @@ export function demoQualityChecksNote(checksShown) {
 }
 
 /**
- * 这本书是不是演示书（票 `demo-flow-fidelity/06`）——**只给展示面用**。
+ * 这本书是不是演示书——**只给展示面用**。
  *
  * 它是「要不要说那句演示提示」的**唯一判据**（两个渲染点共用），与 `engine.js` 里那一族
  * `meta.demo` 守卫是**两件事**：那些守卫决定演示通道**不做**什么（豁免，登记在
@@ -387,7 +428,7 @@ export function demoQualityChecksNote(checksShown) {
  */
 export const isDemoBook = (meta) => meta?.demo === true;
 
-// ── 从账本倒着找一条事件（票 `depth-review-2026-10/08`）────────────────────────────
+// ── 从账本倒着找一条事件────────────────────────────
 //
 // 搬移前「取最近一条某类型的事件」是四份各自抄的 `[...list].reverse().find((e) => e.type === T)`
 // ——机器检查、AI 检查报告、进度横幅、开始浏览时记进度序号各一份。同一件事抄四遍的代价不是
@@ -413,7 +454,26 @@ export function lastEventOfType(events, type) {
 }
 
 /**
- * 「**展示期**」（票 `walkthrough-2026-10/04`，2026-10-06 裁决甲）：章稿已落盘、而那一步**还没交工**。
+ * 最后一笔 `textbook/ai-report` 里由**机器**写进去的交付四数（`data.readings`）。
+ *
+ * 写点只有一处口径：`appendEvent(..., 'textbook/ai-report', { report, readings: deliveryReadings(project) })`
+ * ——`report` 是 AI 的正文（它只许引用数字），`readings` 是 `workflow/delivery-readings.js` 那个
+ * 唯一函数的输出。交付卡优先读这一格；读不到（老书／演示通道之外没有这笔事件）才退回
+ * `/textbook/events` 随 `meta` 下发的 `meta.delivery`（同一个函数的现算结果）。
+ *
+ * @param {unknown} events 账本事件（`/textbook/events` 下发的 `events`）
+ * @returns {{chaptersPassed?: number, issuesOpen?: number, chaptersBlocked?: object[],
+ *   deliverables?: object[]}|null}
+ */
+export function aiReportEventReadings(events) {
+	const readings = lastEventOfType(events ?? [], "textbook/ai-report")?.data?.readings;
+	if (readings === null || readings === undefined) return null;
+	if (typeof readings !== "object" || Array.isArray(readings)) return null;
+	return readings;
+}
+
+/**
+ * 「**展示期**」（2026-10-06 裁决甲）：章稿已落盘、而那一步**还没交工**。
  *
  * 这一格是怎么来的：`src/workflow/engine.js` 的 `runPhase4` 只看「范例章文件在不在盘上」就置 `awaiting-gold`
  * （不看检查跑没跑完），而 `pendingStage` 要等主笔 AI `stage-submit gold` 才被清空
@@ -438,7 +498,7 @@ export function goldDraftDisplayed(meta, pendingStage) {
 	return meta?.status === "awaiting-gold" && pendingStage === "gold";
 }
 
-// ── 值出口 `statusHuman`（票 `ui-systematic-fixes/02` · spec 实现决策 §1·1、§2）─────────────
+// ── 值出口 `statusHuman`（spec 实现决策 §1·1、§2）─────────────
 //
 // 病（spec §1·1 的取样）：`meta.status` 的比较散在 8 个文件 20 处、**一张表都没有**——状态条自己
 // 那个没导出的「轮到你该干什么」只覆盖 5 档 `awaiting-*`，而已交付／出错／待配置三档的措辞又
@@ -458,32 +518,32 @@ export function goldDraftDisplayed(meta, pendingStage) {
 // ⚠️ 闭集未登记（`STATUS_HUMAN` 里没有那个 status）⇒ `word`/`action` 都是 `null`＝**不印**
 // （spec §2）＋ G3 判据报红；⛔ 不是退回机器值。
 //
-// ⚠️ **票 11 起这三处同源了（只到「轮到谁」这一层）**：判定收在下方的 `turnKindOf`／`turnOwnerOf`，
+// ⚠️ **此后这三处同源了（只到「轮到谁」这一层）**：判定收在下方的 `turnKindOf`／`turnOwnerOf`，
 // 状态条、活性行（`panels.ActivityLine`）与阶段片（`event-cards.PhaseBar`）说的是**同一个**状态词；
 // 三处各自的行文一个字未改。卡片里那两处「我正在做」仍不在射程（见 `test-wording-invariants.mjs`
-// 里票 22 那节的覆盖说明）。
+// 里当时那节的覆盖说明）。
 
 /**
- * 「这本书被暂停了吗」的唯一判据（票 walkthrough-fixes/22 · P6）。
+ * 「这本书被暂停了吗」的唯一判据（走查 P6）。
  *
  * 为什么要单独一份：暂停这件事**三处各判各的**——顶栏判 `meta.pause` 出「⏸ 已暂停 / ▶ 继续」，
  * 状态条与活性行原先**全程不读** `meta.pause`，于是点完暂停同一屏既说「已暂停」又说
  * 「🤖 我正在做」（走查实测，且刷新后照旧）。判据同源，矛盾就没有第二处生长的地方。
  *
  * 判定归属：**暂停优先**——`meta.pause` 一置上，正文这两处就不再说「我正在做」。⚠️「同一屏允许
- * 几个状态词」那个上限的裁决属于另一张票（`walkthrough-fixes/16`），这里不抢、也不新造第四个说法：
+ * 几个状态词」那个上限的裁决属于 `GLOSSARY.md`「工作台状态词」，这里不抢、也不新造第四个说法：
  * 暂停期间正文让位给顶栏那句。
  *
- * 票 `ui-systematic-fixes/02`：判据从 `panels.js` 搬到这里（值出口要它判「整条不出声」那一支），
+ * 判据从 `panels.js` 搬到这里（值出口要它判「整条不出声」那一支），
  * 状态条与活性行仍取**同一个函数**（`panels.js` 只是 import 它）。
  */
 export const pausedNow = (meta) => meta?.pause != null;
 
 /**
- * 两个状态词（`CONTEXT.md` 工作台三词上限里的那两个；「已完成」那一档由 `delivered` 自己说）。
+ * 两个状态词（`GLOSSARY.md` 工作台三词上限里的那两个；「已完成」那一档由 `delivered` 自己说）。
  *
  * ⚠️ `word` 是**裸词**（不带图标）：图标是**取色档的事**（`tone` → `panels.js` 的 `STATUS_TONE_ICON`），
- * 这样别处要「一句话里的状态词」（票 03 的「书的进度：轮到你」）也能直接取它，不必再剥一次图标。
+ * 这样别处要「一句话里的状态词」（当时的「书的进度：轮到你」）也能直接取它，不必再剥一次图标。
  *
  * ⚠️ **收口 review A1：这两个常量只许在 `STATUS_HUMAN` 里当值用**——`statusHuman` 一个都不许直接读，
  * 它一律从表里取（按 kind）。从前 `statusHuman` 用它们（再加重写的「书做好了」）又拼了一遍同一批词，
@@ -552,7 +612,7 @@ function humanOfKind(kind) {
 	return null;
 }
 
-// ── 「轮到谁」的唯一判定（票 `ui-systematic-fixes/11` · spec 实现决策 §5「三处同源」）──────────
+// ── 「轮到谁」的唯一判定（spec 实现决策 §5「三处同源」）──────────
 //
 // 病（`inv-decisions.md` §A 末段的 ⚠️）：同一条状态词有**三处平行判据**——状态条走 `humanTurn`，
 // 活性行自己一架梯子（`meta.status !== "running"` 就说「轮到你」），阶段片自己那一份
@@ -615,7 +675,7 @@ export function turnOwnerOf(meta, gate) {
 	return null; // paused／unregistered：这一刻不说话
 }
 
-// ── 拍板契约 `decisionOf`（票 `ui-systematic-fixes/10` · spec 实现决策 §5「拍板」）───────────────
+// ── 拍板契约 `decisionOf`（spec 实现决策 §5「拍板」）───────────────
 //
 // 病（清点档 `inv-decisions.md` §1／§B 逐条）：`⚡ 轮到你 · X` 的 X 有 3 句只是**卡片标题又念一遍**
 // （`第 N 次拍板 · <主题>`），0 句说得出「有哪几条路」；而且它按 `status` 算，一个 `status` 值盖
@@ -624,14 +684,14 @@ export function turnOwnerOf(meta, gate) {
 //
 // 处置：把「要你定什么」收成**一句问句**，`decisionKey` 取「**用户正看着哪张卡**」
 // （`focusCardKey` 的既有取值，⛔ 不按 `status` 编），那两处错位就在结构上消失。
-// 票 10 只落了 `{ question, decisionKey }` 两格（C2「契约小步」）；**票 11 把另外三格铺满**
+// 第一刀只落了 `{ question, decisionKey }` 两格（C2「契约小步」）；**后续那一轮把另外三格铺满**（commit 0741fc7e）
 // （`options`／`keysAt`／`blocked`，见下方 `decisionOptionsOf`／`keysAtOf`／`blockedOf`）——
 // 卡内键与布局**从头到尾没动**（用户裁定：键留在卡底，得看完了才能拍板）。
 //
 // ⚠️ 我的枚举面比现实窄在哪里（AGENTS.md 纪律）：`decisionKey` 的闭集就是 `focusCardKey`
 // 那 10 个返回值（`gold` 再按站 8／站 9 折成两档）——`focusCardKey` 以后新加一个返回值时，
 // 本模块**不会自己报错**（表里没有它 ⇒ `question` 是 `null`），红在 `test-wording-invariants.mjs`
-// 那一侧（状态条输出为空的 11 格 ＋ 手写的 `DECISION_KEYS`）。⛔ 本票不冒充「闭集写入点扫描」。
+// 那一侧（状态条输出为空的 11 格 ＋ 手写的 `DECISION_KEYS`）。⛔ 这一轮不冒充「闭集写入点扫描」。
 
 /**
  * 八个**拍板**点的问句（`decisionKey → question`）。
@@ -640,7 +700,7 @@ export function turnOwnerOf(meta, gate) {
  *   ① **问句**，不是话题名／不是卡片标题——关卡那三档尤其：`gateHuman(n)` 是卡片抬头那一串
  *      （「第 N 次拍板 · <主题>」），⛔ 不许再把它念一遍；三档**共用同一句**（票面允许，
  *      且它本来就问的是同一件事：这份方案能不能开工）。
- *   ② 用词全取自仓里既有的界面词（`CONTEXT.md`「界面用词表」），⛔ 不新造状态词——
+ *   ② 用词全取自仓里既有的界面词（`GLOSSARY.md`「界面用词表」），⛔ 不新造状态词——
  *      状态条前面那三个词（轮到你／我正在做／已完成）一个都不动。
  *   ③ 每句都只说**这一屏要你定什么**（站 8 是「这一稿」，站 9 是「体量」，互不串台）。
  *
@@ -652,7 +712,7 @@ export function turnOwnerOf(meta, gate) {
 export const DECISION_QUESTION = Object.freeze({
 	// 站 2（探查）：AI 读到的重点对不对（两路：满意继续／让 AI 重做）。
 	explore: "AI 读到的材料重点对不对？",
-	// 站 3（学习目标）：原来状态条在这里说的是站 2 的话（本票修掉的错位之一）。
+	// 站 3（学习目标）：原来状态条在这里说的是站 2 的话（这一轮修掉的错位之一）。
 	goals: "这几条学习目标可以定下来了吗？",
 	// 站 4／5／6（三次拍板）：同一张卡、同一件事（这份方案能不能开工），故三档共用一句。
 	gate: "这份方案能照它开工吗？",
@@ -660,10 +720,11 @@ export const DECISION_QUESTION = Object.freeze({
 	outline: "这份章节安排能通过吗？",
 	// 站 8（这一稿行不行）：`gold` 折出来的第一档。
 	"gold-draft": "这一稿能当全书的最佳范例章吗？",
-	// 站 9（定体量）：`gold` 折出来的第二档——原来它说的是站 8 的话（本票修掉的错位之二）。
+	// 站 9（定体量）：`gold` 折出来的第二档——原来它说的是站 8 的话（这一轮修掉的错位之二）。
 	"gold-measure": "其余各章的字数就按这个定吗？",
-	// 站 10（全章过目）。
-	chapters: "全书都过目了、可以交工吗？",
+	// 站 10（全章过目）。commit 5b2dc3d2：与卡头问句、主键名统一到「进入最后检查」——
+	// 同一张卡三处不许两个说法（主键位置不动，只改说法与键旁后果句）。
+	chapters: "全书都过目了，可以进入最后检查吗？",
 	// 站 11（终检）。
 	final: "整本书能交付吗？",
 });
@@ -685,11 +746,11 @@ const FALLBACK_QUESTION = "看一眼下面的卡片";
  * （`workflow.js` 的 `stationDecisionsOf`，照关卡 `foldGate` 那一档先例），`focusCardKey` 的
  * 分量已经由账本决定——这里只挑「同一份账本的哪一格」。
  *
- * ⚠️ 窄处（票 11 之后照旧）：站 9 屏上点「📖 回看这一稿」是**本地态**（`GoldTable` 的 `reviewing`，
+ * ⚠️ 窄处（此后照旧）：站 9 屏上点「📖 回看这一稿」是**本地态**（`GoldTable` 的 `reviewing`，
  * ⛔ 不发动作、⛔ 不改盘），那个瞬间用户看的是站 8、而 `decisionOf(meta, gate)` 仍说站 9 的问句——
  * 本函数的签名里没有那个本地态（它与 `focusCardKey` 同形，只吃盘上事实）。要把这一格也治准，
- * 得让卡把 `reviewing` 提到壳那一层，而**壳不在票 11 的射程**（`client-entry.js` 是明令不许碰的
- * 那几个文件之一）⇒ 这一格**本 effort 没做**，如实登记在票面 `## Answer` 的边界那节。
+ * 得让卡把 `reviewing` 提到壳那一层，而**壳不在当时的射程**（`client-entry.js` 是明令不许碰的
+ * 那几个文件之一）⇒ 这一格**本 effort 没做**，如实登记在收口记录 `## Answer` 的边界那节。
  */
 function decisionKeyOf(meta, gate) {
 	const key = focusCardKey(meta, gate);
@@ -699,14 +760,14 @@ function decisionKeyOf(meta, gate) {
 }
 
 /**
- * 每个拍板点那几条路（票 `ui-systematic-fixes/11` 补上的 `options`）。
+ * 每个拍板点那几条路（补上的 `options`）。
  *
  * 四条纪律（票面逐字）：
  *   · `label` **不新造**——一律取卡片模块导出的那个绑定（卡渲染用的就是它）；
- *   · `effect` 取**既有出口**（票 09 的两句、各卡既有的说明句），本票只补六句
+ *   · `effect` 取**既有出口**（当时的两句、各卡既有的说明句），这一轮只补六句
  *     （站 2／7／8／9／10／11 各一句，住在各自卡片模块里）；
  *   · `meaning` 是一句**短白话**（说这一路「算什么」，不是后果）——票面给了字段但没给来源，
- *     所以它由本票写、逐条列进票面的 `## Answer`（⛔ 不是从卡里抠的原文）；
+ *     所以它由这一轮写、逐条列进收口记录（⛔ 不是从卡里抠的原文）；
  *   · ⛔ 不新增可点区域：整张表是**文字**，一个 onClick 都没有。
  *
  * ⚠️ 为什么是函数而不是顶层常量：表里每一项都读卡片模块的绑定，而本文件与卡片模块成环——
@@ -788,7 +849,7 @@ function decisionOptionsOf(decisionKey, meta) {
 				{
 					label: GOLD_WRITE_TARGETS_LABEL,
 					meaning: "把逐章字数写回安排",
-					// 票 `ui-display-redesign/07`：保存键改名后，这句提示与卡上逐字同一份
+					// 保存键改名后，这句提示与卡上逐字同一份
 					// （`gold-table.js` 的出口）——「点『保存』才落盘」。
 					effect: GOLD_WRITE_TARGETS_HINT,
 				},
@@ -825,11 +886,11 @@ function decisionOptionsOf(decisionKey, meta) {
  * `meta.stationDecisions[9]`），没拍板时那颗键灰着，理由取 `gold-table.GOLD_STATION9_NOT_DECIDED`。
  * 它**不是**新事实源：`gold-table.GoldTable` 的 `station9Decided` 读的是同一格。
  *
- * ⚠️ **票 `ui-display-redesign/07` 改了这一格的可见性口径**（spec §7.7#5）：卡上那句
+ * ⚠️ **当时改了这一格的可见性口径**（spec §7.7#5）：卡上那句
  * 「站 9 还没拍板：先在下面点…」**整句删了**（写回键自身可用就是软提示）⇒ `blocked.reason`
  * 今天**不再逐字出现在那张卡上**，只是契约面的输入（AI 工具面／下一层渲染）。
  * ⛔ 别把这条读成「blocked 与界面无关」：那颗键的 `disabled` 仍与 `blocked !== null` 同源，
- * 一致性判据在 `test-component-cards.mjs`；但「理由在脸上」这一半**本票有意撤掉了**。
+ * 一致性判据在 `test-component-cards.mjs`；但「理由在脸上」这一半**这一轮有意撤掉了**。
  *
  * ⚠️ 我的枚举面比现实窄在哪里（照实说，别把绿当全覆盖）：**卡内那几种「灰」不在本函数里**——
  * `busy`（局部在飞）、展示期（`displayPeriod`，要卡里读到的两份产物）、
@@ -853,7 +914,7 @@ function blockedOf(decisionKey, meta) {
  * 拍板契约：`{ question, decisionKey, options, keysAt, blocked }`（spec 实现决策 §5 的全部五格）。
  *
  * `question` 是给**状态条**渲染的那一句（`statusHuman` 的 `action` 就是它——一条路径，不是两处各算）；
- * `decisionKey` 是**卡级编号**（用户正看着哪张卡）；`options`／`keysAt`／`blocked` 是票 11 铺满的
+ * `decisionKey` 是**卡级编号**（用户正看着哪张卡）；`options`／`keysAt`／`blocked` 是当时铺满的
  * 那三格（今天**不上屏**，它们是下一层渲染的输入；`blocked.reason` 已经在卡上就地可见）。
  *
  * ⚠️ **`keysAt` 从 `options[0].label` 派生**（收口 review A2）：它就是对同一批键的第二张 switch，
@@ -892,10 +953,32 @@ export function decisionOf(meta, gate) {
 
 
 /**
+ * 「这一关是不是**真在等人类拍板**」（唯一判据；焦点卡／状态条／阶段片／自动跟随都走它）。
+ *
+ * 病（2026-12-11 真书 `book-mxivz72t` 屏卡死）：AFK 代拍跳过第 3 关时**不落
+ * `textbook/gate-decision`**（`afk-takeover.takeGate()` 走 `markUnverified`），于是 `foldGate`
+ * 折出 `{status:'awaiting'}` 且永远如此——书已被 `meta.skippedSteps` 带着写到第 1–5 章，
+ * 界面四处却都拿「有 awaiting 的关卡」当「轮到你」⇒ 屏上永远停在拍板卡、写着「⚡ 轮到你」。
+ *
+ * 判据两格：`status === 'awaiting'` **且** `skipped !== true`（服务端 `foldGate` 那一格，
+ * 读的同样是 `meta.skippedSteps`，⛔ 界面不自己再读一遍 `skippedSteps`）。
+ * ⚠️ 缺 `skipped` 那一格（老 payload／还没重启的服务端）⇒ 按「真在等」处理：行为不变，
+ * 向前兼容；⛔ 别写成 `skipped !== true` 之外的第二套判断。
+ * ⚠️ 它只回答「要不要把它当交互点」，**不是**「这一关验过了」，也不拦补拍
+ * （`gate-decide` 认的仍是 `foldGate().status==='awaiting'`）。
+ *
+ * @param {object | null | undefined} gate 当前关卡（`foldGate` 的那一份投影）
+ * @returns {boolean}
+ */
+export function gateWaitsForHuman(gate) {
+	return gate !== null && gate !== undefined && gate.status === "awaiting" && gate.skipped !== true;
+}
+
+/**
  * 「轮到谁」的判据（**唯一一份**）：五个 `awaiting-*`（`awaiting-gold` 要减去展示期）＋ 关卡等拍板
  * ＋ 还在材料准备且没进过拍板。`meta` 为 null 时整体短路——没有书就没有「轮到你」。
  *
- * ⚠️ 票 `walkthrough-2026-10/04`（裁决甲）：`awaiting-gold` 那一档**要减去展示期**
+ * ⚠️ 当时（裁决甲）：`awaiting-gold` 那一档**要减去展示期**
  * （`goldDraftDisplayed`）——稿已在盘、这一步还没交工时验收面的定稿键正禁着，此刻说
  * 「轮到你 · 确认最佳范例章」就是把用户叫来点一颗按不动的键。那一档归「我正在做」。
  * @param {object | null | undefined} meta 状态投影（要带 `pendingStage` 才判得准展示期）
@@ -913,7 +996,7 @@ function humanTurnOf(meta, gate) {
 		status === "awaiting-final-approval"
 	)
 		return true;
-	if (gate !== null && gate !== undefined && gate.status === "awaiting") return true;
+	if (gateWaitsForHuman(gate)) return true;
 	return meta.phase === 1 && gate === null;
 }
 
@@ -948,7 +1031,7 @@ export function withPendingStage(meta, pendingStage) {
  */
 export function statusHuman(meta, gate) {
 	const humanTurn = humanTurnOf(meta, gate);
-	// 票 `ui-systematic-fixes/11`：分支判定收进 `turnKindOf` **一处**（三处状态词的共同出处）；
+	// 分支判定收进 `turnKindOf` **一处**（三处状态词的共同出处）；
 	// 本函数只负责「这一档出什么词、什么图标、哪半句」——**行文归这里、判据不归这里**。
 	const kind = turnKindOf(meta, gate);
 	// 闭集未登记 ⇒ 不印（spec §2）；`STATUS_HUMAN` 的键集与 G3 判据同批维护。
@@ -966,7 +1049,7 @@ export function statusHuman(meta, gate) {
 	if (kind === "error") return { word: said.word, tone: said.tone, action: said.action ?? null, humanTurn };
 	if (kind === "config") return { word: said.word, tone: said.tone, action: said.action ?? null, humanTurn };
 	// ② 轮到用户（五个 awaiting-* ＋ 关卡等拍板 ＋ 阶段一）。
-	// 票 `ui-systematic-fixes/10`：这半句**不是这里拼的**——`decisionOf` 那一份契约给问句
+	// 这半句**不是这里拼的**——`decisionOf` 那一份契约给问句
 	// （`decisionKey` 取「用户正看着哪张卡」，站 2／3 与站 8／9 两处错位因此在结构上消失）。
 	// ⛔ 别在这里补第二句措辞：状态条那 11 格逐字钉着它（`test-wording-invariants.mjs`）。
 	if (kind === "turn")
@@ -981,7 +1064,7 @@ export function statusHuman(meta, gate) {
 }
 
 /**
- * 一本书的**壳级派生**（票 `depth-review-2026-10/08`）：壳（`client-entry.js` 的
+ * 一本书的**壳级派生**：壳（`client-entry.js` 的
  * `WorkbenchView`）在渲染体上方现算的这几格，收进本文件一处，壳只消费。
  *
  * 它收的是**判据**，不是快照解包：`meta` / `gate` / `events` / 待办阶段那几份输入由壳从
@@ -990,22 +1073,22 @@ export function statusHuman(meta, gate) {
  *
  * ## 八个键与各自的印字出口（搬移不得改任何一个出口的字）
  *
- * **出工作台状态词的四个**（`CONTEXT.md` 三词上限：轮到你 / 我正在做 / 已完成，因此这一层
+ * **出工作台状态词的四个**（`GLOSSARY.md` 三词上限：轮到你 / 我正在做 / 已完成，因此这一层
  * 一个字都不许动）：
- *   · `humanTurn` → `panels.StatusStrip` 出「⚡ 轮到你」（票 `ui-display-redesign/16` 起问句归卡头、
+ *   · `humanTurn` → `panels.StatusStrip` 出「⚡ 轮到你」（此后问句归卡头、
  *     状态条**不再**印 `decisionOf` 那一句；`humanTurn.action` 仍逐字保留在值出口里）；`panels.ActivityLine`
  *     在轮到用户时**整行不出现**（不是出第四个词）；`event-cards.PhaseBar` 只加「⚡」前缀
  *     （那不是三个词里的任何一个）。⚠️ **卡内还有一份自己的判据**（`event-cards` 的 PhaseBar
  *     多一项 `phase === 3`）——那是**另一个事实**，卡内那份照旧，不许合到这份里来。
- *     ⚠️ 票 `walkthrough-2026-10/04`（裁决甲）：`awaiting-gold` 那一档要**减去展示期**
+ *     ⚠️ 当时（裁决甲）：`awaiting-gold` 那一档要**减去展示期**
  *     （`goldDraftDisplayed`）——稿已在盘、这一步还没交工时归「我正在做」，见那个函数的注释。
  *   · `pendingStageLabel` → `panels.StatusStrip` 出「我正在做：…」；`event-cards.StatusCard`
- *     出「⏳ <阶段名>」（票 `ui-display-redesign/20` 起卡内标题去掉「我正在做 · 」前缀）。
+ *     出「⏳ <阶段名>」（此后卡内标题去掉「我正在做 · 」前缀）。
  *     ⚠️ **空串是正确答案**（`stageHuman` 那一段注释）：`StatusCard` 判 `!== ""` 才点名，
  *     任何非空兜底都会凭空多印一个来源不明的状态词。
  *   · `progressDetail` → 为空时经 `panels.activityClaimUnsupported` 把状态条那一格**整条摘掉**
- *     （`CONTEXT.md` 登记的「不算第四个状态词＝整条不出声」）。取数口径一个字没改。
- *   · `stall` → `panels.ActivityLine` 出「⏱ N 分钟没动静了」（票 20 起不带「我正在做」前缀）。
+ *     （`GLOSSARY.md` 登记的「不算第四个状态词＝整条不出声」）。取数口径一个字没改。
+ *   · `stall` → `panels.ActivityLine` 出「⏱ N 分钟没动静了」（此后不带「我正在做」前缀）。
  *     ⚠️ `event-cards.StatusCard` 那句「只报时长」是**另一件事**（它那行的注释逐字这么写），
  *     两个措辞不许合并。
  *
@@ -1055,10 +1138,10 @@ export function deriveBookViewFacts(input) {
 	const list = events ?? [];
 	const lastEvent = list.length > 0 ? list[list.length - 1] : null;
 	// 交办待办阶段的界面词。⚠️ `gate` 那一格**自己短路**去调 `gateHuman`（带关卡号的那一份词），
-	// 绕开 `STAGE_HUMAN`——那是票 `audit-matrix-contract/05` 的反证锚点，补 gate 词表不改变它。
+	// 绕开 `STAGE_HUMAN`——那是当时的反证锚点，补 gate 词表不改变它。
 	const pendingStageLabel =
 		pendingStage === "gate" ? gateHuman(pendingGate ?? "?") : stageHuman(pendingStage);
-	// 「轮到谁」：判据**只有一份**——值出口 `statusHuman`（票 `ui-systematic-fixes/02`）。
+	// 「轮到谁」：判据**只有一份**——值出口 `statusHuman`。
 	// `pendingStage` 并回投影（展示期要它：`awaiting-gold` ＋ `pendingStage === 'gold'` 归「我正在做」，
 	// 见 `goldDraftDisplayed`）；`meta` 为 null 时整体短路——没有书就没有「轮到你」。
 	const humanTurn = statusHuman(withPendingStage(meta, pendingStage), gate).humanTurn;
@@ -1087,10 +1170,12 @@ export function deriveBookViewFacts(input) {
 // ⚠️ 路由顺序即语义顺序（与历史实现一一对应）：拍板关卡 → 出错／待配置（状态卡）→
 // 各确认闸门 → 交付 → 铺章章节卡 → 上传材料 → 状态卡。改了顺序必须同步改这里与调用点。
 export function focusCardKey(meta, gate) {
-  if (gate !== null && gate !== undefined && gate.status === "awaiting")
-    return "gate";
+  // 判据是 `gateWaitsForHuman`（唯一出口）：AFK 记成「未验」却被引擎越过的那一关
+  // **不再占焦点区**（`status` 仍是 `awaiting`，只是 `skipped === true`）——否则真书
+  // `book-mxivz72t` 那一屏永远停在拍板卡、压在铺章章节卡前面（2026-12-11 屏卡死）。
+  if (gateWaitsForHuman(gate)) return "gate";
   const status = meta?.status ?? "";
-  // 票 `ui-systematic-fixes/07`：出错／待配置两档**优先**落状态卡。状态条在那一档说
+  // 出错／待配置两档**优先**落状态卡。状态条在那一档说
   // 「⚠️ 轮到你 · 出错了，请看下面的提示」（`statusHuman` 的 action），而提示就是 `StatusCard`
   // 的两个异常分支——它已有「🔁 让 AI 接着干」（error）与「我配好了，继续」（needs-config）两颗
   // 现成键（都接既有 `resume`）。阶段判定（铺章 → 章节卡、材料准备 → 上传卡）排在这之前的话，
@@ -1099,13 +1184,13 @@ export function focusCardKey(meta, gate) {
   // ⚠️ **阶段一的 `error` 是唯一的例外**：那一档就是材料缺口屏——每份没转成的材料各有一颗
   // 「补传这一份」／「删掉这份」，而它们**只长在上传卡里**（`material-gap.js` 只被 `UploadArea`
   // 渲染，那是这些红源唯一能走的路）。按同一优先落到状态卡会把它们整块挡掉，只留下破坏性的
-  // 「删除这本书重新建」（`test-workbench-first-screen.mjs` 里 `mineru-formats/03` 那两条链上
+  // 「删除这本书重新建」（`test-workbench-first-screen.mjs` 里 逐源表态那一轮 那两条链上
   // 判据当场红）。⇒ 这一格的上传卡**自己有错误分支**（`errorText` 印同一句正文），出口是
   // 「重传／补传／删份」，不是 `resume`。`needs-config` 没有这个例外：上传卡对它是**静默**的
   // （`errorText` 只在 `status === "error"` 时算），而状态条已经承诺「请看下面的提示」。
   if (status === "error" && meta?.phase !== 1) return "status";
   if (status === "needs-config") return "status";
-  // 票 `confirm-points-redesign-build/05`：`awaiting-explore` 是**两个停点共用的那一个状态值**
+  // `awaiting-explore` 是**两个停点共用的那一个状态值**
   // （⛔ 不新增 `awaiting-*` 值，照关卡那一族的先例由账本折出子状态）——站 2 拍板那一刻写下
   // `meta.exploreConfirmed`，它还是 `true` 就说明「现在是第二件事」（那 3–5 条目标等人拍板）。
   if (status === "awaiting-explore") return meta?.exploreConfirmed === true ? "goals" : "explore";
@@ -1128,19 +1213,19 @@ export function focusCardKey(meta, gate) {
  * `final`（最后检查认可）。**为什么只有这两张**（2026-09-30 双轴 review 之后收窄的）：
  *   · `explore`——**不收**。那张卡实测高 2949px、推进键在 `top 2926`；底对齐会把正在读报告的
  *     用户一把拽到几千字下面，那条理由**仍然成立**（所以这张表照旧只有 `gate`／`final`）。
- *     ⚠️ 但它原来那句「票 20 给了吸底条、它有第二出口了」**已经不成立**：票 18 裁决把那条吸底条
- *     整条删掉（同一屏里那颗键渲染两次）。**那一屏的高度改由票 20 的 2026-10-06 裁决治**——
+ *     ⚠️ 但它原来那句「当时给了吸底条、它有第二出口了」**已经不成立**：当时裁决把那条吸底条
+ *     整条删掉（同一屏里那颗键渲染两次）。**那一屏的高度改由 2026-10-06 裁决治**——
  *     「读材料报告默认折叠」（落在 `confirm-cards.js` 那张卡自己身上）⇒ 推进键回首屏；
- *     ⛔ 本表照旧**不许**顺手把 `explore` 收进来（底对齐那条理由没变），见票 20 的 `## Comments`。
- *   · `outline` / `gold` / `chapters`——**不收**。票 20 的「不要一次改全部」仍然成立：
- *     票 24 报的是最后检查那一屏，这三张不是本票说的那一类。
+ *     ⛔ 本表照旧**不许**顺手把 `explore` 收进来（底对齐那条理由没变），见git 历史里那一轮的 `## Comments`。
+ *   · `outline` / `gold` / `chapters`——**不收**。当时的「不要一次改全部」仍然成立：
+ *     当时报的是最后检查那一屏，这三张不是这一轮说的那一类。
  *
  * 要扩只改这张表一处，不在渲染处另写一遍。
  */
 const AUTO_SCROLL_CARD_KEYS = Object.freeze(["gate", "final"]);
 
 /**
- * 焦点区主卡路由出来的 key 是不是**要自动带进可视带**的那一张（票 `walkthrough-fixes/24`）。
+ * 焦点区主卡路由出来的 key 是不是**要自动带进可视带**的那一张。
  *
  * 名字照它回答的事起：它只判「这一张要不要被滚过去」，不判「这一张能不能改结果」
  * （那是 CONTEXT「现在」词条的事，`focusCardKey` 那个 `switch` 才是那张卡的内容）。
@@ -1155,13 +1240,13 @@ export function autoScrollCardKey(meta, gate) {
 }
 
 /**
- * 「打开一份文件看看」的动作分派（ADR-0010 决策 1/2；票 02/05 的唯一判据）：
+ * 「打开一份文件看看」的动作分派（ADR-0010 决策 1/2；当时的唯一判据）：
  *   'sidebar' 有正文的产物 → 交给 DSH 右栏预览（地址由 file-address 拼）；
  *   'inline'  机器产物的人读形态（knowledge-map.json）→ 卡片内联折叠清单，**不开右栏**；
  *   'none'    机器产物/源材料 → 不给人读，什么都不开。
  * ⚠️ 判据集中在 domain-rules.productOpenMode（前端路由与后端 /textbook/file 白名单共用）；
  * 这里是它与界面动作之间的那一跳，测试直接钉它，防「统一处理产物清单」时把知识地图
- * 顺手接上右栏（票 05 的防回潮断言）。
+ * 顺手接上右栏（当时的防回潮断言）。
  */
 export function workEntryAction(rel) {
 	const mode = productOpenMode(rel);
@@ -1172,7 +1257,7 @@ export function workEntryAction(rel) {
 
 /**
  * 拍板提案的路径形状：`工作区/方案/<前缀>N-vM.md`（v1 与 v2/v3 修订件同形）。
- * ⚠️ 文件名的两个汉字是**机器身份词**（产物路径——CONTEXT.md「界面用词表」的判定线明写
+ * ⚠️ 文件名的两个汉字是**机器身份词**（产物路径——GLOSSARY.md「界面用词表」的判定线明写
  * 「文件名、产物路径……一个字不改」），不是界面词；但判定线① 的字面量扫描会把 `src/ui/**`
  * 里**含中文的字符串**一律当人眼可见的字检查，产物路径恰好长成那样。故这里用码点写前缀，
  * 值就是 `工作区/方案/关卡`；正则字面量不在扫描面内（`/^工作区\/方案\//` 照旧可用）。
@@ -1194,7 +1279,7 @@ function structuredEventArtifacts(data) {
 }
 
 /**
- * label → 候选产物（票 13：**按形状判，不再只认 6 个写死字符串**）。
+ * label → 候选产物（**按形状判，不再只认 6 个写死字符串**）。
  * 真实账本里"同一件事由引擎跑还是由 action 跑"有两种写法（event-row-facts.md §4.4）：
  *   `合并成书` vs `合并成书（机器拼装 + AI 前言）`；`最后检查（质量门）` vs `最后检查（AI 自查 + 机器兜底）`；
  *   `写第N章《…》` vs **`第N章《…》完成（小助手执笔 + 小助手审计 + 机器验货）`**（真书每章完成全走这条）。
@@ -1211,10 +1296,11 @@ function eventLabelArtifacts(label, meta) {
 		if (done !== null) out.push(chapterRel(Number(done[1])));
 	}
 	// 其余各步：名字取**前缀**（带后缀的变体一并认）。
-	if (label.startsWith("源探查")) out.push("工作区/explore.md");
-	if (label.includes("章节骨架") || label.includes("章节安排")) out.push("工作区/outline.md");
+	// ⚠️ 族路径从声明出口取（`productFamilyPath`），⛔ 不在这里手抄第二份。
+	if (label.startsWith("源探查")) out.push(productFamilyPath("探查报告"));
+	if (label.includes("章节骨架") || label.includes("章节安排")) out.push(productFamilyPath("章节安排"));
 	if (label.includes("最佳范例章")) out.push(chapterRel(goldChapterNo(meta)));
-	if (label.startsWith("合并成书") || label.startsWith("最后检查")) out.push("工作区/book.md");
+	if (label.startsWith("合并成书") || label.startsWith("最后检查")) out.push(productFamilyPath("成品"));
 	// 拍板提案（`设计提案·关卡N` / `设计提案·第 N 关`，修订件带 `·修订vM`）→ 提案 v1 或 vM。
 	const gate = /设计提案·(?:第\s*(\d+)\s*关|关卡\s*(\d+))(?:·修订\s*v\s*(\d+))?/.exec(label);
 	if (gate !== null)
@@ -1231,7 +1317,7 @@ const LABEL_EVENT_TYPES = new Set([
 
 /**
  * 事件卡片 → **候选产物**（判据的前两层＝结构化字段与 label 形状；存在性那一层不在这里）。
- * **唯一出处**（`event-row-entries/spec.md` 决策 15「判据集中在一个客户端纯函数里」；票 08）：
+ * **唯一出处**（`event-row-entries/spec.md` 决策 15「判据集中在一个客户端纯函数里」）：
  * `workEntryForEvent` 与兼容入口 `workPathForEvent` 都只读这一份，不许任何调用点各建一套。
  * 判据分三层，**顺序即优先级**：
  *   ① **结构化字段优先**：`data.path` / `data.artifacts[]`（照产物判据 `workEntryAction` 收窄，
@@ -1240,7 +1326,7 @@ const LABEL_EVENT_TYPES = new Set([
  *   ③ **存在性**（在 `workEntryForEvent` 里收口）：候选要真在 `/textbook/work` 的清单里才算数。
  *
  * ⚠️ 候选的**动作判据（`workEntryAction === 'sidebar'`）对三层一视同仁**，不只作用在 ①：
- * ②认得出的 `工作区/outline.md`（章节安排）是机器 JSON，判 `'inline'`（票 pipeline-wiring-gaps/09），
+ * ②认得出的 `工作区/outline.md`（章节安排）是机器 JSON，判 `'inline'`，
  * 放它过就是一个点了没反应的「打开」。
  *
  * ⚠️ **「自查第 N 章」故意没有候选**：它落的是 `工作区/audit-NN.md`——机器审计 JSON
@@ -1256,7 +1342,7 @@ function eventArtifactCandidates(event, meta) {
 		if (workEntryAction(rel) === "sidebar") candidates.push(rel);
 
 	if (event?.type === "textbook/gate-proposal") {
-		// 拍板提案那一行：`data.gate` + `data.version` 就是文件名（票 13：「不许恒返回空」）。
+		// 拍板提案那一行：`data.gate` + `data.version` 就是文件名（「不许恒返回空」）。
 		const gate = String(data.gate ?? "").trim();
 		const version = Number(data.version);
 		if (/^[1-9]\d*$/.test(gate) && Number.isInteger(version) && version >= 1)
@@ -1266,12 +1352,12 @@ function eventArtifactCandidates(event, meta) {
 		for (const rel of eventLabelArtifacts(label, meta)) candidates.push(rel);
 	} else if (event?.type === "textbook/phase-end") {
 		const phase = Number(data.phase);
-		if (phase === 2) candidates.push("工作区/explore.md");
+		if (phase === 2) candidates.push(productFamilyPath("探查报告"));
 		else if (phase === 4) candidates.push(chapterRel(goldChapterNo(meta)));
-		else if (phase === 5 || phase === 6) candidates.push("工作区/book.md");
+		else if (phase === 5 || phase === 6) candidates.push(productFamilyPath("成品"));
 	}
 
-	// ⚠️ **三层的候选一律过产物判据**（票 pipeline-wiring-gaps/09）：label 形状层认得出
+	// ⚠️ **三层的候选一律过产物判据**：label 形状层认得出
 	// 「章节骨架 → 工作区/outline.md」，但那份文件内容是机器 JSON（`productOpenMode` 判 `'inline'`），
 	// 而右栏通道只认 `'sidebar'`——候选放行出去，事件行就长出一个**点了没反应**的「打开」。
 	// 那一族的出口是卡片内联折叠清单（`machine-product-folds.foldOutline` / `KnowledgeMapBlock`），
@@ -1283,7 +1369,7 @@ function eventArtifactCandidates(event, meta) {
  * **候选的"存在性"收紧 + 提案的免检例外**（这一条判据只此一份）。
  * ⚠️ 例外＝`工作区/方案/`：产物清单（`/textbook/work`）从不列它（只列 `工作区/*.md`），而"落提案文档"与
  * "落这条事件"在服务端是同一函数里的前后两行（engine.js writeProposalDoc → appendEvent），
- * 故提案候选以**事件本身**为存在性证据——否则拍板那一行恒没有入口（票 13 点名的窟窿）。
+ * 故提案候选以**事件本身**为存在性证据——否则拍板那一行恒没有入口（点名的窟窿）。
  * 代价写在 `event-row-entries/spec.md` 决策 5：提案文件若被删，那一行就成了死按钮（今天 0 例）。
  */
 function candidateExists(rel, files) {
@@ -1291,12 +1377,12 @@ function candidateExists(rel, files) {
 }
 
 /**
- * 事件行入口判据的**唯一出处**（票 08：把今天同一个 `null` 的两种处境分开）。三类结果：
+ * 事件行入口判据的**唯一出处**（把今天同一个 `null` 的两种处境分开）。三类结果：
  *   · `{ kind: "open", path, label }` —— 认得出候选**且**那份文件在产物清单里（或它是提案）。
  *     形状与旧 `workPathForEvent` 的返回**同一层**（`path`/`label` 不在 `kind` 下），
  *     故「打开」那条路径原样吃它：`item: entry` / `viewWork(entry)`。
  *   · `{ kind: "blocked" }` —— **认得出候选、一件都不在产物清单里**（且都不是提案）。
- *     语义＝"这件事有产物、只是结果还没生成"（票 08 的灰字那一类，`{ kind: "blocked" }`
+ *     语义＝"这件事有产物、只是结果还没生成"（当时的灰字那一类，`{ kind: "blocked" }`
  *     **故意不带 path**：决策 8 判它「不起名」，不给渲染层任何能起名的把手）。
  *   · `{ kind: "none" }` —— **本来就没有候选**（过程碎语、机器产物、源材料、没有 gate/version
  *     的旧提案事件……）。这一类的行什么都不长：给它们控件就是点了没反应的死按钮。
@@ -1309,16 +1395,36 @@ export function workEntryForEvent(event, meta, workFiles) {
 	const candidates = eventArtifactCandidates(event, meta);
 
 	const hit = candidates.find((rel) => candidateExists(rel, files));
-	// label 是人读名字（票 05）：不回服务端 label、也不把路径原文当名字。
+	// label 是人读名字：不回服务端 label、也不把路径原文当名字。
 	if (hit !== undefined) return { kind: "open", path: hit, label: artifactName(hit) };
+	// **同一件产物的两代名字**。按 label 推出来的候选是按**新契约**
+	// 算的（`chapterRel(n)`／`书稿/<书名>.md`），而老书的产物清单里是老名；反过来 `productFamilyPath`
+	// 给的老成品名在新书上也认不出来。判「是不是同一件」用**类型词 ＋ 人读名字**（`artifactKind`
+	// / `artifactName` 两代同值：第 N 章／成书／前言／知识结构），命中就把**盘上真那一份**当入口。
+	// ⛔ 这不是放宽存在性：候选仍非空、且命中的文件仍必须是 `sidebar` 档（死按钮那半条不松）。
+	const crossHits = candidates.length === 0
+		? []
+		: files
+			.map((file) => file?.path)
+			.filter((path) => typeof path === "string"
+				&& workEntryAction(path) === "sidebar"
+				&& candidates.some((rel) => sameArtifactRel(rel, path)));
+	// ⚠️ 同一族可能有**多份**（书改名后旧成品还留在盘上）：按清单先后随便挑一份会打开改名前的旧稿。
+	// 当前书名的成品优先（与 `paths.existingProductFile` 的「当前名优先」同一口径）；认不出当前名时
+	// 才退回第一份——本模块是零 fs 的浏览器纯模块，拿不到 mtime，⛔ 不在这里装一套「取最近」。
+	const currentProduct = typeof meta?.name === "string" && meta.name.trim() !== ""
+		? deliverableBookRel(meta.name)
+		: null;
+	const crossHit = crossHits.includes(currentProduct) ? currentProduct : crossHits[0];
+	if (crossHit !== undefined) return { kind: "open", path: crossHit, label: artifactName(crossHit) };
 	// 提案候选永远命中（上面那条免检例外），所以"有候选却没命中"就是在存在性上被挡掉那一类。
 	return candidates.length > 0 ? { kind: "blocked" } : { kind: "none" };
 }
 
 /**
- * 兼容入口（票 07 的渲染层与既有断言照旧吃它）：有得打开就给 `{ path, label }`，**其余一律 `null`**。
+ * 兼容入口（当时的渲染层与既有断言照旧吃它）：有得打开就给 `{ path, label }`，**其余一律 `null`**。
  * ⚠️ 与 `workEntryForEvent` 是**同一份判据**的两种取景——本函数只把 `open` 那一支的 `kind` 摘掉，
- * 返回形状与票 08 之前逐字相同（`blocked` 与 `none` 在这条路上都读成 `null`，行为不变）。
+ * 返回形状与此前逐字相同（`blocked` 与 `none` 在这条路上都读成 `null`，行为不变）。
  */
 export const workPathForEvent = (event, meta, workFiles) => {
 	const entry = workEntryForEvent(event, meta, workFiles);
@@ -1359,44 +1465,42 @@ export function phaseOfSegment(seg) {
  * 依赖方向：**stage-step-model → view-rules**（单向）。本文件不 import 新 module，避免成环。
  */
 
-// ── 产物名（票 05：一份产物在任何屏上只用一个名字）────────────────────────────
+// ── 产物名（一份产物在任何屏上只用一个名字）────────────────────────────
 //
-// 裁决（.scratch/workbench-transitions/issues/05-开文件按钮的文案规则.md，Answer 1/2/3/6/7）：
+// 裁决（开文件按钮的文案规则，Answer 1/2/3/6/7）：
 //   · **名字由客户端出、纯按路径形状判**——`artifactName` 不读文件、不联网、不吃服务端 payload，
 //     「同一份产物在任何屏幕同一个名字」由此天然成立（不靠调用点自律）；
-//   · UI 组件**不再渲染服务端 label**（CONTEXT.md「界面用词表」早就写了这条，本批才落地）；
+//   · UI 组件**不再渲染服务端 label**（GLOSSARY.md「界面用词表」早就写了这条，本批才落地）；
 //   · 相对路径原文（含按钮 title）一律不上屏：认不出路径退回**类型词**（artifactKind），
 //     类型词也认不出就是「文件」——绝不把路径本身当名字；
 //   · 名字里**不带章标题**（标题留在步名上）；拍板方案 **v1 不写版次**、v2+ 追加「（第 M 版）」；
 //     调用点要补信息只能加限定语（`artifactNameWith`，格式「基名·限定语」——今天只有旧稿要用）。
 
-/** 路径归一化：反斜杠与 `./` 前缀不参与判形状（与 domain-rules.productOpenMode 同一口径）。 */
-function relPath(rel) {
-	return String(rel ?? "")
-		.replace(/\\/g, "/")
-		.replace(/^(?:\.\/)+/, "");
-}
-
-/** `工作区/chapter-NN.md`（两位序号是契约）。
- *  读侧宽松（`\d+`）：**能不能打开**由 domain-rules.productOpenMode 判（那儿才要求两位），
- *  名字这一层只负责"叫得出"——一份旧书里少补了个零的正文不该在界面上没名字。 */
-const CHAPTER_NAME_RE = /^工作区\/chapter-(\d+)\.md$/;
+/** 章正文：老 `工作区/chapter-NN.md` ∪ 新 `书稿/第NN章.md`。
+ *  老名读侧宽松（`\d+`）：**能不能打开**由 domain-rules.productOpenMode 判（那儿才要求两位），
+ *  名字这一层只负责"叫得出"——一份旧书里少补了个零的正文不该在界面上没名字。
+ *  ⚠️ 新名那一支是 `\d{2,}`（ADR-0056 决策 3 的写侧契约）：`书稿/第1章.md` **不是**章正文，
+ *  它是合法的成品书名（`第1章` 不在保留区）——宽松只留给老名那一代，新名没有那份历史。 */
+const CHAPTER_NAME_RE = /^(?:工作区\/chapter-(\d+)\.md|书稿\/第(\d{2,})章\.md)$/;
 /** 旧版产物目录（`工作区/_旧版产物/<文件>.<stamp>`；深改归档还会多一层 `深改-<id>/`）。 */
 const ARCHIVED_NAME_RE = /^工作区\/_旧版产物\/(?:[^/]+\/)?(.+)$/;
 /** 三次拍板的提案（`工作区/方案/关卡N-vM.md`，v1 与 v2/v3 修订件同形）。 */
 const GATE_PROPOSAL_NAME_RE = /^工作区\/方案\/关卡(\d+)-v(\d+)\.md$/;
 /** 材料转换稿（`材料/转换稿/<材料名>.md`，或 MinerU 拆份后的 `材料/转换稿/<材料名>/…`）。 */
 const CONVERTED_SOURCE_NAME_RE = /^材料\/转换稿\/(.+)$/;
-/** 精读细目（`工作区/细目/精读-NN.md`）——票 `context-budget/11` 接线后的家。 */
+/** 精读细目（`工作区/细目/精读-NN.md`）——当时接线后的家。 */
 const DETAIL_NOTE_NAME_RE = /^工作区\/细目\/精读-(\d+)\.md$/;
-/** 最后检查的五份分报告（`工作区/报告/final-NN.md`）——票 `context-budget/11` 落盘。 */
+/** 最后检查的五份分报告（`工作区/报告/final-NN.md`）——当时落盘。 */
 const FINAL_REPORT_NAME_RE = /^工作区\/报告\/final-(\d+)\.md$/;
-/** 那份**派生**的条目并集（`工作区/报告/final-summary.md`）——票 `context-budget/12` 的机器拼装件。
+/** 那份**派生**的条目并集（`工作区/报告/final-summary.md`）——当时的机器拼装件。
  *  路径**不手写**：逐字取自 `domain-rules.finalAuditSummaryRel`（落盘路径的单一出处）。 */
 const FINAL_SUMMARY_NAME = finalAuditSummaryRel();
-/** 用户上传的原件（`sources/<文件名>`）。名字取自 `MATERIAL_FORMATS` 那一格的 `family` 无关——
- * **「给不给入口」才按格式判**，名字只答「这一份是什么」＝原件（`CONTEXT.md` 词条）。 */
-const ORIGINAL_NAME_RE = /^sources\/(.+)$/;
+/** 用户上传的原件（老 `sources/<文件名>` ∪ 新 `材料/原件/<文件名>`；形状当时定下）。
+ *  名字取自 `MATERIAL_FORMATS` 那一格的 `family` 无关——
+ * **「给不给入口」才按格式判**，名字只答「这一份是什么」＝原件（`GLOSSARY.md` 词条）。
+ *  ⚠️ **形状必须是单行正则字面量**（`const NAME_RE = /^…/;`）：`test-book-shape-closure.mjs` 的
+ *  `anchoredRegexNames()` 只认这种形状（B5 的全表闭包），改成 `new RegExp(…)` 会判成「表停在旧世界」。 */
+const ORIGINAL_NAME_RE = /^(?:sources|材料\/原件)\/(.+)$/;
 /** 末段扩展名（`板书.v2.png` → `.png`）。名字里**不带任何扩展名**（转换稿那一支同此规矩）。 */
 const NAME_EXTENSION_RE = /\.[A-Za-z0-9]+$/;
 /** 旧版产物的稿次尾巴（`.3f2k9x` 这类 base36 时间戳）。 */
@@ -1412,12 +1516,12 @@ function draftBaseName(file) {
 }
 
 /**
- * 路径 → 名字（认不出返回 ""，由 `artifactName` 退类型词）。逐条＝票 05 Answer 6 的表格。
+ * 路径 → 名字（认不出返回 ""，由 `artifactName` 退类型词）。逐条＝当时 Answer 6 的表格。
  * 顺序即优先级：旧版产物那一支要把内层文件名拿回来再走一次同一张表，故「旧稿」由限定语加出来。
  */
 function nameForRel(path) {
 	const chapter = CHAPTER_NAME_RE.exec(path);
-	if (chapter !== null) return `第 ${Number(chapter[1])} 章`;
+	if (chapter !== null) return `第 ${Number(chapter[1] ?? chapter[2])} 章`;
 	const archived = ARCHIVED_NAME_RE.exec(path);
 	if (archived !== null) {
 		const base = nameForRel(`工作区/${draftBaseName(archived[1])}`);
@@ -1435,7 +1539,7 @@ const source = CONVERTED_SOURCE_NAME_RE.exec(path);
 		const material = source[1].split("/")[0].replace(/\.md$/i, "");
 		return material === "" ? "材料转换稿" : `${material}的转换稿`;
 	}
-	// 原件（票 `mineru-formats/11` / `ADR-0029`）：形状「x 的原件」，与转换稿**同一个基名**
+	// 原件（`ADR-0029`）：形状「x 的原件」，与转换稿**同一个基名**
 	// （取自原件名、去掉扩展名）——同一份材料的两个入口在界面上叫得出同一个东西的两半。
 	// ⚠️ PDF 原件**没有**这个入口（`domain-rules.originalPreviewOpenable` 判掉），但名字仍在
 	// 词表里：判「有没有入口」与判「它叫什么」是两条判据，名字这一层不重复那份判断。
@@ -1444,16 +1548,21 @@ const source = CONVERTED_SOURCE_NAME_RE.exec(path);
 		const material = original[1].split("/")[0].replace(NAME_EXTENSION_RE, "");
 		return material === "" ? "原件" : `${material}的原件`;
 	}
-	if (path === "工作区/explore.md") return "读材料挑重点的结果";
-	if (path === "工作区/outline.md") return "章节安排";
-	if (path === "工作区/style-spec.md") return "写作规范";
-	if (path === "工作区/book.md") return "成书";
-	// 站 3 那份正文（票 `goals-handoff-missing/01`）：它开右栏 ⇒ 词表里就必须有它的名字，
+	// 这四条判据的右值也走族声明出口——它们与上面 `productOpenMode`／
+	// `artifactKind` 判的是**同一批族**，⛔ 不在这里再抄一遍路径。
+	if (path === productFamilyPath("探查报告")) return "读材料挑重点的结果";
+	// 新契约的同一族名字（中文取词一个字不改，只是同一份词也认新路径）。
+	if (isProductFamilyRel("章节安排", path)) return "章节安排"; // 老 `工作区/outline.md` ∪ 新 `outline.json`
+	if (path === DELIVERABLE_PREFACE_REL) return "前言"; // 前言（新名 `书稿/前言.md`）
+	if (path === DELIVERABLE_KNOWLEDGE_REL) return "知识结构"; // 知识结构（新名 `书稿/知识结构.md`）
+	if (path === productFamilyPath("写作规范")) return "写作规范";
+	if (isProductFamilyRel("成品", path)) return "成书"; // 成品（老 `工作区/book.md` ∪ 新 `书稿/<书名>.md`）
+	// 站 3 那份正文：它开右栏 ⇒ 词表里就必须有它的名字，
 	// 否则界面上只剩类型词「文件」（同细目／报告那一族的口径）。名字取那一站的主题词
 	// （与 `STATION_GOALS_TITLE`／卡头问句同一件事），⛔ 不把文件名里的版本号搬上屏。
 	// 判据走 `isGoalDocRel`（那一族文件名的唯一出口），⛔ 不在这里手抄 `目标-v\d+`。
 	if (isGoalDocRel(path)) return "学完要能做到什么";
-	// 细目目录与报告目录（票 `context-budget/11`／`12` 落盘）。⚠️ **这一族**开右栏**，
+	// 细目目录与报告目录（`12` 落盘）。⚠️ **这一族**开右栏**，
 	//   词表里就必须有它们的名字——不然界面上只剩一个类型词「文件」（判定线⑧，
 	//   `test-product-open-mode.mjs` 的「有正文的产物都叫得出名字」那一格盯的就是这件事）。
 	//   `终检` 是界面避免词，界面这一族一律说「最后检查」（与 brief 任务说明同一译法）。
@@ -1464,17 +1573,17 @@ const source = CONVERTED_SOURCE_NAME_RE.exec(path);
 	if (path === FINAL_SUMMARY_NAME) return "最后检查·五份分报告的汇总";
 	// 过程记录（ADR-0015）：全局产物、写给人读的流水账——名字走词表，不再退成类型词「文件」。
 	// 它**不属任何一步**，所以只出现在焦点区底部那条常驻小条上，不进任何一步的文件清单。
-	if (path === "过程记录.md") return "过程记录";
+	if (isProcessRecordRel(path)) return "过程记录"; // 旧 `过程记录.md` ∪ 新 `过程/记录.md`
 	return "";
 }
 
 /**
- * 这份产物在界面上叫什么（票 05 的名字 API；UI 取词的唯一入口）。
+ * 这份产物在界面上叫什么（当时的名字 API；UI 取词的唯一入口）。
  * 纯按路径形状判：**不读文件、不联网、不吃服务端 payload**——同一路径在任何屏、任何时刻同名。
  * 返回值**绝不含 `/`、绝不含 `.md` 这类扩展名**（认不出 → 类型词；类型词也认不出 → 「文件」）。
  */
 export function artifactName(rel) {
-	const path = relPath(rel);
+	const path = posixBookRel(rel);
 	const name = nameForRel(path);
 	return name === "" ? artifactKind(path) : name;
 }
@@ -1498,7 +1607,7 @@ function artifactFactTime(modifiedAt) {
 /**
  * 一条产物事实的时刻 → **毫秒数**；读不出就 null（不猜、不填 0）。
  *
- * ⚠️ 票 20：**这是全仓读 `artifactFacts[].modifiedAt` 的唯一一处**（复审时把两处 reader
+ * ⚠️ **这是全仓读 `artifactFacts[].modifiedAt` 的唯一一处**（复审时把两处 reader
  * 合成一处——「同一件事实两处各读一遍、接受的形状还不同」正是本仓记档过的病）。
  * 生产形状是服务端的 `stat.mtimeMs`（一个数，`src/workflow.js` 的 `buildArtifactFacts`）；
  * 这里**也**认 ISO 字符串／`Date`，因为契约快照里写的就是时间，而**读不出就是读不出**——
@@ -1530,7 +1639,7 @@ export function artifactFactText(seg) {
 	const lines = [];
 	for (const fact of facts) {
 		if (fact === null || typeof fact !== "object") continue;
-		const path = relPath(fact.path);
+		const path = posixBookRel(fact.path);
 		const kind = artifactFactKind(fact, path);
 		const time = artifactFactTime(fact.modifiedAt);
 		if (kind === "检查记录") {
@@ -1564,7 +1673,7 @@ function auditFactText(fact, time) {
 }
 
 /**
- * 章节卡那一行的检查记录新鲜度（票 10 · P47 落点②）。
+ * 章节卡那一行的检查记录新鲜度（P47 落点②）。
  *
  * 与 `artifactFactText` **同源**：读的是同一份服务端事实（`seg.artifactFacts`），用的是同一个
  * 出口 `auditFactText`，所以「比正文旧，属于旧稿」这句话在步清单与章卡上逐字相同。
@@ -1579,7 +1688,7 @@ export function chapterAuditFreshnessText(segments, n) {
 }
 
 /**
- * 同一份服务端事实的**判据形态**（票 22）：这一章的检查记录是不是**比正文旧**。
+ * 同一份服务端事实的**判据形态**：这一章的检查记录是不是**比正文旧**。
  *
  * 与 `chapterAuditFreshnessText` 取的是**同一条 fact**（同一个 `chapterAuditFact`）——
  * 一句话「比正文旧，属于旧稿」和一颗「审过」徽章因此不可能一个说旧稿、一个说审过。
@@ -1590,7 +1699,41 @@ export function chapterAuditIsStale(segments, n) {
 	return fact !== null && fact.freshness === "stale";
 }
 
-// ── 票 20（2026-09-30 用户裁决）：「谁在写这一章」的**唯一**判据 ──────────────────
+/**
+ * 章卡「机器检查结论」那一行在**闸门判旧稿**时说的话。
+ *
+ * 病（2026-12-14 真书 `book-mxle087e` 用户截图）：同一屏上步清单说第 1 章「还没完成」，卡上却印
+ * `机器检查结论：✅ 这一章通过了`——因为卡上那一行只读检查记录自己的判定，没过闸门那四项里的
+ * 「检查记录不比正文旧」。现在卡上那一行读闸门的同一份结论（`seg.chapterGate`）；`reason` 是
+ * `stale` 时**不印 ✅/❌**，改用这一句说清「这份记录审的是旧稿、要重审过才重新算数」。
+ *
+ * 措辞纪律：这是**说明句**，⛔ 不是第五个工作台状态词（`stepWord` 那三个词不被它挤占），
+ * 也⛔ 不带「交工」两个字（`test-phase-page` 的只读断言按这条子串扫按钮文案）。
+ * 时刻由服务端给（`chapterGate.productModifiedAt`），这里只负责摆放——浏览器不比文件时间。
+ *
+ * @param {{reason?: string|null, productModifiedAt?: number|null}} gate 服务端下发的章级闸门读数
+ * @returns {string}
+ */
+export function chapterAuditStaleText(gate) {
+	const at = artifactFactTime(gate?.productModifiedAt);
+	return `⚠️ 这份检查记录比正文旧（${at === "" ? "正文后来又改过" : `正文 ${at} 改过`}），要重审过才重新算数`;
+}
+
+/**
+ * 阶段页「N/M 步已完成」后面补的那一句：**几章**卡在「检查记录过期」、为什么、怎么才重新算完成。
+ *
+ * 病：那一句只报 `doneSteps/steps.length`，于是 10 章因旧稿没完成时，屏上只有一个偏小的数字，
+ * 用户读到的却是「界面与当前状态不符」（2026-12-14 真书 `book-mxle087e`：7/37，而正文 12 章都写完了）。
+ * ⛔ 修法不是把数字改大——数字本来就是闸门口径下的真话；缺的是**卡在哪**这半句。
+ *
+ * @param {number} count 因「检查记录比正文旧」而没完成的**章数**（按章去重后由调用方数）
+ * @returns {string}
+ */
+export function staleChaptersNoteText(count) {
+	return `其中 ${count} 章的检查记录比正文旧（正文后来又改过），得重审过才重新算完成。`;
+}
+
+// ── （2026-09-30 用户裁决）：「谁在写这一章」的**唯一**判据 ──────────────────
 //
 // 病（2026-09-29 真机走查）：三章的徽章**逐字一样**地写着「⏳ 我正在做 · 执笔」，
 // 而那一刻盘上只有第 1 章那一份正文、只有 1 个小助手在跑（跑的是第 1 章的检查）。
@@ -1632,7 +1775,7 @@ function chapterStageInFlight(seg) {
 }
 
 /**
- * 「谁在写这一章」的认领表（票 20 · **状态与归属唯一的来源**）：一组**章号**。
+ * 「谁在写这一章」的认领表（**状态与归属唯一的来源**）：一组**章号**。
  *
  * 判据**三条**，缺一条不进候选：**该章产物在不在**（票面 :98）、**AI 说它还在进行中**、
  * **名额够不够**（名额＝在跑的小助手数）。名额用完就停 ⇒ **认领数 ≤ 名额**，票面 :63/:104「顶栏 N 个小助手在跑 ＝ 列表里 N 行我正在做」
@@ -1647,7 +1790,7 @@ function chapterStageInFlight(seg) {
  *
  * ⚠️ 这里**只回答「有没有人认领」**，不捎带「在干哪一道工序」：工序由各调用点已经拿到的那份
  * `chapterPipeline`／`seg.stage` 说（同一个上游事实）。往这张表里塞一份没人读的载荷就是
- * 「凭猜测给归属命名」，正是本票要治的那件事。
+ * 「凭猜测给归属命名」，正是这一轮要治的那件事。
  *
  * @param {unknown[]} segments 服务端下发的分段（每章一段，带 `status` / `artifactFacts`）
  * @param {unknown} runningSubagentCount 在跑的小助手数（`indexSubagentDescendants()` 那个 `runningCount`）
@@ -1669,7 +1812,7 @@ export function indexRunningChapterClaims(segments, runningSubagentCount) {
 		// 为什么自报也能当判据之一：票面 :98 只禁「没有产物就说执笔中」，没有说「有产物就许说」。
 		// 而**只按产物排**会在好几个章都有正文时随便挑一个（走查实测：四章的书里第 3 章上报
 		// writing、正文刚写完的第 4 章时间戳更新 ⇒ 名额落到第 4 章，屏上就说「在写第 4 章」）。
-		// 三条齐了才是「有东西正在这一章上发生」；缺任何一条都**整格不出声**（票 14 的老规矩：
+		// 三条齐了才是「有东西正在这一章上发生」；缺任何一条都**整格不出声**（当时的老规矩：
 		// 宁可少说一句，也别拿一句新的假静默换一句旧的实话）。
 		if (!chapterStageInFlight(seg)) continue;
 		candidates.push({ n, touchedAt });
@@ -1691,7 +1834,7 @@ function chapterAuditFact(segments, n) {
 	const facts = Array.isArray(seg.artifactFacts) ? seg.artifactFacts : [];
 	for (const fact of facts) {
 		if (fact === null || typeof fact !== "object") continue;
-		const path = relPath(fact.path);
+		const path = posixBookRel(fact.path);
 		if (artifactFactKind(fact, path) !== "检查记录") continue;
 		return fact;
 	}
@@ -1700,7 +1843,7 @@ function chapterAuditFact(segments, n) {
 
 /**
  * 阶段页 / 事件行那一行显示的名字（`openableArtifacts` 的 `label` 就是它）。
- * ⚠️ 2026-09-21（票 05 决策 1/3）：**不再**优先服务端 label、**不再**退回 `String(path)` 路径原文——
+ * ⚠️ 2026-09-21（决策 1/3）：**不再**优先服务端 label、**不再**退回 `String(path)` 路径原文——
  * 名字一律走 `artifactName`。`workFiles` / `seg` 两个参数留着只为调用点签名不变（本函数不读它们）。
  */
 export function artifactLabel(workFiles, path, seg) {
@@ -1733,10 +1876,10 @@ export function decisionText(seg) {
 		const version = Number(raw);
 		return Number.isInteger(version) && version >= 2 ? `，第 ${version} 版` : "";
 	};
-	// 票 workbench-transitions/25：第三态「正在等拍板」自己说话。留白看着干净，但用户在阶段页上
+	// 第三态「正在等拍板」自己说话。留白看着干净，但用户在阶段页上
 	// 找不到反馈，只当卡片坏了；更不能沿用「已驳回」那两个字。
 	// ⭐ 版次**只**从 `proposalVersion`（最新提案那一版＝用户此刻正要拍的那一版）取。
-	// 不许退回 `version`：那一列按票 23 的语义是**已定下来的那一版**，「v1 驳回、v2 在等」时是 1——
+	// 不许退回 `version`：那一列按当时的语义是**已定下来的那一版**，「v1 驳回、v2 在等」时是 1——
 	// 印出来就是一句假话，且比「显示成已驳回」更难被察觉。老 payload（服务端那半部还没重启）没有
 	// `proposalVersion` 时**宁可不印版次**：说不清是哪一版，就别点名。
 	if (decision.status === "awaiting") return `待拍板${versionSuffix(decision.proposalVersion)}`;
@@ -1745,16 +1888,28 @@ export function decisionText(seg) {
 }
 
 /**
- * 每一步走到哪了 → 工作台状态词（CONTEXT.md：只允许这三个词 + 还没到）。
+ * 每一步走到哪了 → 步态词。**步态比工作台状态词多两档**：`已完成`／`轮到你`／`我正在做`
+ * ＋ `还没到这一步`／`已跳过（未验）`。
+ *
+ * ⚠️ **三词上限不动**（`GLOSSARY.md`「工作台状态词」：任一时刻屏上只许出现
+ * 轮到你／我正在做／已完成 中的一个）：`还没到这一步` 与 `已跳过（未验）` 是**步清单／阶段页
+ * 那一行的步态**，不占那三个词的名额，也不受「同时只许一个」约束。⛔ 别把这一档读成
+ * 「工作台状态词多了一个」——状态条那几个词走的是 `statusHuman`，与本函数无关。
+ *
+ * 第五档 `skipped`（2026-12-11 用户裁决，真书 `book-mxivz72t`）：AFK 代拍跳过某一关时**不落
+ * `textbook/gate-decision`** ⇒ `foldGate` 永远 `awaiting` ⇒ 原来那一行说「轮到你」。跳过＝
+ * **把验货推迟并记账**（第三态「已跳过（未验）」），所以它既不是「已完成」也不是「轮到你」。
+ * 措辞与交付清单那句「已跳过，未验，不拦交付」同一族（`event-cards` 的清单行）——⛔ 别另造说法。
  *
  * 仍住在 `view-rules`：它被 `materialConversionActivityText`（转换活动行）与
- * `stage-step-model`（阶段 / 步模型，两屏的行文）**共用**——工作台状态词只此一份
- * （CONTEXT.md「工作台状态词」）。模型单向 import 本文件，不反向。
+ * `stage-step-model`（阶段 / 步模型，两屏的行文）**共用**——步态词只此一份
+ * （GLOSSARY.md「工作台状态词」）。模型单向 import 本文件，不反向。
  */
 export function stepWord(status) {
 	if (status === "done") return "已完成";
 	if (status === "waiting-user") return "轮到你";
 	if (status === "active") return "我正在做";
+	if (status === "skipped") return "已跳过（未验）";
 	return "还没到这一步";
 }
 
@@ -1793,7 +1948,7 @@ function eventTime(event) {
 }
 
 /**
- * 材料行的三态图标——**上传卡与阶段页材料清单共用这一份**（票 `mineru-formats/02`）。
+ * 材料行的三态图标——**上传卡与阶段页材料清单共用这一份**。
  *
  * ⚠️ 这两个模块原先各写一份 `converted === true ? "✅" : "⏳"`（`event-cards.js` 的上传卡
  * 与 `phase-page.js` 的材料清单），而**只改一处照样全绿**——布尔升三值时失败的那一份
@@ -1801,7 +1956,7 @@ function eventTime(event) {
  *
  * 三个取值都取自 `domain-rules.CONVERTED_STATES` 派生的那份表（真值在领域规则模块，
  * 这里是展示映射）；`convertedState` 一并再导出，UI 组件只从本文件取这两个件。
- * ⚠️ 图标**不是工作台状态词**（`CONTEXT.md`「材料缺口」：逐源明细，不占三个状态词的名额）。
+ * ⚠️ 图标**不是工作台状态词**（`GLOSSARY.md`「材料缺口」：逐源明细，不占三个状态词的名额）。
  */
 const CONVERTED_ICON = Object.freeze({
 	pending: "⏳",
@@ -1815,7 +1970,7 @@ export const convertedIcon = (source) => CONVERTED_ICON[convertedState(source)];
 /**
  * 材料转换期的唯一一行活动明细；上传卡与阶段页材料清单共用这一份。
  *
- * 计时起点取**当前这一轮最早一条可见 mineru-progress**：本票不把 stage-start / agent-start
+ * 计时起点取**当前这一轮最早一条可见 mineru-progress**：这一轮不把 stage-start / agent-start
  * 当作跨屏计时契约；即便某轮账本里碰巧有这类事件，后续 progress 每几秒刷新一次，
  * 拿最新一条也会把总时长清零。首条进度尚未到达时，
  * `meta.updatedAt` 是 `converting=true` 那次写入的时刻，只在这段窗口里兜底；已有进度后绝不再用它。
@@ -1842,7 +1997,7 @@ export const PHASE_INTRO = Object.freeze({
 });
 
 /**
- * 阶段 5 那句「每章机器检查过」**不成立**时，同屏换成的话（票 `pre-gold-build/08`，承诺面②）。
+ * 阶段 5 那句「每章机器检查过」**不成立**时，同屏换成的话（承诺面②）。
  *
  * ── 病（依据 `.scratch/pre-gold-processes/spec.md` 债-05）─────────────────────────
  * **承诺面**：界面文案（给用户）——阶段页抬头那句「一章一章写，**每章机器检查过**，你随时能抽查提意见。」
@@ -1851,7 +2006,7 @@ export const PHASE_INTRO = Object.freeze({
  * `passed === true`）——**演示书**与**勾过 `audit-skip` 豁免**（`meta.waivers[].item === 'audit-skip'`）
  * 的书**整段跳过**该检查 ⇒ 在那两支上「每章机器检查过」**零判据**。而原句是**无条件渲染**的
  * （唯一出口 `phase-page.js` 的 `h("p", { style: P.intro }, page.intro)`）⇒ 那句承诺比机器做的多。
- * 处置照 `CONTEXT.md`「承诺过度」的 remedy：**收敛成带条件的说法**（票面二选一里的前一支）。
+ * 处置照 `GLOSSARY.md`「承诺过度」的 remedy：**收敛成带条件的说法**（票面二选一里的前一支）。
  *
  * ── 为什么是「换一句话」而不是「补一句诚实提示」───────────────────────────────────
  * 同仓那条先例（`demoQualityChecksNote`，演示通道终检那两块）说的是「少跑了哪几项」——那时原承诺
@@ -1898,11 +2053,11 @@ export function phaseIntro(phase, meta) {
 /**
  * 拍板卡「已通过」那一行下面的**存档提示句**（**唯一出口**；`event-cards.js` 的 `GatePanel` 调它）。
  *
- * ── 票 `demo-channel-full/20` 的病 ─────────────────────────────────────────────
+ * ── 当时的病 ─────────────────────────────────────────────
  * 原句说「要改更早的决定，**等 AI 停手**（或先 ⏸ 暂停）后…用『定点修改』」。它对**演示书**是一句
  * **假话**：演示通道**零 LLM**、压根没有 AI 在跑（没有「停手」这个状态可等）；而那颗键在演示书上
- * 虽然**看得见**（票 17 落地），点下去也**不会重做任何东西**（服务端固定 409 ＋ 那句
- * `DEMO_DEEP_MODIFY_NOTICE`）。处置照 `CONTEXT.md`「承诺过度」的 remedy：**同一句文案的两个取值**，
+ * 虽然**看得见**（落地），点下去也**不会重做任何东西**（服务端固定 409 ＋ 那句
+ * `DEMO_DEEP_MODIFY_NOTICE`）。处置照 `GLOSSARY.md`「承诺过度」的 remedy：**同一句文案的两个取值**，
  * ⛔ 不新增分叉、⛔ 不新增豁免（决定 4）。
  *
  * ── ⚠️ 位置订正（施工时按盘上事实改的，票面原指 `client-entry.js` 的无书首屏）──────────────
@@ -1911,11 +2066,11 @@ export function phaseIntro(phase, meta) {
  * （取样：`node scripts/gallery.mjs list` 的演示通道九帧 ＋ 夹具 `dev/gallery/fixtures/demo-phase-1.json`
  * 的 `/textbook/projects` 回包里 `"demo":true`；票面给的那条 `meta?.demo` 取样命令在
  * `client-entry.js` 上**零命中**）。演示书上**真正读到**这句假话的是**这里**——`demo-phase-5`／
- * `demo-phase-6` 那几帧的拍板卡「已通过」条。⇒ 出口落在这里；首屏那句已列进票面 `## Comments`。
+ * `demo-phase-6` 那几帧的拍板卡「已通过」条。⇒ 出口落在这里；首屏那句已列进收口记录 `## Comments`。
  *
  * ── ⚠️ 我的枚举面比现实窄在哪里 ──────────────────────────────────────────────
  * 本出口只管**这一句**（拍板卡已通过条）：它⛔ 不是判据、不拦任何动作、不放宽任何东西，
- * 「等 AI 停手」在别处的其它出现（若有）不在本票射程。
+ * 「等 AI 停手」在别处的其它出现（若有）不在这一轮射程。
  */
 export const GATE_DECIDED_NOTE =
 	"之后想改：可回退到最近一次存档；要改更早的决定，等 AI 停手（或先 ⏸ 暂停）后展开上面的步清单点那一步，用「定点修改」。";
@@ -1937,20 +2092,20 @@ export function gateDecidedNote(meta) {
 /**
  * 章节卡页脚那条**「存档 ＋ 定点修改」提示**（**唯一出口**；`chapters-map.js` 的 `ChaptersCard` 调它）。
  *
- * ── 票 `demo-channel-full/22` 的病 ─────────────────────────────────────────────
+ * ── 当时的病 ─────────────────────────────────────────────
  * 原句向用户承诺三件事：① 每交完一章会存档；② 随时能回到最近一次存档（写完整本那段时间里停在
  * 上一章交完的地方）；③ 用「定点修改」能改更早的决定。**演示书**上①的后半与③都不成立：
  *  · **存档面的读数**（一次性探针 `.scratch/demo-channel-full/t-22-probe.mjs` 的 B／⑧／⑩，不入库）：
  *    演示书从建书走到交付，盘上一共 **8 份存档**，reason 逐份是「提交／修订「第 N 次拍板」方案之前」
  *    与「交办「合并成书」之前」——**一份「交工「第 N 章」之后」都没有**（那是真书
  *    `chapters.js` 的 `chapter-submit` 成功路径写的，演示通道的章不经过那一跳）；
- *  · **定点修改**在演示书上**入口可见（票 17）、点下去不会重做任何东西**（动作层 409 ＋
+ *  · **定点修改**在演示书上**入口可见、点下去不会重做任何东西**（动作层 409 ＋
  *    `DEMO_DEEP_MODIFY_NOTICE`）。
- * 处置照 `CONTEXT.md`「承诺过度」的 remedy：**同一句文案的两个取值**（先例：本文件的
- * `gateDecidedNote` 与 `DEMO_GATE_DECIDED_NOTE`，票 20），⛔ 不新增分叉／豁免（地图决定 4）。
+ * 处置照 `GLOSSARY.md`「承诺过度」的 remedy：**同一句文案的两个取值**（先例：本文件的
+ * `gateDecidedNote` 与 `DEMO_GATE_DECIDED_NOTE`），⛔ 不新增分叉／豁免（地图决定 4）。
  * **真书那侧一个字不改**——原句逐字搬进 `CHAPTERS_FOOTER_NOTE`。
  *
- * ── ⚠️ 位置是**读数**定的，不是静态路由推断（本票的第一件活就是做读数）────────────
+ * ── ⚠️ 位置是**读数**定的，不是静态路由推断（这一轮的第一件活就是做读数）────────────
  * 这句在屏上的那一帧是 **`demo-phase-5`**（阶段五·全章过目）：真浏览器逐帧读数（
  * `node scripts/gallery.mjs read --screens=demo-phase-1,…` ＋ 同一台画廊页上读 `document.body.innerText`）
  * 九帧里**只有它**命中；真引擎 ＋ 真界面走一遍演示书的交互取样，在阶段五那一帧同样命中。
@@ -1958,8 +2113,8 @@ export function gateDecidedNote(meta) {
  * ── ⚠️ 我的枚举面比现实窄在哪里 ──────────────────────────────────────────────
  * 本出口只管**这一句**（章节卡页脚）：⛔ 它不是判据、不拦任何动作、不放宽任何东西。同族的其它
  * 「AI 会改」句子（拍板卡那两支、`engine.announceText` 的驳回落账句）各有自己的出口，不在本函数射程。
- * ⚠️ 演示取值**有意不提「回到最近一次存档」**：那是回退那颗键的行为，本票**没有**在演示书上跑过它
- * ⇒ 不写一句没读过的承诺（少一句承诺是允许的，多一句没发生的才是本票治的病）。
+ * ⚠️ 演示取值**有意不提「回到最近一次存档」**：那是回退那颗键的行为，这一轮**没有**在演示书上跑过它
+ * ⇒ 不写一句没读过的承诺（少一句承诺是允许的，多一句没发生的才是这一轮治的病）。
  */
 export const CHAPTERS_FOOTER_NOTE =
 	"📌 每交完一章、每次交办或拍板前都会自动存档；随时能回到最近一次存档——写完整本那段时间里，它就停在上一章交完的地方。想改更早的决定，展开上面的步清单点那一步，用「定点修改」。";
@@ -1982,30 +2137,30 @@ export function chaptersFooterNote(meta) {
  * 章节安排确认卡上**驳回表单**那行输入框的提示语（**唯一出口**；`confirm-cards.js` 的
  * `OutlineConfirmCard` 调它）。
  *
- * ── 票 `demo-channel-full/24` 的病 ────────────────────────────────────────────
+ * ── 当时的病 ────────────────────────────────────────────
  * 原句逐字「想怎么调，写在这里（**可不填，AI 会自己重新安排**）」。**演示书**上没有 AI
  * （零 LLM），而且驳回之后新版与旧版**逐字相同**（714 B，sha 前后一致）、用户写的那句意见
  * 在演示支**零下游**（只落 `meta.outlineRedoNote`，读它的唯一一处是真书 brief）
  * ⇒「AI 会自己重新安排」这一句在演示书上说的事**不会发生**。
- * 处置照 `CONTEXT.md`「承诺过度」的 remedy：**同一句文案两个取值**（先例：本文件的
- * `chaptersFooterNote`，票 22），⛔ 不新增分叉／豁免。**真书那侧一个字不改**——原句逐字搬进
+ * 处置照 `GLOSSARY.md`「承诺过度」的 remedy：**同一句文案两个取值**（先例：本文件的
+ * `chaptersFooterNote`），⛔ 不新增分叉／豁免。**真书那侧一个字不改**——原句逐字搬进
  * `OUTLINE_REJECT_PLACEHOLDER`。
  *
- * ── ⚠️ 位置是**读数**定的（票 22／23 的教训）──────────────────────────────────
+ * ── ⚠️ 位置是**读数**定的（当时的教训）──────────────────────────────────
  * 这两句在**用户做决定之前**就在眼前：真浏览器 ＋ 真 `WorkbenchView` 走一遍演示书，到章节安排卡
  * 点开「🔁 让 AI 重做」之后，`textarea` 的 `placeholder` 逐字读到原句
- * （本票探针 `.scratch/demo-channel-full/t-24-probe.mjs` 的 `live` 段 D2 列 = 1）；
+ * （这一轮探针 `.scratch/demo-channel-full/t-24-probe.mjs` 的 `live` 段 D2 列 = 1）；
  * 而工作台**九帧**上它零命中（那九帧的表单是收着的）。⇒ 出口落在本函数。
  *
  * ── ⚠️ 我的枚举面比现实窄在哪里 ──────────────────────────────────────────────
  * 本出口只管**这一行 placeholder**。同一张表单上还有两处同族邻居，**不在本出口的射程内**：
  *   · 那颗提交键的面文「🔁 就这样重新安排」——键本身就是那个动作的名字，改它＝改产品面
- *     （改键名／改键的行为／容忍这句话三选一），票面明令**停下来说清楚**，见本票 `## Comments`；
+ *     （改键名／改键的行为／容忍这句话三选一），票面明令**停下来说清楚**，见收口记录 `## Comments`；
  *   · 表单小标题「改哪里？写一句（…）」——同一形态（问了「改哪里」而演示书不会改），
- *     同样只记 `## Comments`。
+ *     同样只记收口记录。
  */
 
-/** 真书那侧**逐字原句**（票 22 的先例：搬进常量，不在别处留副本）。 */
+/** 真书那侧**逐字原句**（当时的先例：搬进常量，不在别处留副本）。 */
 export const OUTLINE_REJECT_PLACEHOLDER =
 	"想怎么调，写在这里（可不填，AI 会自己重新安排）";
 
@@ -2015,16 +2170,16 @@ export const DEMO_OUTLINE_REJECT_PLACEHOLDER =
 /**
  * 段落三键（😕／🗑）**确认层**那句话（**唯一出口**；`gold-table.js` 的 `GoldReader` 调它）。
  *
- * ── 票 `demo-channel-full/25` 的病 ─────────────────────────────────────────────
+ * ── 当时的病 ─────────────────────────────────────────────
  * 原句向用户承诺两件事：① AI 会照这条改这一章；② 这一章交工前必须先处置它。**演示书**上①不成立
  * ——演示通道**零 LLM**（没有 AI 这回事），②对演示书**没有对象**（见下面那段读数：用户提不出段落
  * 意见，一个字节都不落）。而这一句是**点键那一刻本地渲染**的（不经服务端）⇒ 它跟 `gold.js` 那条
  * demo 409 红线无关，演示书上用户**今天就能读到它**。
- * 处置照 `CONTEXT.md`「承诺过度」的 remedy：**同一句文案的两个取值**（先例：本文件的
- * `gateDecidedNote` 票 20 ／ `chaptersFooterNote` 票 22），⛔ 不新增分叉／豁免（地图决定 4）。
+ * 处置照 `GLOSSARY.md`「承诺过度」的 remedy：**同一句文案的两个取值**（先例：本文件的
+ * `gateDecidedNote` 与 `chaptersFooterNote` 两处先例），⛔ 不新增分叉／豁免（地图决定 4）。
  * **真书那侧一个字不改**——原句逐字搬进 `PARA_MARK_CONFIRM_NOTE`。
  *
- * ── 读数是这么来的（本票的第一件活；探针不入库，跑法见那两行注释）────────────────
+ * ── 读数是这么来的（这一轮的第一件活；探针不入库，跑法见那两行注释）────────────────
  * `node .scratch/demo-channel-full/t-25-probe.mjs`（自造一次性 DSH_HOME，不碰真实书夹）：
  *  · **A／九帧**（真浏览器 ＋ 画廊 `scripts/gallery.mjs` 的 serve）：这句话在演示通道**九帧上零命中**
  *    （它要点一下键才渲染）；九帧里**只有 `demo-phase-4`（谈判桌·等范例章拍板）**摆着段旁三键
@@ -2044,13 +2199,13 @@ export const DEMO_OUTLINE_REJECT_PLACEHOLDER =
  *    `pending` 再点「过目通过」，闸门**当场 409**「还没到能交工的时候：第1章《数的认识》：还有未处置的
  *    抽查意见…」⇒ 那半句在「真有这么一条」时是**真的**；但演示书上今天两条段落/整章意见**都是
  *    `applied`**，用户自己那条又提不出来（B②）⇒ 这一句对演示书**没有对象**，故演示取值里**整句不写**它
- *    （少一句承诺是本票允许的，多一句没发生的才是病）。
+ *    （少一句承诺是这一轮允许的，多一句没发生的才是病）。
  *
  * ── ⚠️ 我的枚举面比现实窄在哪里 ──────────────────────────────────────────────
  * 本出口只管**这一句**（段落三键的确认层）：⛔ 它不是判据、不拦任何动作、不放宽任何东西。
  * 同一屏上还有几句「AI 会…」的兄弟句（`GoldReader` 的标记方法行尾「点意见单里的【让 AI 照这些改】」、
  * 提交后那句提示条「点【让 AI 照这些改】，AI 才会照它改。」、修订键「🔁 让 AI 照这些改（1 条）」）——
- * 它们**不在本票射程**（票面明令只记 `## Comments`、别扩范围），本出口一个字都不替。
+ * 它们**不在这一轮射程**（收口记录明令只记边界、别扩范围），本出口一个字都不替。
  * ⚠️ 演示取值**有意只说「没有 AI、这一条不会交给谁去改这一章」**：演示书上这一下到底落不落账
  * **两个宿主不一样**（谈判桌 200 落意见单／过目态 409 一个字节不落）⇒ 一句通吃的措辞只会有一半说假话，
  * 故两个宿主共用**同一个**演示取值、只说两处都成立的那件事。
@@ -2079,34 +2234,34 @@ export function paraMarkConfirmNote(meta) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════════════════
-// 票 `demo-channel-full/26`（清仓）：这一族「AI 会／正在…」句子的**残余**
+// 清仓那一轮：这一族「AI 会／正在…」句子的**残余**
 // ══════════════════════════════════════════════════════════════════════════════════════════
 //
 // ## 这一节是什么
 //
 // 演示通道**零 LLM**，而界面上还有一批「**AI** 会／正在／在 ＋ 动作」的句子。这一族已逐句治过
-// 四轮（票 20／22／24／25 就是本文件上面那四个出口族），票 26 是**清仓**：一次扫完残余。
-// 做法照票 20／22／24／25 的先例，一个字都不新发明：
+// 四轮（当时就是本文件上面那四个出口族），当时是**清仓**：一次扫完残余。
+// 做法照当时的先例，一个字都不新发明：
 //   · **同一句文案两个取值**（真书那一份 `XXX` 逐字搬过来，演示那一份 `DEMO_XXX`）；
 //   · 出口收成**一处**（`xxx(meta)`，正文逐字是上面两份之一，⛔ 不在这里拼第二份措辞）；
 //   · 复用**现成的** `isDemoBook`（⛔ 不另写 `meta?.demo === true`）；
 //   · **真书那侧一个字不改**；⛔ 不新增分叉／豁免（地图决定 4）。
 //
-// ## ⚠️ 每一句的演示取值都**读过**才写（票 22／23 的教训：位置与真伪都不许由静态推断下）
+// ## ⚠️ 每一句的演示取值都**读过**才写（当时的教训：位置与真伪都不许由静态推断下）
 //
 // 读数出处＝一次性探针 `.scratch/demo-channel-full/t-26-probe.mjs`（**不入库**，可重跑；
 // 三段：`corpus` 真引擎跑到 delivered 收五条通道、`frames` 真浏览器九帧逐帧读
 // 正文／`placeholder`／`title`、`ui` 真引擎＋真界面逐屏交互取样）。逐句证据写在各句上面。
 //
-// ## ⚠️ 我的枚举面比现实窄在哪里（本仓纪律，票面要求写进 `## Answer`）
+// ## ⚠️ 我的枚举面比现实窄在哪里（本仓纪律，收口记录要求写进 `## Answer`）
 //
 // 本节只覆盖**这一族里被探针读到过的那几句**：写法面＝「AI／小助手 ＋ 会／正在／在 ＋ 动作词」
 // 的**承诺句**，通道面＝会话播报／`过程记录.md`／事件流与回放列表／工作台屏（真浏览器逐帧）／
-// 表单 placeholder 这五种。⇒ 三类**不在**本节射程，逐条记在票面 `## Answer`：
+// 表单 placeholder 这五种。⇒ 三类**不在**本节射程，逐条记在收口记录 `## Answer`：
 //   ① **键面文**（`🔁 让 AI 重做` 这类）——维护者 2026-10-15 裁决容忍（map 决定 42），⛔ 不改；
 //   ② **过去式陈述与名词标签**（`AI 已处理完材料，整理出…`／`🤖 AI 开始：…`／`AI 检查报告`）——
 //      是**另一族措辞**，不在这份枚举面里；
-//   ③ ⛔ 不证用户看懂改过的话（人工边界），也⛔ 不证真书那一侧的通路对不对（本票只看演示书这一支）。
+//   ③ ⛔ 不证用户看懂改过的话（人工边界），也⛔ 不证真书那一侧的通路对不对（这一轮只看演示书这一支）。
 
 /** 演示书上「轮到你」时那句阶段一动作（`panels.js` 的 `StatusStrip` 调它）。 */
 export const PHASE1_TURN_ACTION = "上传教材（开始转换后 AI 会自动接手）";
@@ -2119,7 +2274,7 @@ export const DEMO_PHASE1_TURN_ACTION = "上传教材（演示书不真跑转换�
  * 演示书的阶段一是**展示态**（`demo-exemptions.js` 的 `phase1-no-real-conversion`）：不真跑转换、
  * 也**没有 AI 接手**（`demo-run { mode: 'next' }` 是引擎自己的回放，模型接缝触碰 0 次；
  * 同探针 `corpus` 段读数）。⇒ 原句「会**自动接手**」的「AI」那一半在演示书上是假话，
- * 而「往下走」那颗键**真在屏上**（票 02 的 `▶ 开始演示`，同帧正文）。
+ * 而「往下走」那颗键**真在屏上**（当时的 `▶ 开始演示`，同帧正文）。
  */
 export function phase1TurnAction(meta) {
 	if (isDemoBook(meta)) return DEMO_PHASE1_TURN_ACTION;
@@ -2136,7 +2291,7 @@ export const DEMO_MATERIAL_ROLE_NOTE =
  * 上面那一句的取值。
  *
  * ── 读数（同探针 `frames` 段的 `demo-phase-1` 正文、`ui` 段起始屏，各命中 1）──
- * 演示书的 `工作区/材料判定.json` 由**机器**写（票 11：号按 `okMaterialNumbers(meta.sources)`
+ * 演示书的 `工作区/材料判定.json` 由**机器**写（号按 `okMaterialNumbers(meta.sources)`
  * 现算、`role`／`basis` 取自 `content-lib` 的常量）⇒「由 AI …判定」在演示书上是假话。
  */
 export function materialRoleNote(meta) {
@@ -2159,7 +2314,7 @@ export const DEMO_EXPLORE_CONFIRM_NOTE =
  * 而用户写的那句只落 `meta.exploreRedoNote`，读它的**唯一一处**是 `stage-brief`（真书 brief；
  * `src/workflow.js` 的 `redoNote: meta.exploreRedoNote ?? null`／`src/workflow/engine.js` 的
  * `buildStageBrief` 里 `case 'explore'` 那一支）⇒「AI 会照着改」在演示书上说的事不会发生。
- * 措辞按票 23 读出来的约束写（⛔ 不是「会自己再出一版」：`explore.md` 没有版次概念、新旧逐字相同）。
+ * 措辞按当时读出来的约束写（⛔ 不是「会自己再出一版」：`explore.md` 没有版次概念、新旧逐字相同）。
  */
 export function exploreConfirmNote(meta) {
 	if (isDemoBook(meta)) return DEMO_EXPLORE_CONFIRM_NOTE;
@@ -2170,10 +2325,10 @@ export function exploreConfirmNote(meta) {
  * 章节安排确认卡（`OutlineConfirmCard`）开头那一段。
  *
  * ⚠️ 末句那颗键的面文「🔁 让 AI 重做」**逐字保留**——键名是动作的名字，维护者 2026-10-15
- * 裁决容忍（map 决定 42）；同族的占位提示语已由票 24 收进 `outlineRejectPlaceholder`。
+ * 裁决容忍（map 决定 42）；同族的占位提示语已由当时收进 `outlineRejectPlaceholder`。
  *
  * ── 读数（同探针 `frames` 段的 `demo-phase-3-outline` 正文 ＋ `ui` 段的同卡，两处都命中）──
- * 演示书的章节安排来自 `content-lib.demoOutline()`（**零入参**，票 23 的读数）⇒「AI 计划」是假话；
+ * 演示书的章节安排来自 `content-lib.demoOutline()`（**零入参**，当时的读数）⇒「AI 计划」是假话；
  * 而「先把第 N 章写出来给你过目」这半句**是真的**（演示书真写出那一章，同探针 `ui` 段：
  * 这一屏之后就是谈判桌，`工作区/chapter-01.md` 在盘）。
  *
@@ -2191,7 +2346,7 @@ export function outlineCardLead(meta, chapterCount, pick) {
 /**
  * 阶段五过目态章节卡卡头那句（`chapters-map.js` 的 `ChaptersCard` 调它）。
  *
- * 票 `ui-display-redesign/08`：①「看看这章」是**失效旧词**（那颗键早已改名成每章的
+ * ①「看看这章」是**失效旧词**（那颗键早已改名成每章的
  * 「▸ 展开第 N 章正文」／「第 N 章 打开」）⇒ 换成点每章的展开入口；②末句原来写「交工合并」，
  * 但这一屏之后还有**最后检查**，旧词读起来像最终交付 ⇒ 「都满意就合并成书、进入最后检查」。
  */
@@ -2208,7 +2363,7 @@ export const DEMO_CHAPTERS_REVIEW_LEAD =
  * 那条意见真落 `meta.pendingReviews`，账本 53 → 56 笔）；假的是「AI 照改」——
  * 演示支**从不**给用户那条意见写 `how`（`engine.js` 的 `demoWriteChapters` 只补自带的示例、
  * 不销号），而章正文是 `content-lib.demoChapterWrite` 按大纲现拼的固定内容 ⇒
- * 用户那条的**唯一出路是撤回**（`gold-opinion-revoke`，票 06 已读到的边界）。
+ * 用户那条的**唯一出路是撤回**（`gold-opinion-revoke`，当时已读到的边界）。
  */
 export function chaptersReviewLead(meta) {
 	if (isDemoBook(meta)) return DEMO_CHAPTERS_REVIEW_LEAD;
@@ -2260,7 +2415,7 @@ export function reviewWriteHint(meta) {
 }
 
 /**
- * 票 `walkthrough-fixes/37`：最后检查驳回意见的**逐条去向**（认可卡上那一块）。
+ * 最后检查驳回意见的**逐条去向**（认可卡上那一块）。
  *
  * 病：用户那句意见整段落 `finalRedoNote`、整段注入交办说明，重新交工只要一份 `report`
  * ⇒ 「四件事做了几件、漏了哪几件」在界面与账本两边都看不见，用户只能自己逐条核。

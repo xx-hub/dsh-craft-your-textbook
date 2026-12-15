@@ -12,13 +12,15 @@
  * 书夹不在工作区内（老书留在 ~/.dsh/textbook/projects）时退回绝对路径形态，
  * 与上游同一取舍：此时由宿主按会话读权限判定，读不到就由右栏正文报错，不静默。
  *
- * ── interface 只有 `bookFileAddress` 一个（票 `deep-module-scan/08` 乙）────────────────
+ * ── interface 只有 `bookFileAddress` 一个（乙）────────────────
  * 下面 `sessionFileAddress` / `fileAddressFor` 是**地址串拼装的中间两步**，本地没有第二个
  * caller（生产侧唯一 caller 就是 `bookFileAddress`），曾为让一条测试够得着而导出——那是
  * 「interface 被测试撑宽」。⇒ 二者收回成 module 内部，**地址语法那四条断言改穿
  * `bookFileAddress`**，期望值一个没改。它们的名字与上游 API 同名是**有意**的：规则照抄上游，
  * 但**导出面不照抄**——我们够不到上游那个包，就不该替它维护一份公共表面。
  */
+
+import { posixBookRel, posixSlashes } from "../domain-rules.js";
 
 const FILE_ADDRESS_PREFIX = "dsh-resource://file/";
 
@@ -34,9 +36,8 @@ function encodeSegment(segment) {
  * @returns {string} `dsh-resource://file/session/<id>/<path>`
  */
 function sessionFileAddress(sessionId, path) {
-	const normalized = String(path ?? "")
-		.replace(/\\/g, "/")
-		.replace(/^(?:\.\/)+/, "");
+	// 归一那两步只有一个出处（`domain-rules.posixBookRel`，ADR-0031 决策 2 末句）。
+	const normalized = posixBookRel(path);
 	return `${FILE_ADDRESS_PREFIX}session/${encodeSegment(String(sessionId ?? ""))}/${normalized
 		.split("/")
 		.map(encodeSegment)
@@ -52,10 +53,11 @@ function sessionFileAddress(sessionId, path) {
  * @returns {string} `dsh-resource://file/…` 地址。
  */
 function fileAddressFor(sessionId, cwd, path) {
-	const normalized = String(path ?? "").replace(/\\/g, "/");
+	// 只做反斜杠那半刀：绝对路径的 `./` 前缀不是本函数要治的东西（`posixSlashes`）。
+	const normalized = posixSlashes(path);
 	const root =
 		typeof cwd === "string" && cwd !== ""
-			? cwd.replace(/\\/g, "/").replace(/\/+$/, "")
+			? posixSlashes(cwd).replace(/\/+$/, "")
 			: "";
 	if (root !== "" && (normalized.startsWith(`${root}/`) || normalized === root)) {
 		const rel = normalized.slice(root.length).replace(/^\/+/, "");
@@ -75,13 +77,13 @@ function fileAddressFor(sessionId, cwd, path) {
  *
  * @param {string} sessionId
  * @param {string|undefined} cwd - 会话工作区根。
- * @param {string|null|undefined} bookDir - 书文件夹绝对路径（/textbook/events 的 dir）。
+ * @param {string|null|undefined} bookDir - 书文件夹绝对路径（textbook/events 的 dir）。
  * @param {string} rel - 书文件夹内的相对路径。
  * @returns {string} `dsh-resource://file/…` 地址。
  */
 export function bookFileAddress(sessionId, cwd, bookDir, rel) {
-	const inner = String(rel ?? "").replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
-	const dir = typeof bookDir === "string" ? bookDir.replace(/\\/g, "/").replace(/\/+$/, "") : "";
+	const inner = posixBookRel(rel);
+	const dir = typeof bookDir === "string" ? posixSlashes(bookDir).replace(/\/+$/, "") : "";
 	const absolute = dir === "" ? inner : `${dir}/${inner}`;
 	return fileAddressFor(sessionId, cwd, absolute);
 }

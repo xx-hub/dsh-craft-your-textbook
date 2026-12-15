@@ -1,5 +1,5 @@
 /**
- * 知识点图的**形状闸**——落在「合并件成形那一刻」（票 `.scratch/knowledge-graph-build/issues/03`；
+ * 知识点图的**形状闸**——落在「合并件成形那一刻」（git 历史里那一轮的收口记录；
  * 口径来源 `.scratch/knowledge-graph-step/spec.md` §5，逐条对应见下）。
  *
  * ## 它做什么／不做什么（这一段就是本模块的边界，别在别处另写一句）
@@ -13,7 +13,7 @@
  * - **不做**：不产边（边是 AI 的判断，spec §2）、不验语义（`testable` 是不是一句可判的话、
  *   一卡两事、锚对不对得上原文）、不验比例／分布、不验传递性完整性、不新增豁免。
  *
- * ## 过渡口径（票 `knowledge-graph-build/01` 联签 · **老书那一档照旧放行**）
+ * ## 过渡口径（那一轮联签 · **老书那一档照旧放行**）
  *
  * 合并件**没有**图键（`cards` / `edges` 两键一个都不在）＝ **老书那一档**：盘上今天绝大多数书都是
  * 这一档（分片契约里根本还没写这两个键）⇒ 本闸**零问题放行**（`readings.graphPresent === false`）。
@@ -24,28 +24,28 @@
  *
  * 逐条对应 spec §5（票面「本票落这几条」）：
  * ① **无环**：边集只走 `prereq`、**现算**、**合并之后**算，自环 ＋ 反对称并进同一道——
- *    实现**全部委托**给票 02 的 {@link prereqShapeProblems}（那是 `prereq` 子图的唯一算法入口）。
+ *    实现**全部委托**给当时的{@link prereqShapeProblems}（那是 `prereq` 子图的唯一算法入口）。
  * ② **把握档字段形状**：卡片与每条边都带 `confidence`，取值 ∈ 强／中／待核。⛔ 不验比例／分布。
  * ③ **卡的字段形状**：`key`／`name`／`testable`／`anchor`／`confidence` 都在且非空；`key` 书内唯一。
  * ④ **卡 ↔ 知识点 1:1 双射**：两边非空、条数相等、**逐项计数**口径下逐字相等。
- * ⑤ **`cards[]`／`edges[]` 形状与边端**：两个键都在；边的 `kind` 必填且在枚举域内（委托票 02）、
+ * ⑤ **`cards[]`／`edges[]` 形状与边端**：两个键都在；边的 `kind` 必填且在枚举域内（委托那一轮）、
  *    `reason` 非空、`confidence` 入域、`from`／`to` 命中 `cards[].key`、同 `from`/`to`/`kind`
  *    的重复边判红。⛔ 不验传递性完整性（存量画的是传递约简）。
- * ⑥ **位置索引与 `mergedFrom`**（票 06 落，spec §5 第 6 条）：`locations` **在场的**非空、逐项
+ * ⑥ **位置索引与 `mergedFrom`**（那一轮落，spec §5 第 6 条）：`locations` **在场的**非空、逐项
  *    `{material, start, end}` 且 `material` 命中 `materials[].num`；被并的那条**整张**记在 `mergedFrom`
  *    里（含锚）；带 `mergedFrom` 的卡 `locations` **至少 2 条**；被并卡**不得再作边端**（也不许留在 `cards`）。
- * ⑦ **跨材料的边**（票 06 落，§5 第 8 条）：跨材料的 `prereq` 把握档 ∈ {中, 待核}——「跨材料」由
+ * ⑦ **跨材料的边**（那一轮落，§5 第 8 条）：跨材料的 `prereq` 把握档 ∈ {中, 待核}——「跨材料」由
  *    **两端材料集合是否相交**现算（未合并卡＝它的 key 前缀；合并卡＝survivor ∪ `mergedFrom`，⛔ 不新增字段）。
  * 守卫：**(a) 空扫守卫**（键必在、`cards` 非空、「本次扫面 0 条边」如实记一条读数、非阻断）；
- * **(b) 防静默丢**（期望值不取自 `expectedKnowledgeMap`——走票 01 的 `scanKnowledgeMapEdges`）；
+ * **(b) 防静默丢**（期望值不取自 `expectedKnowledgeMap`——走当时的 `scanKnowledgeMapEdges`）；
  * **(c) 结构性错误不新增豁免**（本模块没有 `options.allow*` 这类口子）。
  *
- * ## 每条判据的**枚举面比现实窄在哪里**（`dev-gate-scan/17` 的纪律；口径照抄 spec §5 末段）
+ * ## 每条判据的**枚举面比现实窄在哪里**（窄处纪律；口径照抄 spec §5 末段）
  *
  * · **无环只扫 `prereq`** ⇒ `alias`／`see-also` 上真实的环**看不见**（有意：那两类不主张方向）。
  * · **锚只判「有没有可解析的行段」**（§8.1 的形状：非空数组、逐项 `{start,end}`、1 基、`start ≤ end`、
  *   项间不重叠且升序）⇒ **不证明锚对得上原文**：把行号整体加 1（或换成另一本书的行号）我照样绿。
- * · **位置索引只对「材料号」负责**（票 06 的 ⑥）：它只证明「这条属于哪几份材料、在那份材料的哪一段」，
+ * · **位置索引只对「材料号」负责**（当时的⑥）：它只证明「这条属于哪几份材料、在那份材料的哪一段」，
  *   ⇒ **不证明「这条原文到底在哪」**（行号整体偏移、或指着同一份材料里另一段，本闸看不出来）。
  *   它还**只压带 `locations` 的卡**（产者是合并那一步；没合并过的卡只有分片侧的 `anchor`）——
  *   ⛔ 别把这一条读成「每张卡都必须有位置索引」。
@@ -70,18 +70,22 @@
  * {@link knowledgeMapGateProblems} 的实现），但**上游只用得上第一条**。
  */
 
-import { EDGE_KINDS, prereqShapeProblems } from './knowledge-graph.js'
+import { prereqShapeProblems } from './knowledge-graph.js'
 import { CROSS_MATERIAL_PREREQ_LEVELS, LEVELS, PENDING, isDecided } from '../knowledge-confidence.js'
 import { scanKnowledgeMapEdges } from './knowledge-map-assembly.js'
 import { LOCATIONS_FIELD, MERGED_FROM_FIELD, cardMaterialIndex, isCrossMaterialEdge } from './knowledge-map-merge.js'
-// 票 `quality-review-2026-10-29/07`：`isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
+// `isPlainObject` 收编进零依赖叶子（本文件原先那一份是全仓
 // 逐字抄件之一；判据＝`test-book-shape.mjs` 的「单点 · 对象判据」那一格）。
+// 拒收文案那句 `实为 …` 的形状描述改取零依赖叶子（原先本文件自己抄了一份，
+// 与 `knowledge-graph.js`／`knowledge-map-merge.js` 那两份是同一句话的三种写法）。
 import { isPlainObject } from '../plain-object.js'
+import { isNonEmptyText } from '../plain-text.js'
+import { describeShape } from '../shape-text.js'
 
 /**
  * 把握档的三档（spec §2：卡片与边**共用一把**、但住在两个字段里——两处字段名都是 `confidence`）。
  *
- * ⚠️ **声明已搬去** `src/knowledge-confidence.js`（票 `depth-round-3/03`）：本行是**原位置再导出**，
+ * ⚠️ **声明已搬去** `src/knowledge-confidence.js`：本行是**原位置再导出**，
  * 所以 chain／审校面／build 与既有测试的 import 面**一行不改**（先例 `src/material-formats.js`）。
  * 本文件是**唯一** import 那个新家的地方（全仓只有这一处，由 `test-knowledge-map-gate.mjs` 钉着）。
  */
@@ -106,10 +110,10 @@ export const GRAPH_KEYS = Object.freeze(['cards', 'edges'])
 /** 卡的非空字段（形状那一半；`difficulty` 不在其中——它是既有字段、可缺，见 spec §2 的行文）。 */
 export const CARD_REQUIRED_FIELDS = Object.freeze(['key', 'name', 'testable', 'anchor', 'confidence'])
 
-/** 边的非空字段（spec §5 第 5 条那五样；`kind` 的**枚举域**那一半由票 02 的 `prereqShapeProblems` 判）。 */
+/** 边的非空字段（spec §5 第 5 条那五样；`kind` 的**枚举域**那一半由当时的 `prereqShapeProblems` 判）。 */
 export const EDGE_REQUIRED_FIELDS = Object.freeze(['from', 'to', 'kind', 'confidence', 'reason'])
 
-/** 问题码表（**下游按码取值的那一份**：票 07 上屏、票 11 的逐边清单与条数对账都从 problem 对象上读）。 */
+/** 问题码表（**下游按码取值的那一份**：那一轮上屏、当时的逐边清单与条数对账都从 problem 对象上读）。 */
 export const GATE_PROBLEM_CODES = Object.freeze([
   'graph-keys-missing',
   'graph-key-not-array',
@@ -125,14 +129,14 @@ export const GATE_PROBLEM_CODES = Object.freeze([
   'edge-confidence-out-of-domain',
   'edge-duplicate',
   'edge-endpoint-unknown',
-  // 以下六个由票 02 的 `prereqShapeProblems` 原样透传（口径只此一处）：
+  // 以下六个由当时的 `prereqShapeProblems` 原样透传（口径只此一处）：
   'edge-kind-missing',
   'edge-kind-unknown',
   'edge-endpoint-missing',
   'edge-self-loop',
   'edge-antisymmetric',
   'prereq-cycle',
-  // 票 06：位置索引与 `mergedFrom`（spec §5 第 6 条）与**跨材料的边**（第 8 条）
+  // 位置索引与 `mergedFrom`（spec §5 第 6 条）与**跨材料的边**（第 8 条）
   'card-locations-shape',
   'card-locations-material-unknown',
   'card-merged-from-shape',
@@ -140,34 +144,21 @@ export const GATE_PROBLEM_CODES = Object.freeze([
   'merged-card-as-edge-endpoint',
   'merged-card-locations-too-few',
   'cross-material-prereq-confidence',
-  // 守卫 (b)：票 01 的独立读数
+  // 守卫 (b)：当时的独立读数
   'edges-lost',
 ])
 
-function nonEmptyText(value) {
-  return typeof value === 'string' && value.trim() !== ''
-}
-
-/** 一句能进拒收文案的形状描述（⛔ 不 `JSON.stringify` 整份输入）。 */
-function shapeOf(value) {
-  if (value === null) return 'null'
-  if (Array.isArray(value)) return `数组(${value.length})`
-  if (typeof value === 'string') return value === '' ? '空串' : `字符串(${value.length} 字)`
-  if (value === undefined) return '没这个键'
-  return typeof value
-}
-
 /** 一张卡的人读点名（文案要说得出来是**哪一张**；`key「name」`，缺哪个用哪个）。 */
 function cardLabel(card, index) {
-  const key = nonEmptyText(card?.key) ? card.key : `第 ${index + 1} 张卡`
-  const name = nonEmptyText(card?.name) ? `「${card.name}」` : ''
+  const key = isNonEmptyText(card?.key) ? card.key : `第 ${index + 1} 张卡`
+  const name = isNonEmptyText(card?.name) ? `「${card.name}」` : ''
   return `${key}${name}`
 }
 
 /** 一条边的人读点名（`from → to（边 #i）`，两端都可能缺）。 */
 function edgeLabel(edge, index) {
-  const from = nonEmptyText(edge?.from) ? edge.from : '（缺 from）'
-  const to = nonEmptyText(edge?.to) ? edge.to : '（缺 to）'
+  const from = isNonEmptyText(edge?.from) ? edge.from : '（缺 from）'
+  const to = isNonEmptyText(edge?.to) ? edge.to : '（缺 to）'
   return `${from} → ${to}（边 #${index}）`
 }
 
@@ -183,14 +174,14 @@ function anchorProblems(card, index) {
   const label = cardLabel(card, index)
   const anchor = card?.anchor
   if (!Array.isArray(anchor) || anchor.length === 0) {
-    return [{ code: 'card-anchor-shape', cardIndex: index, message: `卡 ${label} 的 anchor 必须是非空数组（逐项 {start,end} 的 1 基行号区间），实为 ${shapeOf(anchor)}——「行 609–617（…）」那种散文锚机器判不了区间，说明写进 testable。` }]
+    return [{ code: 'card-anchor-shape', cardIndex: index, message: `卡 ${label} 的 anchor 必须是非空数组（逐项 {start,end} 的 1 基行号区间），实为 ${describeShape(anchor)}——「行 609–617（…）」那种散文锚机器判不了区间，说明写进 testable。` }]
   }
   const problems = []
   let previousEnd = null
   anchor.forEach((item, at) => {
     const where = `卡 ${label} 的 anchor 第 ${at + 1} 项`
     if (!isPlainObject(item)) {
-      problems.push({ code: 'card-anchor-shape', cardIndex: index, anchorIndex: at, message: `${where} 不是 {start,end} 对象（实为 ${shapeOf(item)}）` })
+      problems.push({ code: 'card-anchor-shape', cardIndex: index, anchorIndex: at, message: `${where} 不是 {start,end} 对象（实为 ${describeShape(item)}）` })
       previousEnd = null
       return
     }
@@ -198,7 +189,7 @@ function anchorProblems(card, index) {
     const badStart = !Number.isSafeInteger(start) || start < 1
     const badEnd = !Number.isSafeInteger(end) || end < 1
     if (badStart || badEnd) {
-      problems.push({ code: 'card-anchor-shape', cardIndex: index, anchorIndex: at, message: `${where} 的 start／end 必须是该材料转换稿里的 1 基行号（正整数），实为 start=${shapeOf(start)}、end=${shapeOf(end)}` })
+      problems.push({ code: 'card-anchor-shape', cardIndex: index, anchorIndex: at, message: `${where} 的 start／end 必须是该材料转换稿里的 1 基行号（正整数），实为 start=${describeShape(start)}、end=${describeShape(end)}` })
       previousEnd = null
       return
     }
@@ -221,23 +212,23 @@ function cardProblems(cards) {
   const seen = new Map()
   cards.forEach((card, index) => {
     if (!isPlainObject(card)) {
-      problems.push({ code: 'card-not-object', cardIndex: index, message: `cards 第 ${index + 1} 项不是对象（实为 ${shapeOf(card)}）` })
+      problems.push({ code: 'card-not-object', cardIndex: index, message: `cards 第 ${index + 1} 项不是对象（实为 ${describeShape(card)}）` })
       return
     }
     const label = cardLabel(card, index)
     for (const field of CARD_REQUIRED_FIELDS) {
       const value = card[field]
       if (field === 'anchor') continue // 形状单独判（见 `anchorProblems`）
-      if (!nonEmptyText(value)) {
-        problems.push({ code: 'card-field-missing', cardIndex: index, field, message: `卡 ${label} 的 ${field} 必须是非空字符串（实为 ${shapeOf(value)}）` })
+      if (!isNonEmptyText(value)) {
+        problems.push({ code: 'card-field-missing', cardIndex: index, field, message: `卡 ${label} 的 ${field} 必须是非空字符串（实为 ${describeShape(value)}）` })
       }
     }
-    if (nonEmptyText(card.confidence) && !KNOWLEDGE_CONFIDENCE_LEVELS.includes(card.confidence.trim())) {
+    if (isNonEmptyText(card.confidence) && !KNOWLEDGE_CONFIDENCE_LEVELS.includes(card.confidence.trim())) {
       problems.push({ code: 'card-confidence-out-of-domain', cardIndex: index, field: 'confidence', message: `卡 ${label} 的把握档是「${card.confidence}」，不在取值域 ${KNOWLEDGE_CONFIDENCE_LEVELS.join('／')} 之内` })
     }
     problems.push(...anchorProblems(card, index))
     // `key` 书内唯一（重复＝边端指谁有歧义）。只在 key 是文本时进这一格（非文本已在上面的字段那组点名）。
-    if (nonEmptyText(card.key)) {
+    if (isNonEmptyText(card.key)) {
       const key = card.key
       if (seen.has(key)) {
         problems.push({ code: 'card-key-duplicate', cardIndex: index, key, message: `卡 ${label} 的 key「${key}」在本图里出现了不止一次（第 ${seen.get(key) + 1} 项与第 ${index + 1} 项）——key 是书内复合键，重复会让边端指谁有歧义` })
@@ -249,35 +240,35 @@ function cardProblems(cards) {
   return { problems, keys: seen }
 }
 
-/** 边那一组的形状（spec §5 第 ⑤ ＋ ② 的边那一半；`kind`／边端卫生委托票 02）。 */
+/** 边那一组的形状（spec §5 第 ⑤ ＋ ② 的边那一半；`kind`／边端卫生委托那一轮）。 */
 function edgeProblems(edges, cardKeys) {
   const problems = []
   const seen = new Set()
   edges.forEach((edge, index) => {
     if (!isPlainObject(edge)) {
-      problems.push({ code: 'edge-not-object', edgeIndex: index, message: `edges 第 ${index + 1} 项不是对象（实为 ${shapeOf(edge)}）` })
+      problems.push({ code: 'edge-not-object', edgeIndex: index, message: `edges 第 ${index + 1} 项不是对象（实为 ${describeShape(edge)}）` })
       return
     }
     const label = edgeLabel(edge, index)
     for (const field of EDGE_REQUIRED_FIELDS) {
-      if (field === 'kind') continue // 枚举域那一半归票 02（`edge-kind-missing` / `edge-kind-unknown`）
-      if (!nonEmptyText(edge[field])) {
-        problems.push({ code: 'edge-field-missing', edgeIndex: index, field, message: `边 #${index}（${label}）的 ${field} 必须是非空字符串（实为 ${shapeOf(edge[field])}）` })
+      if (field === 'kind') continue // 枚举域那一半归那一轮（`edge-kind-missing` / `edge-kind-unknown`）
+      if (!isNonEmptyText(edge[field])) {
+        problems.push({ code: 'edge-field-missing', edgeIndex: index, field, message: `边 #${index}（${label}）的 ${field} 必须是非空字符串（实为 ${describeShape(edge[field])}）` })
       }
     }
-    if (nonEmptyText(edge.confidence) && !KNOWLEDGE_CONFIDENCE_LEVELS.includes(edge.confidence.trim())) {
+    if (isNonEmptyText(edge.confidence) && !KNOWLEDGE_CONFIDENCE_LEVELS.includes(edge.confidence.trim())) {
       problems.push({ code: 'edge-confidence-out-of-domain', edgeIndex: index, field: 'confidence', message: `边 #${index}（${label}）的把握档是「${edge.confidence}」，不在取值域 ${KNOWLEDGE_CONFIDENCE_LEVELS.join('／')} 之内` })
     }
-    // 边端命中卡表（票 02 明确不判这一条；只有两端都是文本时才谈得上「命中谁」）。
+    // 边端命中卡表（那一轮明确不判这一条；只有两端都是文本时才谈得上「命中谁」）。
     for (const side of ['from', 'to']) {
       const value = edge[side]
-      if (!nonEmptyText(value)) continue
+      if (!isNonEmptyText(value)) continue
       if (!cardKeys.has(value)) {
         problems.push({ code: 'edge-endpoint-unknown', edgeIndex: index, side, message: `边 #${index}（${label}）的 ${side}「${value}」不在 cards 的 key 里——边的两端必须是卡（书内复合键）` })
       }
     }
     // 重复边：同 `from`/`to`/`kind` 写两遍＝图自己把同一件事写两遍（spec §5 第 5 条判红）。
-    if (nonEmptyText(edge.from) && nonEmptyText(edge.to) && nonEmptyText(edge.kind)) {
+    if (isNonEmptyText(edge.from) && isNonEmptyText(edge.to) && isNonEmptyText(edge.kind)) {
       const signature = `${edge.from}\u0000${edge.to}\u0000${edge.kind}`
       if (seen.has(signature)) {
         problems.push({ code: 'edge-duplicate', edgeIndex: index, message: `边 #${index}（${label}）与前面那条 from／to／kind 完全相同——同一件事写了两遍（同一对卡上的不同 kind 是合法的，重复的是这三样都一样的那条）` })
@@ -347,7 +338,7 @@ function bijectionProblems(cards, points) {
  *
  * ⚠️ **一处有意收窄（我的枚举面比现实窄在哪里）**：第 ① 条只压**带 `locations` 的卡**——
  * `locations` 的产者是**合并那一步**（只有参加过合并的卡才有），分片侧只产 `anchor`
- * （票 06 的实现与 spec §8.2 都这么分）。⇒ 「每张卡都必须有位置索引」**不是**本闸的判据：
+ * （当时的实现与 spec §8.2 都这么分）。⇒ 「每张卡都必须有位置索引」**不是**本闸的判据：
  * 没带 `locations` 的卡在这里一个字都不判（它的原文位置由分片侧的 `anchor` 那一条管）。
  * 把这条读成「卡必须有 locations」会误判**所有还没合并过的卡**（今天盘上真书全是这一档）。
  * ⚠️ 另外：`locations` 的行段只判**形状**（1 基、`start ≤ end`）——它**不证明「这条原文到底在哪」**
@@ -360,13 +351,13 @@ function mergeShapeProblems({ cards, edges, materialNumbers }) {
   const problems = []
   const readings = { locationCards: 0, mergedCards: 0, absorbedCards: 0 }
   const cardKeys = new Set()
-  for (const card of cards) if (isPlainObject(card) && nonEmptyText(card.key)) cardKeys.add(card.key)
+  for (const card of cards) if (isPlainObject(card) && isNonEmptyText(card.key)) cardKeys.add(card.key)
   // 「被并卡」这一集合要**整份视野**才算得齐（它挂在别的卡的 `mergedFrom` 里），所以先扫一遍再判。
   const absorbedKeys = new Set()
   for (const card of cards) {
     if (!isPlainObject(card)) continue
     for (const row of Array.isArray(card[MERGED_FROM_FIELD]) ? card[MERGED_FROM_FIELD] : []) {
-      if (isPlainObject(row) && nonEmptyText(row.key)) absorbedKeys.add(row.key)
+      if (isPlainObject(row) && isNonEmptyText(row.key)) absorbedKeys.add(row.key)
     }
   }
   readings.absorbedCards = absorbedKeys.size
@@ -379,21 +370,21 @@ function mergeShapeProblems({ cards, edges, materialNumbers }) {
     if (Object.hasOwn(card, LOCATIONS_FIELD)) {
       const locations = card[LOCATIONS_FIELD]
       if (!Array.isArray(locations) || locations.length === 0) {
-        problems.push({ code: 'card-locations-shape', cardIndex: index, message: `卡 ${label} 的 locations 必须是非空数组（逐项 {material,start,end} 的位置索引；实为 ${shapeOf(locations)}）——它由合并那一步产出，空数组等于「这一条原文在哪」这一栏没给` })
+        problems.push({ code: 'card-locations-shape', cardIndex: index, message: `卡 ${label} 的 locations 必须是非空数组（逐项 {material,start,end} 的位置索引；实为 ${describeShape(locations)}）——它由合并那一步产出，空数组等于「这一条原文在哪」这一栏没给` })
       } else {
         readings.locationCards += 1
         locations.forEach((item, at) => {
           const where = `卡 ${label} 的 locations 第 ${at + 1} 项`
           if (!isPlainObject(item)) {
-            problems.push({ code: 'card-locations-shape', cardIndex: index, locationIndex: at, message: `${where} 不是 {material,start,end} 对象（实为 ${shapeOf(item)}）` })
+            problems.push({ code: 'card-locations-shape', cardIndex: index, locationIndex: at, message: `${where} 不是 {material,start,end} 对象（实为 ${describeShape(item)}）` })
             return
           }
           const { material, start, end } = item
           if (!Number.isSafeInteger(material) || !materialNumbers.has(material)) {
-            problems.push({ code: 'card-locations-material-unknown', cardIndex: index, locationIndex: at, material, message: `${where} 的材料号是 ${shapeOf(material)}，不在 materials[].num（${materialsText === '' ? '一个都没有' : materialsText}）里——位置索引只对**材料号**负责，打不中就等于这条索引指不到任何一份材料` })
+            problems.push({ code: 'card-locations-material-unknown', cardIndex: index, locationIndex: at, material, message: `${where} 的材料号是 ${describeShape(material)}，不在 materials[].num（${materialsText === '' ? '一个都没有' : materialsText}）里——位置索引只对**材料号**负责，打不中就等于这条索引指不到任何一份材料` })
           }
           if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < 1 || start > end) {
-            problems.push({ code: 'card-locations-shape', cardIndex: index, locationIndex: at, message: `${where} 的行段必须是该材料转换稿里的 1 基行号且 start ≤ end（实为 start=${shapeOf(start)}、end=${shapeOf(end)}）` })
+            problems.push({ code: 'card-locations-shape', cardIndex: index, locationIndex: at, message: `${where} 的行段必须是该材料转换稿里的 1 基行号且 start ≤ end（实为 start=${describeShape(start)}、end=${describeShape(end)}）` })
           }
         })
       }
@@ -402,23 +393,23 @@ function mergeShapeProblems({ cards, edges, materialNumbers }) {
     if (!Object.hasOwn(card, MERGED_FROM_FIELD)) return
     const rows = card[MERGED_FROM_FIELD]
     if (!Array.isArray(rows) || rows.length === 0) {
-      problems.push({ code: 'card-merged-from-shape', cardIndex: index, message: `卡 ${label} 的 ${MERGED_FROM_FIELD} 必须是非空数组（被并的那条**整张**记在这里：key／name／testable／anchor 都在、可回滚；实为 ${shapeOf(rows)}）` })
+      problems.push({ code: 'card-merged-from-shape', cardIndex: index, message: `卡 ${label} 的 ${MERGED_FROM_FIELD} 必须是非空数组（被并的那条**整张**记在这里：key／name／testable／anchor 都在、可回滚；实为 ${describeShape(rows)}）` })
       return
     }
     readings.mergedCards += 1
     rows.forEach((row, at) => {
       const where = `卡 ${label} 的 ${MERGED_FROM_FIELD} 第 ${at + 1} 项（被并的那一条）`
       if (!isPlainObject(row)) {
-        problems.push({ code: 'card-merged-from-shape', cardIndex: index, mergedFromIndex: at, message: `${where} 不是一张卡的对象（实为 ${shapeOf(row)}）——被并的那条要整张留着，才能回滚` })
+        problems.push({ code: 'card-merged-from-shape', cardIndex: index, mergedFromIndex: at, message: `${where} 不是一张卡的对象（实为 ${describeShape(row)}）——被并的那条要整张留着，才能回滚` })
         return
       }
       for (const field of ['key', 'name', 'testable']) {
-        if (!nonEmptyText(row[field])) {
-          problems.push({ code: 'card-merged-from-shape', cardIndex: index, mergedFromIndex: at, field, message: `${where} 的 ${field} 必须是非空字符串（实为 ${shapeOf(row[field])}）——「整张记进 mergedFrom」的强度就是这几样都在` })
+        if (!isNonEmptyText(row[field])) {
+          problems.push({ code: 'card-merged-from-shape', cardIndex: index, mergedFromIndex: at, field, message: `${where} 的 ${field} 必须是非空字符串（实为 ${describeShape(row[field])}）——「整张记进 mergedFrom」的强度就是这几样都在` })
         }
       }
       // 锚的形状复用**同一把尺子**（`anchorProblems`）——⛔ 不另写一份「相似的量法」。
-      const anchorHit = anchorProblems({ key: nonEmptyText(row.key) ? row.key : `第 ${at + 1} 项`, name: row.name, anchor: row.anchor }, index)
+      const anchorHit = anchorProblems({ key: isNonEmptyText(row.key) ? row.key : `第 ${at + 1} 项`, name: row.name, anchor: row.anchor }, index)
       if (anchorHit.length > 0) {
         problems.push({ code: 'card-merged-from-shape', cardIndex: index, mergedFromIndex: at, message: `${where} 的原文锚不成形状：${anchorHit[0].message}` })
       }
@@ -450,7 +441,7 @@ function mergeShapeProblems({ cards, edges, materialNumbers }) {
  * 上限**只压 `prereq`**——跨材料的 `see-also` 不主张方向、不受约束。
  *
  * ⚠️ 上限那两档（第二档 ＋ 最弱一档）**不在这里写第二份**：它是 `src/knowledge-confidence.js` 的
- * `CROSS_MATERIAL_PREREQ_LEVELS`（派生自那边的 `LEVELS`），本文件只 import（票 `depth-round-3/03`）。
+ * `CROSS_MATERIAL_PREREQ_LEVELS`（派生自那边的 `LEVELS`），本文件只 import。
  * 改名第三档时这张子集表跟着走——反证在 `test-knowledge-map-gate.mjs`。
  *
  * ⚠️ **`reason` 非空那一半不在这里判**：它由第 ③ 组（`EDGE_REQUIRED_FIELDS` 的 `edge-field-missing`）
@@ -470,7 +461,7 @@ function crossMaterialProblems(edges, materialIndex) {
     readings.crossMaterialEdges += 1
     if (edge.kind !== 'prereq') return // ⛔ 上限只压 prereq（see-also 不主张方向）
     readings.crossMaterialPrereq += 1
-    if (!nonEmptyText(edge.confidence)) return // 缺字段已在第 ③ 组点名，不在这里报第二遍
+    if (!isNonEmptyText(edge.confidence)) return // 缺字段已在第 ③ 组点名，不在这里报第二遍
     if (!CROSS_MATERIAL_PREREQ_LEVELS.includes(edge.confidence.trim())) {
       problems.push({ code: 'cross-material-prereq-confidence', edgeIndex: index, confidence: edge.confidence, message: `边 #${index}（${edgeLabel(edge, index)}）是**跨材料**的 ${edge.kind}，把握档却写着「${edge.confidence}」——两份材料之间的先后关系没人核过，只能写 ${CROSS_MATERIAL_PREREQ_LEVELS.join('／')}（⛔ 这条上限**只压 ${edge.kind}**：跨材料的 see-also 不主张方向、不受它约束）` })
     }
@@ -480,9 +471,9 @@ function crossMaterialProblems(edges, materialIndex) {
 
 /**
  * 「本次扫面 0 条边」那条读数（spec §5 守卫 (a)：**非阻断**、要如实记一条）。
- * 票 07 上屏直接吃这句文本；⛔ 别在别处另写一份措辞（措辞也是契约的一部分）。
+ * 那一轮上屏直接吃这句文本；⛔ 别在别处另写一份措辞（措辞也是契约的一部分）。
  *
- * @param {{edges: number, prereq: number, alias: number, seeAlso: number}|null} scan 票 02 的扫面读数
+ * @param {{edges: number, prereq: number, alias: number, seeAlso: number}|null} scan 当时的扫面读数
  * @returns {string} 如 `本次扫面 12 条边（prereq 9／alias 1／see-also 2）`
  */
 export function edgeScanText(scan) {
@@ -496,9 +487,9 @@ export function edgeScanText(scan) {
  *
  * 问题顺序是契约（交工那一跳只回 `problems[0]`）：
  * ① 图键在不在（两个键都在）② 卡那一组（字段／把握档／锚／key 唯一）③ 边那一组（字段／把握档／
- * 重复边／边端命中卡表）④ `prereq` 子图（委托票 02：输入卫生 → 自环 → 反对称 → 环）
- * ⑤ 卡 ↔ 知识点双射 ⑥ 位置索引与 `mergedFrom`（票 06；含「被并卡不得再出场」）
- * ⑦ 跨材料的边（票 06；上限只压 `prereq`）⑧ 空扫守卫（`cards` 非空）⑨ 防静默丢（票 01 的独立读数）。
+ * 重复边／边端命中卡表）④ `prereq` 子图（委托：输入卫生 → 自环 → 反对称 → 环）
+ * ⑤ 卡 ↔ 知识点双射 ⑥ 位置索引与 `mergedFrom`（含「被并卡不得再出场」）
+ * ⑦ 跨材料的边（上限只压 `prereq`）⑧ 空扫守卫（`cards` 非空）⑨ 防静默丢（当时的独立读数）。
  *
  * @param {{merged: unknown, shards?: ReadonlyArray<{n: number, map: unknown}>}} input
  *   `merged` ＝ 合并件（对象；⛔ 不是全文——本模块不解析 JSON，那一层归拼装器）；
@@ -516,7 +507,7 @@ export function knowledgeMapGateProblems({ merged, shards = [] } = {}) {
     declaredShards: [],
     declaredEdges: 0,
     mergedEdges: null,
-    // 票 06：位置索引／合并／跨材料那三组各一条读数（⛔ 都是**非阻断读数**：闸只按 problems 拒收）。
+    // 位置索引／合并／跨材料那三组各一条读数（⛔ 都是**非阻断读数**：闸只按 problems 拒收）。
     locationCards: 0,
     mergedCards: 0,
     absorbedCards: 0,
@@ -524,7 +515,7 @@ export function knowledgeMapGateProblems({ merged, shards = [] } = {}) {
     crossMaterialPrereq: 0,
   }
   if (!isPlainObject(merged)) {
-    return { problems: [{ code: 'graph-keys-missing', message: `合并件不是一个 JSON 对象（实为 ${shapeOf(merged)}）——形状闸无从谈起` }], readings }
+    return { problems: [{ code: 'graph-keys-missing', message: `合并件不是一个 JSON 对象（实为 ${describeShape(merged)}）——形状闸无从谈起` }], readings }
   }
   const hasCards = Object.hasOwn(merged, 'cards')
   const hasEdges = Object.hasOwn(merged, 'edges')
@@ -540,7 +531,7 @@ export function knowledgeMapGateProblems({ merged, shards = [] } = {}) {
       continue
     }
     if (!Array.isArray(merged[key])) {
-      problems.push({ code: 'graph-key-not-array', key, message: `合并件的「${key}」必须是数组，实为 ${shapeOf(merged[key])}` })
+      problems.push({ code: 'graph-key-not-array', key, message: `合并件的「${key}」必须是数组，实为 ${describeShape(merged[key])}` })
     }
   }
   if (problems.length > 0) return { problems, readings }
@@ -554,10 +545,10 @@ export function knowledgeMapGateProblems({ merged, shards = [] } = {}) {
   const cardGroup = cardProblems(cards)
   problems.push(...cardGroup.problems)
 
-  // ③ 边那一组（边端命中卡表；`kind` 与边端**卫生**委托票 02，见下）
+  // ③ 边那一组（边端命中卡表；`kind` 与边端**卫生**委托那一轮，见下）
   problems.push(...edgeProblems(edges, cardGroup.keys))
 
-  // ④ `prereq` 子图：输入卫生 → 自环 → 反对称 → 环（票 02 是这一道的唯一实现）。
+  // ④ `prereq` 子图：输入卫生 → 自环 → 反对称 → 环（那一轮是这一道的唯一实现）。
   const shape = prereqShapeProblems(edges, { cards })
   readings.edgeScan = shape.scan
   readings.edgeScanText = edgeScanText(shape.scan)
@@ -587,7 +578,7 @@ export function knowledgeMapGateProblems({ merged, shards = [] } = {}) {
 
   // ⑧ 空扫守卫：`cards` 非空（空的 `cards` 会让上面那几道全是恒真的空转）。
   //    ⚠️ 已知后果：**零源书**（`knowledgePoints: []`）在这一格是红的——spec §10 把「零源书能走、
-  //       产出空图」那一条留给票 12 的入口去兑现，本票按 spec §5 的守卫 (a) 原样实现，不留口子。
+  //       产出空图」那一条留给当时的入口去兑现，本票按 spec §5 的守卫 (a) 原样实现，不留口子。
   if (cards.length === 0) {
     problems.push({ code: 'cards-empty', message: '合并件的 cards 是空数组——图键在、一张卡都没有，这一道的其余判据全成了空转（空扫守卫）；要么别落图键（老书那一档），要么把卡产出来' })
   }

@@ -1,0 +1,178 @@
+[
+  {
+    "id": "assessment/application-problem",
+    "label": "长情境多步推理题"
+  },
+  {
+    "id": "assessment/deterministic-anchor",
+    "label": "必背锚/确定知识清单"
+  },
+  {
+    "id": "assessment/exam-explanation",
+    "label": "逐题解析"
+  },
+  {
+    "id": "assessment/exam-stuck-point",
+    "label": "疑难点"
+  },
+  {
+    "id": "assessment/figure-transcription",
+    "label": "图形转写"
+  },
+  {
+    "id": "assessment/item-index",
+    "label": "题组清单与难度刻度"
+  },
+  {
+    "id": "assessment/judgment-card",
+    "label": "判断题/首选卡"
+  },
+  {
+    "id": "assessment/practice-gradient",
+    "label": "练习三级梯度"
+  },
+  {
+    "id": "assessment/quick-judgment",
+    "label": "速判/限时选择题"
+  },
+  {
+    "id": "assessment/transfer-variant",
+    "label": "触类旁通"
+  },
+  {
+    "id": "assessment/worked-example",
+    "label": "例题演练"
+  },
+  {
+    "id": "concept-anchoring/depth-elaboration",
+    "label": "深度铺陈"
+  },
+  {
+    "id": "concept-anchoring/fact-vs-judgment",
+    "label": "确定性知识 vs 判断分离"
+  },
+  {
+    "id": "concept-anchoring/misconception",
+    "label": "误区桩"
+  },
+  {
+    "id": "concept-anchoring/precise-definition",
+    "label": "精确呈现"
+  },
+  {
+    "id": "concept-anchoring/predict-first",
+    "label": "先答后讲"
+  },
+  {
+    "id": "concept-anchoring/socratic-questioning",
+    "label": "苏格拉底提问路线图"
+  },
+  {
+    "id": "language-learning/pronunciation-loop",
+    "label": "发音拼读循环"
+  },
+  {
+    "id": "language-learning/vocabulary-dimension",
+    "label": "词汇分层维度"
+  },
+  {
+    "id": "language-learning/word-field",
+    "label": "词场矩阵"
+  },
+  {
+    "id": "narrative/chapter-three-events",
+    "label": "每章三件事"
+  },
+  {
+    "id": "narrative/character-protagonist",
+    "label": "主角/第二人称戏剧化"
+  },
+  {
+    "id": "narrative/next-chapter-hook",
+    "label": "下章钩子"
+  },
+  {
+    "id": "narrative/pov-consistency",
+    "label": "章内视角恒定"
+  },
+  {
+    "id": "narrative/prose-bridge",
+    "label": "叙事桥梁过渡段"
+  },
+  {
+    "id": "narrative/running-case",
+    "label": "贯穿案例语料库"
+  },
+  {
+    "id": "narrative/scenario-hook",
+    "label": "情境钩子开章"
+  },
+  {
+    "id": "narrative/scene-beats",
+    "label": "章内场景节拍"
+  },
+  {
+    "id": "structure/appendix-compilation",
+    "label": "附录汇编"
+  },
+  {
+    "id": "structure/capstone-chapter",
+    "label": "总结/收网章"
+  },
+  {
+    "id": "structure/chapter-frontmatter",
+    "label": "章级元数据区"
+  },
+  {
+    "id": "structure/chapter-lead",
+    "label": "本章导语"
+  },
+  {
+    "id": "structure/chapter-summary",
+    "label": "章末小结"
+  },
+  {
+    "id": "structure/conversation-seeds",
+    "label": "对话种子"
+  },
+  {
+    "id": "structure/cross-ref-trace",
+    "label": "行内回溯引用"
+  },
+  {
+    "id": "structure/foundation-chapter",
+    "label": "地基章"
+  },
+  {
+    "id": "structure/knowledge-table",
+    "label": "知识对照表/结构图"
+  },
+  {
+    "id": "structure/multi-source-arbitration",
+    "label": "多源冲突裁决"
+  },
+  {
+    "id": "structure/recurring-leitmotif",
+    "label": "贯穿主题低音线"
+  },
+  {
+    "id": "structure/scope-boundary",
+    "label": "边界声明"
+  },
+  {
+    "id": "structure/section-grammar",
+    "label": "章内板块表三档"
+  },
+  {
+    "id": "structure/source-ledger",
+    "label": "章末出处表"
+  },
+  {
+    "id": "structure/teaching-contract",
+    "label": "上课约定"
+  },
+  {
+    "id": "structure/teaching-handbook",
+    "label": "章末教学区"
+  }
+]

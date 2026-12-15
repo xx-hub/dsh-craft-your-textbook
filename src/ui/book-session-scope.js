@@ -12,7 +12,7 @@
  * 放在壳内部就不生效。无书会话同样有非 null 的 bookKey（决策 7），所以「无书 A→B
  * 向导归零」也表达得出来——这也是不许用 `null` 当 key 的原因。
  *
- * ## 它现在**拥有**什么（票 05 起）
+ * ## 它现在**拥有**什么（此后）
  *
  * 上一版它只是个透传 children 的 Fragment，于是那批书级 UI state 还住在 WorkbenchView 里、
  * 靠一条 `[session]` effect 归零。现在它们连同各自的 effect 一起搬进来了：
@@ -22,8 +22,8 @@
  *   - 自动跟随的两条横幅、6 秒自清定时器、不打断提示条
  *   - 无书向导的建议态（AI 建议清单 + 建议中）
  *   - 删书两步确认态 `deletingId`
- *   - 知识点图上人划掉的那几张 `graphDropped`（票 `knowledge-graph-build/08`；⚠️ 它今天**只活在
- *     界面上**——盘上还没有它的家，划痕的落地面归票 09，所以切书/刷新就没了，这是有意的边界）
+ *   - 知识点图上人划掉的那几张 `graphDropped`（⚠️ 它今天**只活在
+ *     界面上**——盘上还没有它的家，划痕的落地面归那一轮，所以切书/刷新就没了，这是有意的边界）
  *   - 书级 action 的 `busy` / `error`
  *   - 两个书级 ref（浏览时记住的进度序号、等拍板「新到达」那一帧）
  * 留在壳**外面**的是：根高度、外层布局、对话台（高度与展开态）、破卷常驻广告、MinerU 设置
@@ -47,9 +47,10 @@
 import { createElement, Fragment, useEffect, useMemo, useRef, useState } from "react";
 // 自动跟随的判据（纯函数，规则域的公开导出；`client-entry.js` 用的是同一份）。
 import { shouldForceBackToNow } from "./rules.js";
-// 「从账本倒着找最近一条某类型的事件」那份模板（票 `depth-review-2026-10/08`：倒找的实现只此
+// 「从账本倒着找最近一条某类型的事件」那份模板（倒找的实现只此
 // 一份，跨域协作走 public export）。⚠️ 这里只共用**判据**，数据源仍是自己这份 `events` prop。
-import { lastEventOfType } from "./view-rules.js";
+// `gateWaitsForHuman` 同一条纪律：关卡「真在等人类拍板吗」只此一处判，⛔ 本文件不手写第二份。
+import { lastEventOfType, gateWaitsForHuman } from "./view-rules.js";
 
 // 空值必须是**模块级同一个引用**：每帧新建空数组会让下面两条 effect 白跑。
 const NO_SUGGESTIONS = Object.freeze([]);
@@ -74,9 +75,9 @@ export function BookSessionScope({ children, uiRef = null, meta = null, gate = n
 	const [patternBusy, setPatternBusy] = useState(false);
 	const [patternResult, setPatternResult] = useState(null);
 	const [patternList, setPatternList] = useState(NO_PATTERNS);
-	// 票 `reader-cognition-boundary-build/03`：读者情况问卷面板的开关与书级状态
+	// 读者情况问卷面板的开关与书级状态
 	// （给出那一份在书夹里的路径 / 收卷中的忙碌 / 「已收下」这一帧的回执）。切书即归零。
-	// 票 `ui-display-redesign/11`：回执的**长命来源是盘上事实**（`readerQuestionnaireReturn` ＋
+	// 回执的**长命来源是盘上事实**（`readerQuestionnaireReturn` ＋
 	// `meta.answerer`/`meta.answererAt`）；这里这一格只兜「本会话刚收下、盘上快照还没到」的那一帧。
 	const [readerQuestionnaireOpen, setReaderQuestionnaireOpen] = useState(false);
 	const [readerQuestionnaireBusy, setReaderQuestionnaireBusy] = useState(false);
@@ -93,10 +94,10 @@ export function BookSessionScope({ children, uiRef = null, meta = null, gate = n
 	const [suggestLoading, setSuggestLoading] = useState(false);
 	// 删书的两步确认态（第一步「取消这本书」把 id 收进来，第二下确认才发 `book-delete`）。
 	const [deletingId, setDeletingId] = useState(null);
-	// 票 `knowledge-graph-build/08`：知识点图上**人划掉的那几张**（卡键的数）。
+	// 知识点图上**人划掉的那几张**（卡键的数）。
 	// ⚠️ 它是**书上的一份人裁决**，但**今天只活在界面上**：盘上还没有它的家
-	// （`工作区/knowledge-map-exclusions.json` 与覆盖闸门那两件归票 09）⇒ 切书/刷新就没了，
-	// 这是本票**有意**的边界，不是漏了。空值取模块级同一个引用（同 `NO_PATTERNS` 那条理由）。
+	// （`工作区/knowledge-map-exclusions.json` 与覆盖闸门那两件归那一轮）⇒ 切书/刷新就没了，
+	// 这是这一轮**有意**的边界，不是漏了。空值取模块级同一个引用（同 `NO_PATTERNS` 那条理由）。
 	const [graphDropped, setGraphDropped] = useState(NO_DROPPED);
 	// 书级 action 的忙碌与错误。**首屏的读取错误不在这里**——它从 readiness 派生，由
 	// WorkbenchView 传进来（决策 11/16）；两者共用同一句 `⚠️ …`，位置与从前一致。
@@ -173,9 +174,13 @@ export function BookSessionScope({ children, uiRef = null, meta = null, gate = n
 	// 的记忆必须重来，否则新书第一次进入等拍板态不会拉回（那正是用户故事 17 说的事）。
 	useEffect(() => {
 		const st = meta?.status;
+		// 关卡那一半走**唯一判据** `gateWaitsForHuman`（⛔ 不许在这里再手写一遍
+		// `gate.status === "awaiting"`）：AFK 记成「未验」却被引擎越过的那一关 `status` 仍是
+		// `awaiting`，但它不再是交互点——书正在写章时不该被它拉回「现在」，
+		// 也不该因为它每次轮询都判成「刚到达等拍板」（2026-12-11 真书 `book-mxivz72t` 屏卡死）。
 		const awaiting =
 			(typeof st === "string" && st.startsWith("awaiting-")) ||
-			(gate !== null && gate.status === "awaiting");
+			gateWaitsForHuman(gate);
 		if (shouldForceBackToNow(awaitingSeenRef.current, awaiting, browsing !== null)) {
 			setBrowsing(null);
 			setAwaitBanner(true);

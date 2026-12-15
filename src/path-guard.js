@@ -1,5 +1,5 @@
 /**
- * 路径越界守卫（跨平台）——术语见 CONTEXT.md。
+ * 路径越界守卫（跨平台）——术语见 GLOSSARY.md。
  *
  * 判断 target 是否落在 root（含 root 本身）之内。用 path.relative 判定，
  * 分隔符无关：POSIX（/）与 Windows（\）都成立，且天然规避前缀陷阱
@@ -10,7 +10,7 @@
  * 永远为假，导致全部 work 文件读写、预览、下载被误判「越界」而抛错/403。
  * 若日后要在此处再动分隔符逻辑，先看 test-path-guard.mjs 的 POSIX 用例。
  *
- * ## 落点协议（票 `depth-round-3/07`）：调用方给的相对名怎么安全落到书夹内
+ * ## 落点协议：调用方给的相对名怎么安全落到书夹内
  *
  * 本 module 只提供**一个谓词**（`isWithin`）。「安全落点」这件事在仓里其实有**两套**用法，
  * 此前只写在 `src/workflow.js` 一条读取路由上方的注释里——别的调用点各按自己的理解走。
@@ -54,7 +54,7 @@
  * | --- | --- | --- | --- | --- |
  * | 1 | `src/workflow.js` 的 `handleFile` 里第一处 `if (!isWithin(root, target))` | 同一函数里的 `const rel = url.searchParams.get('path')` ⇒ **用户输入**；`target = bookRelOnDisk(project, rel)`（老名兜底也只换书夹内的段名） | 两道 | **两道** |
  * | 2 | `src/workflow.js` 的 `handleFile` 里第二处 `if (!isWithin(realpathSync(root), realpathSync(target)))` | 同一函数里那个 `rel`；对 `realpathSync(root)`／`realpathSync(target)` 再判一次（同一函数里上面那处 `existsSync(target)` 已确认 target 存在） | 两道 | **两道** |
- * | 3 | `src/workflow.js` 的 `handleDownload` 里 `if (!isWithin(root, target))` | 同一函数里的 `const rel = url.searchParams.get('path')` ⇒ **用户输入**；`target = resolve(root, rel)`（`root = resolve(projectDir(project))`） | 两道 | **两道**（票 `depth-round-3/09` 补上第二道：`existsSync` 之后按 `realpathSync` 再判一次） |
+ * | 3 | `src/workflow.js` 的 `handleDownload` 里 `if (!isWithin(root, target))` | 同一函数里的 `const rel = url.searchParams.get('path')` ⇒ **用户输入**；`target = resolve(root, rel)`（`root = resolve(projectDir(project))`） | 两道 | **两道**（那一轮补上第二道：`existsSync` 之后按 `realpathSync` 再判一次） |
  * | 4 | `src/workflow/engine/paths.js` 的 `workFile`（`function workFile(projectId, name)`）里 `if (!isWithin(dir, target))` | **内部派生**：常量名（`'book.md'` 等）、`chapterName(n)`／`auditName(n)`／`goldAuditName(n)`、`basename(productRel)`（产物表）；唯一受外部文本影响的一处是 `src/workflow/actions/chapters.js` 里取 `proposal-[\w.-]+\.md` 的那条正则（「见／详见」两选一打头），只可能在 `工作区/` 下给出一个固定形状的名字 | 一道 | **一道** |
  * | 5 | `src/mineru-lib.js` 结果 zip 解包里 `const target = join(item.outDir, zipEntry.entryName)` ＋ `if (isWithin(item.outDir, target))` | **算好的绝对路径**；`entryName` 来自远端 zip 回包（非用户输入），`outDir` 是当场 `mkdirSync` 的新目录、目录名由 `sanitizeFolderName` 收成单段 | 一道 | **一道** |
  *
@@ -100,7 +100,7 @@
  *   不在这份协议里——它们的名字来自内部产物清单，判据归各自那一处。
  * - 本节**不产判据**：`test/test-path-guard.mjs` 只证谓词本身（POSIX 模拟 ＋ 本平台两档），
  *   **不证**上面五个调用行真的按这一节走；「逐个核过」是 2026-10-19 的一次人工核对，不是一道闸
- *   （票 `depth-round-3/07` 的判据强度声明）。
+ *   （当时的判据强度声明）。
  * - 读侧兜底（`bookRelOnDisk` 的「新名 → 盘上老名」）**不是**越界旁路：它返回的落点照样过
  *   `handleFile` 的那两道判定（那条路由的注释与此处同一口径）。
  *

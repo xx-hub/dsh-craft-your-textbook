@@ -1,0 +1,59 @@
+{
+  "forms": [
+    { "id": "exam-paper", "routes": ["blueprint", "human"] },
+    { "id": "study-guide", "routes": ["human"] },
+    { "id": "novel", "routes": ["human"] }
+  ],
+  "goals": [
+    { "id": "cert", "label": "认证应试" },
+    { "id": "concept", "label": "概念理解" },
+    { "id": "skill", "label": "技能掌握" },
+    { "id": "lang", "label": "语言学习" }
+  ],
+  "cells": [
+    { "form": "exam-paper", "route": "blueprint", "goal": "cert", "status": "pack", "pack": "exam-paper-cert" },
+    { "form": "exam-paper", "route": "blueprint", "goal": "concept", "status": "planned" },
+    { "form": "exam-paper", "route": "blueprint", "goal": "skill", "status": "planned" },
+    { "form": "exam-paper", "route": "blueprint", "goal": "lang", "status": "planned" },
+    { "form": "exam-paper", "route": "human", "goal": "cert", "status": "pack", "pack": "exam-paper-cert" },
+    { "form": "exam-paper", "route": "human", "goal": "concept", "status": "planned" },
+    { "form": "exam-paper", "route": "human", "goal": "skill", "status": "planned" },
+    { "form": "exam-paper", "route": "human", "goal": "lang", "status": "planned" },
+    { "form": "study-guide", "route": "blueprint", "goal": "cert", "status": "invalid" },
+    { "form": "study-guide", "route": "blueprint", "goal": "concept", "status": "invalid" },
+    { "form": "study-guide", "route": "blueprint", "goal": "skill", "status": "invalid" },
+    { "form": "study-guide", "route": "blueprint", "goal": "lang", "status": "invalid" },
+    { "form": "study-guide", "route": "human", "goal": "cert", "status": "pack", "pack": "cert-exam" },
+    { "form": "study-guide", "route": "human", "goal": "concept", "status": "planned" },
+    { "form": "study-guide", "route": "human", "goal": "skill", "status": "planned" },
+    { "form": "study-guide", "route": "human", "goal": "lang", "status": "pack", "pack": "lang-learning" },
+    { "form": "novel", "route": "blueprint", "goal": "cert", "status": "invalid" },
+    { "form": "novel", "route": "blueprint", "goal": "concept", "status": "invalid" },
+    { "form": "novel", "route": "blueprint", "goal": "skill", "status": "invalid" },
+    { "form": "novel", "route": "blueprint", "goal": "lang", "status": "invalid" },
+    { "form": "novel", "route": "human", "goal": "cert", "status": "planned" },
+    { "form": "novel", "route": "human", "goal": "concept", "status": "planned" },
+    { "form": "novel", "route": "human", "goal": "skill", "status": "planned" },
+    { "form": "novel", "route": "human", "goal": "lang", "status": "planned" }
+  ],
+  "fallback": {
+    "note": "未识别的书在 24 格之外：fallback 是三种情形的行为，不是第五种格状态，也不占任何一行。",
+    "cases": [
+      {
+        "id": "goal-unknown",
+        "when": "meta.goal 读不出四类之一",
+        "behavior": "站 4 写「本书无匹配起点，按自由组合」；站 7 走无包的全量候选路径，不报错。"
+      },
+      {
+        "id": "no-pack",
+        "when": "该格状态不是 pack（planned／no-sample／invalid）",
+        "behavior": "同上：格没有包就按自由组合，不硬套最近的包。"
+      },
+      {
+        "id": "no-form",
+        "when": "values.form 为空（蓝图书常见）",
+        "behavior": "同上：书没选体式就不在 24 格里，不为了用包去改体式。"
+      }
+    ]
+  }
+}

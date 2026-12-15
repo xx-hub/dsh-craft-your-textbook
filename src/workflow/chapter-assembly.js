@@ -1,6 +1,6 @@
 /**
  * 章正文（`工作区/chapter-NN.md`）的**机器拼装** —— 机器是章正文的唯一写者
- * （票 `.scratch/walkthrough-2026-10/issues/02` · 2026-10-06 裁决）。
+ * （2026-10-06 裁决）。
  *
  * ## 病与它治的方式（这一段就是本模块的边界，别在别处另写一句）
  *
@@ -9,12 +9,12 @@
  * 一字」的时间**早于**前半段报「已落盘 455 行」；若前半段用整文件覆盖写，后半段当场丢字）。
  * 盘上那次没丢，兜住它的是**主 AI 事后自己读全章补齐**，不是任何机制。
  *
- * 裁决否掉了两条：**(a) 把 `CONTEXT.md:465` 那条领域不变量降成愿望**（不许）；
+ * 裁决否掉了两条：**(a) 把 `GLOSSARY.md:465` 那条领域不变量降成愿望**（不许）；
  * **「加一把锁」**（仓里没有可加的锁，加也锁不住别人的写工具——`src/**` 里
  * `mutex|lockfile|atomicWrite|O_EXCL` 零命中，`src/ui/rules.js` 逐字写着宿主没给
  * 「哪个小助手在写哪一章」的逐个归属）。⇒ **换协议**：子助手**只落分片**
  * （`工作区/分片/chapter-NN-MM.md`，一路一个号），`工作区/chapter-NN.md` **由机器拼**。
- * 先例＝ADR-0030 决策 2／4 的「机器 100% 保真拼 `book.md`」与票 12／17 的两份派生件。
+ * 先例＝ADR-0030 决策 2／4 的「机器 100% 保真拼 `book.md`」与那几轮的两份派生件。
  *
  * ## 它做什么／不做什么
  *
@@ -25,7 +25,7 @@
  *
  * ## 为什么「一致时不重写」是承重的一格
  *
- * `工作区/chapter-NN.md` 的 mtime 是**票 22 那道闸**的输入（「正文比检查记录新时过目被拦」）。
+ * `工作区/chapter-NN.md` 的 mtime 是**那一轮那道闸**的输入（「正文比检查记录新时过目被拦」）。
  * 交工那一刻无条件重写会把 mtime 推后，于是**每一章的检查记录都当场变成「审的是旧稿」**、
  * 过目闸门永远拦人。同输入同输出（不读时钟、不写随机数）＋ 逐字比对后再决定写不写，
  * 这两件合起来才让「机器是唯一写者」与「审过就是审过」同时成立。
@@ -36,8 +36,9 @@
  * 分片号从 `01` 起连续、逐字等于拼装件。它**不证**分片内容对不对、也**不证**两个写者有没有被
  * 派到同一个分片号上（见下面那条边界）——那两层归真机层与派工纪律。
  */
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 import {
 	chapterRel,
@@ -45,9 +46,24 @@ import {
 	chapterShardName,
 	parseChapterShardName,
 } from '../domain-rules.js'
-import { chapterShardDir, workDir } from './engine/paths.js'
+import { chapterPath, chapterShardDir, contract } from './engine/paths.js'
 
 // ── 拼装口径（生产落盘与判据核对走同一段：两处不会各写一套说法）──────────────────
+
+/**
+ * 一份文本的**内容指纹**：`sha256` 十六进制前 16 位。**这是短内容指纹截法的唯一出处**——
+ * `engine.js` 的 `styleSpecHash`（`specFingerprint`）与 commit 7821def2 的章正文
+ * `bodyRevision` 都调本函数（spec D8「同一份截法」；⛔ 别处不再手抄一份 `.slice(0, 16)`）。
+ *
+ * 章正文的新鲜度与「上次机器拼的就是这份正文吗」都以它为准：mtime 会被 `touch`、复制、跨盘搬运
+ * 推后，指纹不会。⚠️ 它**只证「是这份正文」**，不证内容对不对、也不证审计质量（那归审计与真机层）。
+ *
+ * @param {string} text
+ * @returns {string} 16 位十六进制
+ */
+export function contentRevision(text) {
+	return createHash('sha256').update(String(text ?? ''), 'utf8').digest('hex').slice(0, 16)
+}
 
 /**
  * 分片之间的**接缝**。
@@ -62,7 +78,7 @@ const SEAM = '\n'
 /**
  * 盘上一章的全部分片（**按分片号升序**，只认 `工作区/分片/chapter-NN-MM.md` 这个形状）。
  *
- * ⚠️ **我的枚举面比现实窄在哪里**（票 `dev-gate-scan/17` 的纪律）：这里只读**一个目录的一层**
+ * ⚠️ **我的枚举面比现实窄在哪里**（窄处纪律）：这里只读**一个目录的一层**
  * （`工作区/分片/`），并且只认 {@link parseChapterShardName} 认得出来的名字。现实比它大：
  * 子目录里的分片、以及正则压根匹配不上的名字（`chapter-01-02.md.txt`、`chapter-01-02.md.bak`、
  * 分隔符或序号位写错的 `chapter_0102.md`）都**看不见**——它们既不会被拼进正文，也不会被这里
@@ -91,7 +107,7 @@ export function readChapterShards(projectId, n) {
 	} catch {
 		// 目录不在 ⇒ 这一章一片分片都没有。⚠️ `chapterShardDir` 是**纯解析**（不建目录）：
 		// 读一件事实不许有副作用——本仓已经栽过一次「读的动作把空目录建出来、把老目录遮住」
-		// （票 `context-budget/13` 的实测），这条纪律对新建的那一段同样适用。
+		// （当时的实测），这条纪律对新建的那一段同样适用。
 		return []
 	}
 	const out = []
@@ -207,53 +223,99 @@ export function judgeChapterAssembly(text, shards, n) {
 // ── 盘上那一半：机器拼（写）与交工那一刻的验货（读＋必要时写）─────────────────────
 
 /**
- * 拼装的**唯一实现**（两个出口各传一种态度，见下两段）。
+ * 拼装的**唯一实现**（三个出口各传一种态度，见下三段）。
  *
  * ⚠️ **为什么是「一个实现 ＋ 一个开关」，不是「拼」与「验」各写一套**（2026-10-06 code-review
  * 规范轴 N9：中间人／臆测通用性的气味，结论是**保留开关并写明理由**）：
- * 两个出口**九成是同一条路**——读分片、查形状、按号拼、与盘上那份**逐字比**、决定写不写。
+ * 几个出口**九成是同一条路**——读分片、查形状、按号拼、与盘上那份**逐字比**、决定写不写。
  * 真正不同的只有**一条**：盘上那份不是拼装件时，是「覆盖」（拼这一步的职责就是拼）
- * 还是「拒收」（验货这一步的职责就是拦人）。把这九成抽成两个函数，就多出两处会各自漂的
- * 「一致时一个字节都不写」「形状坏了两种态度都拒收」——而这两条正是本模块最承重的两格
- * （前者是票 22 新鲜度闸门的输入，后者是「丢了半章而没人知道」的兜底）。
- * ⇒ 开关只允许影响**那一条**，语义由这个参数名直说（`tolerateExternalWrite`＝「容忍盘上那份
- * 是别人写的」），调用点只有 {@link assembleChapter} 与 {@link verifyChapterAtSubmit} 两处。
+ * 还是「拒收」（验货这一步的职责就是拦人）还是「按新鲜度决定」（自动对账：分片比正文新才重拼）。
+ * 把这九成抽成几个函数，就多出几处会各自漂的「一致时一个字节都不写」「形状坏了都拒收」
+ * ——而这两条正是本模块最承重的两格（前者是那一轮新鲜度闸门的输入，后者是「丢了半章而没人
+ * 知道」的兜底）。⇒ 开关只允许影响**那一条**，语义由参数名直说（`onExternalWrite`），
+ * 调用点只有 {@link assembleChapter}、{@link verifyChapterAtSubmit}、{@link autoAssembleChapter} 三处。
  *
  * @param {string} projectId
  * @param {number} n 章号（1 起）
- * @param {{tolerateExternalWrite: boolean}} options
- *   `true`＝这是**「机器拼」那一步**本身（`chapter-assemble`）：盘上那份若不是拼装件，**机器覆盖它**
+ * @param {{onExternalWrite: 'overwrite'|'reject'|'keep', baselineRevision?: string|null}} options
+ *   `overwrite`＝这是**「机器拼」那一步**本身（`chapter-assemble`）：盘上那份若不是拼装件，**机器覆盖它**
  *   （这一步的职责就是拼，它不验收），并如实回报 `overwroteExternalWrite`；
- *   `false`＝这是**交工验货**：盘上那份若不是拼装件，**拒收、不覆盖**（见 {@link judgeChapterAssembly}）。
- * @returns {{status: 'ok'|'none'|'blocked', problems: string[], wrote: boolean, overwroteExternalWrite: boolean, rel: string, shards: number}}
+ *   `reject`＝这是**交工验货**：盘上那份若不是拼装件，**拒收、不覆盖**（见 {@link judgeChapterAssembly}）；
+ *   `keep`＝这是**自动对账**：盘上那份不是拼装件时**不无条件覆盖**，
+ *   只在「它比最新那片分片还旧」时才重拼（分片改过 ⇒ 正文过期 ⇒ 机器重拼，`stale:true`）；
+ *   正文比全部分片新 ⇒ 那是机器之外的一次写入，**留着不动**（多写者保护照旧由交工验货拦）。
+ *   `baselineRevision`＝账上**最近一次机器拼装**留下的正文指纹（{@link contentRevision}）；缺省 `null`＝
+ *   书账（`meta.chapterAssemblyRevision`）里没有基线（老书／这一章从没被机器拼过）时按 mtime 兜底——
+ *   正文比全部分片新才可能是外来写入。
+ * @returns {{status: 'ok'|'none'|'blocked', problems: string[], wrote: boolean, overwroteExternalWrite: boolean, stale: boolean, revision: string|null, rel: string, shards: number}}
  */
-function assembleCore(projectId, n, { tolerateExternalWrite }) {
+function assembleCore(projectId, n, { onExternalWrite, baselineRevision = null }) {
 	const shards = readChapterShards(projectId, n)
-	const rel = chapterRel(n)
-	const base = { rel, shards: shards.length, wrote: false, overwroteExternalWrite: false }
-	// ① 分片本身的形状（零片、空片、缺号）：两种态度都拒收——拼不出来就是拼不出来。
+	// 章正文按**签名**落（新契约 `书稿/第NN章.md`、老契约老名）。
+	const rel = chapterRel(n, contract(projectId) ?? 'legacy')
+	const base = { rel, shards: shards.length, wrote: false, overwroteExternalWrite: false, stale: false, revision: null }
+	// ① 分片本身的形状（零片、空片、缺号）：三种态度都拒收——拼不出来就是拼不出来。
 	const shape = shardShapeProblems(shards, n)
 	if (shape.length > 0) {
 		return { ...base, status: shards.length === 0 ? 'none' : 'blocked', problems: shape }
 	}
 	const want = renderChapter(shards)
-	const path = join(workDir(projectId), ...rel.split('/').slice(1))
+	const revision = contentRevision(want)
+	const path = chapterPath(projectId, n)
 	const existing = existsSync(path) ? readFileSync(path, 'utf8') : null
-	// ② 一致 ⇒ **一个字节都不动**（mtime 是票 22 那道闸的输入，见文件头那一节）。
-	if (existing === want) return { ...base, status: 'ok', problems: [] }
-	if (existing !== null && !tolerateExternalWrite) {
+	// ② 一致 ⇒ **一个字节都不动**（mtime 是那一轮那道闸的输入，见文件头那一节）。
+	if (existing === want) return { ...base, status: 'ok', problems: [], revision }
+	if (existing !== null && onExternalWrite === 'reject') {
 		// ③ 交工验货：盘上那份**不是机器写的** ⇒ 拒收（不覆盖，免得把谁的整份手写稿当成正文收下）。
 		return { ...base, status: 'blocked', problems: judgeChapterAssembly(existing, shards, n) }
 	}
+	// ④ 自动对账：正文比最新分片还旧 ⇒ 分片改过、正文过期，机器重拼；否则那是别人的写入，留着。
+	const stale = existing !== null && onExternalWrite === 'keep' && chapterOlderThanNewestShard(projectId, shards, path)
+	if (existing !== null && onExternalWrite === 'keep' && !stale) {
+		return { ...base, status: 'blocked', problems: judgeChapterAssembly(existing, shards, n) }
+	}
+	// 那一轮真机补丁（2026-12-01 站 8 第二次真跑）：新契约的 `书稿/` 目录在
+	// 「第一次拼章之前」还不存在，旧写法直接 `writeFileSync` 会 ENOENT；两条自动触发点都把异常
+	// 吞了，于是「机器自己拼」在没有 `书稿/` 的书上静默失灵、主笔只好手动调 `chapter-assemble`。
+	// 拼章是搬运，目录不存在就建（⛔ 不让主笔替机器建目录）。
+	mkdirSync(dirname(path), { recursive: true })
 	writeFileSync(path, want, 'utf8')
 	return {
 		...base,
 		status: 'ok',
 		problems: [],
 		wrote: true,
-		// 只有「盘上原本有一份、而它不是拼装件」才算「覆盖了机器之外的一次写入」。
-		overwroteExternalWrite: existing !== null && existing !== want,
+		stale,
+		revision,
+		// 只有「盘上原本有一份、它不是拼装件、**也不是机器上一次拼的那一份**、且正文比全部分片新」
+		// 才算「覆盖了机器之外的一次写入」。三条缺一不可（commit 7821def2）：
+		// · 正文比新分片旧 ⇒ 那是「分片改过、正文过期」的同一次装配（机器自己的旧稿），⛔ 不冒充手写；
+		// · 正文就是账上那次机器拼装件（指纹相同）⇒ 机器自己写的，⛔ 不冒充手写；
+		// · 自动对账（`keep`）那一路根本不写外来正文，与这条判据无关（它由 ④ 那一支拦下）。
+		overwroteExternalWrite: existing !== null && onExternalWrite !== 'keep'
+			&& (baselineRevision === null || contentRevision(existing) !== baselineRevision)
+			&& !chapterOlderThanNewestShard(projectId, shards, path),
 	}
+}
+
+/**
+ * 盘上那份章正文是不是**比最新的一片分片还旧**（mtime 严格小于才判旧）。
+ *
+ * ⚠️ 用 mtime 而不是内容：内容比对已经做过（`existing === want` 那一支先返回）——走到这里说明
+ * 「正文 ≠ 当前分片的拼装件」，此时唯一还能机器判的事实就是「谁更新」。分片更新 ⇒ 正文过期。
+ * ⚠️ 读不到 mtime（文件刚被删／stat 抛）⇒ 判**不旧**（保守：不覆盖，留给交工验货拦人）。
+ */
+function chapterOlderThanNewestShard(projectId, shards, chapterAbsPath) {
+	let chapterAt
+	try { chapterAt = statSync(chapterAbsPath).mtimeMs } catch { return false }
+	let newest = null
+	for (const shard of shards) {
+		let at
+		try { at = statSync(join(chapterShardDir(projectId), shard.name)).mtimeMs } catch { continue }
+		if (newest === null || at > newest) newest = at
+	}
+	if (newest === null) return false
+	return chapterAt < newest
 }
 
 /**
@@ -262,14 +324,14 @@ function assembleCore(projectId, n, { tolerateExternalWrite }) {
  *
  * ⚠️ 它**不验收**：验收在交工那一刻（{@link verifyChapterAtSubmit}）。两步分开的理由是——
  * 写作小助手落完分片之后、审计小助手读正文之前，必须先有这一份**机器拼出来的**正文
- * （审计读的就是它，票 22 的新鲜度闸门比对的就是它的 mtime）。而「盘上那份是不是拼装件」
+ * （审计读的就是它，当时的新鲜度闸门比对的就是它的 mtime）。而「盘上那份是不是拼装件」
  * 只有交工那一刻才该拦人：拼这一步的职责是把正文做出来，不是拒绝交工。
  *
  * @param {string} projectId
  * @param {number} n 章号（1 起）
  */
-export function assembleChapter(projectId, n) {
-	return assembleCore(projectId, n, { tolerateExternalWrite: true })
+export function assembleChapter(projectId, n, { baselineRevision = null } = {}) {
+	return assembleCore(projectId, n, { onExternalWrite: 'overwrite', baselineRevision })
 }
 
 /**
@@ -280,7 +342,26 @@ export function assembleChapter(projectId, n) {
  * @param {number} n 章号（1 起）
  */
 export function verifyChapterAtSubmit(projectId, n) {
-	return assembleCore(projectId, n, { tolerateExternalWrite: false })
+	return assembleCore(projectId, n, { onExternalWrite: 'reject' })
+}
+
+/**
+ * **自动对账**：分片落齐后由机器自己拼章，AI 不再手动调
+ * `chapter-assemble`（真机基线 24 次）。
+ *
+ * 三种落法（判据全在 {@link assembleCore} 的 `keep` 那一支，这里不重述）：
+ * · 正文不在 ⇒ 拼出来（`wrote:true`）；
+ * · 正文＝拼装件 ⇒ 一个字节都不动（`wrote:false`，同输入幂等）；
+ * · 正文≠拼装件且**比最新分片还旧** ⇒ 分片改过，重拼（`wrote:true, stale:true`）；
+ * · 正文≠拼装件且**比全部分片新** ⇒ 机器之外有人在写，**留着不动**（`blocked`，交工验货仍会拦）。
+ *
+ * ⚠️ 它**不验收**、不落账、也不改状态机：落账与成品重拼在调用方（`chapter-auto-assemble.js`）。
+ *
+ * @param {string} projectId
+ * @param {number} n 章号（1 起）
+ */
+export function autoAssembleChapter(projectId, n, { baselineRevision = null } = {}) {
+	return assembleCore(projectId, n, { onExternalWrite: 'keep', baselineRevision })
 }
 
 /**
@@ -297,7 +378,7 @@ export function chapterAssemblyReject(assembled, n) {
 /**
  * 交工/深改要归档的**这一章盘上真有的那些分片**（书夹相对路径，按分片号升序）。
  *
- * ⚠️ **深改归档必须带上它们**（票 11 的同一条教训）：分片是章正文的**输入**，定点修改到本章时
+ * ⚠️ **深改归档必须带上它们**（当时的同一条教训）：分片是章正文的**输入**，定点修改到本章时
  * 只归档正文、把分片留在原地，重做那一路写的若是**另一片**，旧内容会被机器拼回正文里
  * ——旧稿回来了，而账上什么都没说。
  *

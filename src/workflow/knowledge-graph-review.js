@@ -1,5 +1,5 @@
 /**
- * 「独立审校小助手」的**机器侧**（票 `.scratch/knowledge-graph-build/issues/13`；
+ * 「独立审校小助手」的**机器侧**（git 历史里那一轮的收口记录；
  * 口径来源 `.scratch/knowledge-graph-step/spec.md` §2／§5／§7／§11 落地清单第 6 条）。
  *
  * ## 它做什么／不做什么（这一段就是本模块的边界，别在别处另写一句）
@@ -28,7 +28,7 @@
  * 判据断的是「清单的顺序、两条读数的算得对不对、渲染出来的正文逐字」——**不断**任何语义判断
  * （哪张卡该拆、哪张是容器卡、哪句 `testable` 合格），那是那一路上 AI 的事（真机层 ADR-0005）。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * ① **锚区间互相包含**只比**行号区间**，而且**只比同一份材料内的两张卡**：`anchor` 的行号是
  *    **材料局部**的（spec §8.1：⛔ 不带材料号），两份材料的同一行号指的是两处毫不相干的原文
@@ -36,7 +36,7 @@
  *    `[48,48]` 是「入职人员表」）。跨材料与材料号认不出的那几对**只计数、不当证据**。
  *    两张卡指着同一段原文而区间写法不同（一个 `[12,40]` 一个 `[13,39]`）会被算成「包含」，而
  *    **区间对得上原文**这件事它一个字都不判（那是审校读原文的事）；
- *    区间不可解析（散文锚／非整数／缺字段）的卡**不进这一面**——那归形状闸（票 03）判红。
+ *    区间不可解析（散文锚／非整数／缺字段）的卡**不进这一面**——那归形状闸判红。
  * ② **孤岛**＝**一条边都不沾**（入度＋出度都是 0）的卡：它与界面那一档的「假前沿」（前沿里
  *    没有 `prereq` 入边）**不是一件事**——孤岛是整张图的读数，假前沿是那一屏的语言。
  *    边端指向不存在的卡（悬空边）在这里**不报**（那是形状闸的硬闸），本模块只按边表算度数。
@@ -50,15 +50,15 @@
  *    ⛔ 别把「清单里没列」读成「没有那一对」。
  */
 import { readBookGraphInputs } from './knowledge-graph-build.js'
-// 材料号只从一个出口取（票 06 落的 `materialOfCardKey`，`M<材料号>-` 前缀）——⛔ 不在这里另写正则。
+// 材料号只从一个出口取（那一轮落的 `materialOfCardKey`，`M<材料号>-` 前缀）——⛔ 不在这里另写正则。
 import { materialOfCardKey } from './knowledge-map-merge.js'
 // 把握档最弱那一档的**定义**在词表那一份（`src/knowledge-confidence.js`，经 `knowledge-map-gate.js`
 // 再导出）；本文件只 import ＋ 再导出。
 import { PENDING_CONFIDENCE } from './knowledge-map-gate.js'
 
 /** 把握档取值域里**要优先复核**的那一档（spec §2）。⚠️ 它的**定义**在词表那一份
- *（`src/knowledge-confidence.js` 的 `PENDING`，从三档表里取；票 `depth-round-3/03` 搬的家）；这里再导出
- * 一次只为不动这一路的公开面——⛔ 本文件不再是第二处声明（票 10 的写作面也读同一个名字，
+ *（`src/knowledge-confidence.js` 的 `PENDING`，从三档表里取；那一轮搬的家）；这里再导出
+ * 一次只为不动这一路的公开面——⛔ 本文件不再是第二处声明（当时的写作面也读同一个名字，
  * 而不是各写一个同义字面量）。 */
 export { PENDING_CONFIDENCE } from './knowledge-map-gate.js'
 
@@ -70,7 +70,7 @@ export { PENDING_CONFIDENCE } from './knowledge-map-gate.js'
  * ⛔ 本模块**不判它们**——它只把清单与读数交出去，判在那一路上。
  * ⚠️ 第五类（`边的语义问题`）与前四类**不是一件事**：前四类逐张卡判，它**逐条边**判
  * （方向三选一／该有前置而图上没有／看着像同一件事却不是 `alias`）⇒ 读者仍是主笔与用户，
- * 强度仍是**只有承诺**（票 `knowledge-graph-edges-build/01`）。
+ * 强度仍是**只有承诺**。
  */
 export const GRAPH_REVIEW_CATEGORIES = Object.freeze([
   '一卡一事',
@@ -417,7 +417,7 @@ export function renderGraphAttention(target) {
 /**
  * 值块里那一段（图的落点 ＋ 覆盖率读数 ＋ standing 上下文 ＋ 注意力清单）。
  *
- * ⚠️ 值块里还有**一行不住这里**：各材料转换稿路径（票 `knowledge-graph-edges-build/01` 补的
+ * ⚠️ 值块里还有**一行不住这里**：各材料转换稿路径（那一轮补的
  * `materialSources`，渲染在 `dispatch-assembly.js` 的 `renderDispatchValues()` 那一行）——
  * 它与 `alignment` 那一档**共用同一句**，⛔ 别在本函数里再写第二份措辞。
  *
@@ -470,7 +470,7 @@ export function graphAttentionOrder(text) {
 /**
  * 盘上这本书的审校交办值（**唯一的读盘点**；纯函数那一半在 {@link graphReviewTarget}）。
  *
- * ⚠️ 读图走 `readBookGraphInputs`（票 03 的**唯一**读侧出处）——⛔ 别在本模块另写一份读盘。
+ * ⚠️ 读图走 `readBookGraphInputs`（当时的**唯一**读侧出处）——⛔ 别在本模块另写一份读盘。
  */
 export function readGraphReviewTarget(projectId) {
   const inputs = readBookGraphInputs(projectId)

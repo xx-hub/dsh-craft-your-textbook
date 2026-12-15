@@ -1,7 +1,7 @@
 /**
- * **站 3 的正文**：`工作区/目标-vM.md` 的**盘上读写侧**（票 `confirm-points-redesign-build/05`）。
+ * **站 3 的正文**：`工作区/目标-vM.md` 的**盘上读写侧**。
  *
- * 形状的权威源＝`.scratch/confirm-points-redesign/issues/05-每个确认点吃什么.md` 的 `## Answer`
+ * 形状的权威源＝git 历史里那一轮的收口记录 的 `## Answer`
  * （Q7′ 乙／Q9 甲／Q10 甲）＋ spec §3.2 站 3 那一节：
  *
  * - **载体**：独立正文，**带版本号** `目标-vM.md`（照 `工作区/方案/关卡N-vM.md` 的先例，Q10 甲）；
@@ -14,7 +14,7 @@
  * 的纯形状层）。理由是界面那张卡（浏览器侧）也要认同一条版式，而本文件引了 `node:fs`
  * ⇒ 界面⛔ 引不动它。本文件把它们**再导出**，于是消费侧仍然只有一个入口。
  *
- * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 票 `dev-gate-scan/17` 的纪律）
+ * ## ⚠️ 我的枚举面比现实窄在哪里（`AGENTS.md` 窄处纪律）
  *
  * · {@link readGoalDocOnDisk} 只认 `目标-v<正整数>.md` 这一族（{@link GOAL_DOC_RE}）。
  *   盘上出现别的名字的目标文档时 {@link goalDocVersionOnDisk} 看不见它——
@@ -22,7 +22,7 @@
  * · 读回只认**自己 {@link renderGoalDoc} 写出来的那一种形状**（一级标题 ＋ `N. ` 起首的编号行）；
  *   手改过盘上那份文件（在条目下面补一段说明）时，那一段**读不回来**。
  * · 本模块**不碰** `SWEEP_EXCLUDED`／`BOOK_PRODUCT_FAMILIES`（产物清单那一面归别的族，
- *   见票面 `## Answer` 里那条如实登记的偏离）。
+ *   见 git 历史里那一轮的收口记录（`## Answer`）里那条如实登记的偏离）。
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

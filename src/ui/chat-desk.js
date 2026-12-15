@@ -9,7 +9,7 @@ import { createElement, useEffect, useRef } from "react";
 import { deriveChatDeskNodes } from "./chat-source.js";
 import { S } from "./styles.js";
 
-// 「漏账催办」那颗键的文案**唯一出口**（`auto-walkthrough/07` 的负判据要从这里 import，
+// 「漏账催办」那颗键的文案**唯一出口**（自动走查那一轮 的负判据要从这里 import，
 // ⛔ 不在判据里手抄第二份原文——收了出口才不会两边各漂各的）。
 export const CHAT_NUDGE_LABEL = "⏰ 提醒 AI 记下来";
 
@@ -70,7 +70,7 @@ function bubble(side, text, extraStyle) {
 // 工具行一句话：正在跑 / 已完成 / 出错（工具细节压成一行，避免刷屏）。
 // 形状照契约快照 §3：`ToolChatData.root` 是 `ToolCallBlock` = `RunningToolCall | ToolResultNode`
 // ——正在跑的带 `name`；定稿的带 `call.name` 与 `content`（`ContentBlock[]`）。原来读的
-// `root.result.text` 在契约里**不存在**（真实节点只会渲染成「🔧 工具 完成」），随本票的
+// `root.result.text` 在契约里**不存在**（真实节点只会渲染成「🔧 工具 完成」），随这一轮的
 // 契约形状桩一并改对。
 function toolLine(root) {
 	const name = root?.name ?? root?.call?.name ?? "工具";
@@ -106,7 +106,7 @@ function muted(text) {
 const RECEIPT_TEXT = {
 	"textbook/style-note": (d) =>
 		`✓ 已记入风格线${d?.styleNote?.text ? `：${String(d.styleNote.text).slice(0, 20)}…` : ""}`,
-	// 票 `walkthrough-fixes/21`（2026-10-06 裁决「甲」）：原来是「（下个停靠点处理）」——与机器行为相反
+	// 2026-10-06 裁决「甲」：原来是「（下个停靠点处理）」——与机器行为相反
 	// （实测主 AI 当轮就转达给了正在写的那一章）。回执只说两态事实，不承诺时机。
 	"textbook/intervention": () => "✓ 已记入留言（有 AI 在跑时当轮转达；没有 AI 在跑时等到下一站）",
 	"textbook/intervention-done": () => "✓ 留言已处理",
@@ -165,7 +165,7 @@ function assistantBubbleText(node) {
 // 对话台（右下：宿主对话的完整镜像，节点全集自绘；独立滚动由外层容器负责）。
 export function ChatDesk(props) {
 	// 消息来源＝宿主对话区用的那一份（聊天快照的节点仓 + 它给的顺序），与「自动打开页签」
-	// 共用 `src/ui/chat-source.js` 的同一个推导（票 dsh-contract-drift/02：原来读的是**会话快照**
+	// 共用 `src/ui/chat-source.js` 的同一个推导（原来读的是**会话快照**
 	// 的 `nodes` / `partial`，那两个字段不在它身上，于是这里恒空、也不跟随滚动）。
 	// 取**整份快照**（`useChat((s) => s)`）而不是只取 `order`/`nodes`：同一条消息正在吐字时
 	// `order` 保持原数组身份，只订阅它收不到内容更新（契约快照 §5 末）。
@@ -173,7 +173,7 @@ export function ChatDesk(props) {
 	// 最后一条的**身份**当跟随滚动的信号：内容更新时节点仓会换掉这个节点对象，
 	// 只数条数收不到「同一条正在长」。
 	const lastNode = nodes.length > 0 ? nodes[nodes.length - 1] : null;
-	// F5 账面事件（/textbook/events，Task 20 回执徽章用）；漏账催办（Task 19 nudge，不传时安全忽略）。
+	// F5 账面事件（textbook/events，Task 20 回执徽章用）；漏账催办（Task 19 nudge，不传时安全忽略）。
 	const events = props.events ?? [];
 	const onNudge = props.onNudge ?? (() => {});
 	const onCollapse = props.onCollapse ?? null;
@@ -373,7 +373,7 @@ export function ChatDesk(props) {
 					title:
 						"AI 在对话里答应/说过的事，如果工作台还没显示，点这个提醒它记下来",
 					onClick: () =>
-						// 票 10（判定三 #5）：原来写 `（style-note/progress 等）`——事件 type 是机器身份词，
+						// （判定三 #5）：原来写 `（style-note/progress 等）`——事件 type 是机器身份词，
 						// 不该出现在发给 AI 的人话里；这句与 client-entry.js 的那处逐字相同，两处一起改。
 						onNudge(
 							"工作台还没跟上，请把刚才答应的事落账（比如风格线、进度）",
