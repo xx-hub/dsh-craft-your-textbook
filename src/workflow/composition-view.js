@@ -23,14 +23,14 @@
  * ## 它不证明什么
  *
  * - ⛔ 不证明组合合法：`compositionProblems` 才是判据；本模块只把**读得出来的那部分**翻成人话。
- * - ⛔ 不证明覆盖读数是「每章」的：覆盖口径与 `composition.js` 同一份（全书选中卡的并集 ∩ 八条底线），
- *   不是逐章各算一遍（D5 的覆盖本来就是全书级）。
+ * - ⛔ 不证明覆盖读数是「每章」的：覆盖口径与 `composition.js` 同一份（全书选中卡的并集 ∩
+ *   该路线的必覆盖底线），不是逐章各算一遍（D5 的覆盖本来就是全书级）。
  * - ⛔ 不证明 cardHash 对：hash 比对归写点／交付面。
  */
 
 import { isPlainObject } from '../plain-object.js'
 import { isNonEmptyText } from '../plain-text.js'
-import { COMPOSITION_REQUIRED_LINES } from './composition.js'
+import { compositionRequiredLinesForRoute } from './composition.js'
 import { cardFaceOf } from './format-spec.js'
 
 /**
@@ -38,10 +38,11 @@ import { cardFaceOf } from './format-spec.js'
  *
  * @param {unknown} values `决策/07.json` 的 `values`（或老书 05 的 `values`）
  * @param {unknown} pool 卡池 `{ [id]: { text?: string, label?: string } }`（`engine.chapterFormPool`）
+ * @param {{route?: string}} [options] `route`＝本书路线（决定必覆盖底线；不给按 human 八条）
  * @returns {{chapters: {title: string, blocks: string[]}[], coverage: {covered: number, total: number}}|null}
  *   `null` ＝没有可显示的摘要（没有组合／坏形状／一张卡都认不出）
  */
-export function compositionSummaryView(values, pool) {
+export function compositionSummaryView(values, pool, options = {}) {
 	if (!isPlainObject(values)) return null
 	const perChapter = values.perChapter
 	if (!isPlainObject(perChapter)) return null
@@ -81,8 +82,9 @@ export function compositionSummaryView(values, pool) {
 
 	if (chapters.length === 0 || chips.size === 0) return null
 
-	const total = COMPOSITION_REQUIRED_LINES.length
-	const covered = COMPOSITION_REQUIRED_LINES.filter((line) => satisfies.has(line)).length
+	const requiredLines = compositionRequiredLinesForRoute(options?.route)
+	const total = requiredLines.length
+	const covered = requiredLines.filter((line) => satisfies.has(line)).length
 	return { chapters, coverage: { covered, total } }
 }
 

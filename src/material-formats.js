@@ -11,7 +11,7 @@
 
 // ── 材料格式（受理白名单）─────────────────────────────────────────────────────
 //
-// **一份常量、两处派生**（照同级 `domain-rules.js` 里 `MAX_UPLOAD_BYTES` 的先例）。
+// **一份受理面、三处派生**（照同级 `domain-rules.js` 里 `MAX_UPLOAD_BYTES` 的先例）。
 // 同一份 `MATERIAL_FORMATS` 同时供给三处，一处都不许各写一份：
 //   ① 浏览器 `<input accept>`（src/ui/event-cards.js 的 UploadArea）——只改后端不改它，
 //      用户连文件都选不到；
@@ -21,8 +21,9 @@
 //      （`GLOSSARY.md`「原件」词条把那句列进 _Avoid_）。
 //
 // ⚠️ 自从那一轮起，上列三处派生的常量是**受理面**
-// （`ACCEPTED_MATERIAL_EXTENSIONS` ＝ 云端白名单 ∪ 直读格式）：md 不在云端那张表里，却必须
-// 出现在 accept 与 400 文案里。两张表各管各的事实，见下面 `DIRECT_TEXT_FORMATS` 那段。
+// （`ACCEPTED_MATERIAL_EXTENSIONS` ＝ 云端镜像表 ∪ 直读表 ∪ 本地转换表）：md／txt 不在云端那张表里，
+// epub／html／htm／xhtml 也不在，却都必须出现在 accept 与 400 文案里。三张表各管各的事实，
+// 见下面 `DIRECT_TEXT_FORMATS` 与 `LOCAL_CONVERT_FORMATS` 两段。
 //
 // ⚠️ **它是第三方事实的镜像，不是本仓拥有的语义**（`GLOSSARY.md`「材料格式」）：格式能力的
 // 事实拥有者是 MinerU。`ROLES`（在同级 `domain-rules.js` 里）用封闭白名单是对的
@@ -63,13 +64,10 @@ export const MINERU_KNOWN_EXTENSIONS = Object.freeze([
  *   实测里拿到过 `state: done` 与根目录 `full.md`（证据 `.scratch/mineru-verify/probe-result.json`，
  *   测试从那份 JSON **解析**出应有集合来钉这里，不手抄第二份）。
  *
- * ⚠️ **`.html` 今天不在名单里，是一次有记录的取舍**（那一轮 `## Comments`）：实测的 `-10002`
+ * ⚠️ **`.html` 不在云端镜像这张表里，是一次有记录的取舍**（那一轮 `## Comments`）：实测的 `-10002`
  * 证明 `model_version` 是**请求级** ⇒ html 不能与非 HTML 同批，而本仓的 `convertPdfBatch`
- * 只有一条 `model_version: 'vlm'` 的通道 ⇒ 收下它就等于给用户一个必然被整批打回的后缀。
- * 加上 html 一次成功记录都没有（探针只跑过 vlm 下的拒绝），所以今天它在**闸门这一侧**
- * 拿到一句干净的本地 400，而不是在 MinerU 那一侧拖着同批好文件一起完蛋。
- * ⚠️ **别拿「html 有独立额度（-60019）」当排除的理由**——票面点名否掉过那个论据：
- * 独立额度恰恰是它该单独成批的证据。上游要收它时，改这一行之外还须给 `convertPdfBatch`
+ * 只有一条 `model_version: 'vlm'` 的通道。它今天改由**本地转换表**（`LOCAL_CONVERT_FORMATS`）受理，
+ * 所以云端镜像这一张仍然只有 14 条、一个字不动；上游要把它收进云端时，仍须给 `convertPdfBatch`
  * 补一条 `MinerU-HTML` 通道（两批各发一次申请）。
  */
 export const MATERIAL_FORMATS = Object.freeze([
@@ -97,15 +95,9 @@ export const MATERIAL_FORMATS = Object.freeze([
  * 所以判据是 `MINERU_KNOWN_EXTENSIONS − 受理名单 === 本表`（测试双向钉住）：
  * 上游 §8 多出一种而这里没登记理由 → 红 ⇒ 强制重做一次「收不收」的裁决，而不是让它悄悄过去。
  * 空理由＝没登记，而「没登记」会被读成「可以收」，所以每条必须写清。
+ * （今天这张表为空：`.html` 进本地转换表后，上游已知格式全部已受理。）
  */
 export const MATERIAL_FORMAT_EXCLUSIONS = Object.freeze([
-	{
-		ext: "html",
-		why: "实测 -10002 证明 model_version 是请求级 ⇒ html 不能与非 HTML 同批（契约快照 §4），"
-			+ "而本仓 convertPdfBatch 只有一条 model_version:'vlm' 的通道；且本仓对 MinerU-HTML 零成功记录。"
-			+ "⚠️ 排除理由**不是**「它有独立额度（-60019）」——票面点名否掉过那个论据：独立额度恰恰是它该单独成批的证据。"
-			+ "要收它：改这一行之外，还须给 convertPdfBatch 补一条 MinerU-HTML 通道（两批各发一次申请）。",
-	},
 ].map(Object.freeze));
 
 /** 受理白名单的扩展名（按 `MATERIAL_FORMATS` 的顺序；派生，别处不另写一份）。 */
@@ -113,7 +105,7 @@ export const MATERIAL_FORMAT_EXTENSIONS = Object.freeze(MATERIAL_FORMATS.map((f)
 
 // ── 本地直读格式（不经 MinerU、由本仓自己收下的文本材料）──────
 //
-// 病：用户手上已经有一份 Markdown——外部分析工具转的、`mineru parse` 本地跑的、自己写的讲义——
+// 病：用户手上已经有一份 Markdown 或纯文本——外部分析工具转的、`mineru parse` 本地跑的、自己写的讲义——
 // 而受理面只认云端那 14 种，于是屏上只能教人「转成 .docx 再传」（`MATERIAL_FORMAT_OFF_CHANNEL`
 // 的 epub 出路就是这一句）。`GLOSSARY.md`「材料格式」的词条说明白过：那张表是 **MinerU 的镜像**，
 // 不是「本仓愿意收什么」的全部。
@@ -136,45 +128,73 @@ export const MATERIAL_FORMAT_EXTENSIONS = Object.freeze(MATERIAL_FORMATS.map((f)
 // 每条两格：
 // - `ext`：扩展名（小写、不带点），与受理名单同一套后缀判法（大小写不敏感、只认末段）。
 // - `family`：给人看的形状词，供上传区那一行支持格式说明派生。
+// `.txt` 与 md 同走这一档（ADR-0077 决策 8）：恒等复制、同字节检查，不另开转换路径。
 export const DIRECT_TEXT_FORMATS = Object.freeze([
 	Object.freeze({ ext: "md", family: "Markdown" }),
 	Object.freeze({ ext: "markdown", family: "Markdown" }),
+	Object.freeze({ ext: "txt", family: "纯文本（.txt）" }),
 ]);
 
 /** 直读格式的扩展名（派生，别处不另写一份）。 */
 export const DIRECT_TEXT_EXTENSIONS = Object.freeze(DIRECT_TEXT_FORMATS.map((f) => f.ext));
 
+// ── 本地转换格式（不经 MinerU、由本仓自己解析成 Markdown 的输入）──────
+//
+// ADR-0077 决策 3：与云端镜像表、直读表**并列**的第三张表。它背的事实与另外两张都不同：
+//   · 云端表背「MinerU 认不认」与 `calibrated`；
+//   · 直读表背「恒等复制」；
+//   · 本表背「本仓自己解得动」与**每一条自己的坏件探针事实**。
+//
+// 每条四格：
+// - `ext`：扩展名（小写、不带点），与受理名单同一套后缀判法；
+// - `family`：给人看的形状词，供上传区那一行支持格式说明派生；
+// - `calibrated`：本仓有没有**真实文件**成功记录（存在量词，不要求全部样本成功）。合成夹具不算；
+//   由 03 按入库证据（`.scratch/local-format-import/evidence/real-epub-calibration.json`）写入：
+//   epub 有两份 `converted:"ok"` 的真书样本 ⇒ `true`；html／htm／xhtml 无真样本 ⇒ 仍 `false`；
+// - `container`：**这一条自己的坏件探针事实**——`"zip"` ＝ 能读中央目录、受理时须看字节；
+//   `"none"` ＝ 这类格式不是 zip 容器、名字档就收。⛔ 不许按「本地格式」这个类别猜。
+//
+// ⚠️ 本表**不参与**云端表的「已知 − 受理」闭包（那些后缀不在 `MINERU_KNOWN_EXTENSIONS` 里）；
+// 它参与的是 `ACCEPTED_MATERIAL_EXTENSIONS` 那个三表并集。
+export const LOCAL_CONVERT_FORMATS = Object.freeze([
+	Object.freeze({ ext: "epub", family: "电子书（.epub）", calibrated: true, container: "zip" }),
+	Object.freeze({ ext: "html", family: "HTML", calibrated: false, container: "none" }),
+	Object.freeze({ ext: "htm", family: "HTML", calibrated: false, container: "none" }),
+	Object.freeze({ ext: "xhtml", family: "HTML", calibrated: false, container: "none" }),
+]);
+
+/** 本地转换格式的扩展名（派生，别处不另写一份）。 */
+export const LOCAL_CONVERT_EXTENSIONS = Object.freeze(LOCAL_CONVERT_FORMATS.map((f) => f.ext));
+
 /**
- * **受理面**（两张表的并集）：浏览器 `<input accept>`、服务端闸门、400 文案三处都从这一份派生。
+ * **受理面**（三张表的并集）：浏览器 `<input accept>`、服务端闸门、400 文案三处都从这一份派生。
  * ⚠️ 别拿 `MATERIAL_FORMAT_EXTENSIONS` 当受理面——它只是云端通道那一半。
  */
 export const ACCEPTED_MATERIAL_EXTENSIONS = Object.freeze([
 	...MATERIAL_FORMAT_EXTENSIONS,
 	...DIRECT_TEXT_EXTENSIONS,
+	...LOCAL_CONVERT_EXTENSIONS,
 ]);
 
 // ── 云端通道**不收**、但用户手上有这种东西的那几档───────────────
 //
-// 票面 2026-10-26 的取证结论：MinerU **4.0 本地引擎**原生吃 epub（按 OPF spine 顺序解析），
-// 而本产品走的通道是**云端 API**（`POST /api/v4/file-urls/batch` ＋ `extract/task`），
-// 该通道的格式清单与上面的受理白名单一致、**不含 epub**（`docs/reference/mineru-api-contracts.md`
-// §8 逐字：「md / txt / epub / csv / rtf / odt / ofd / mhtml 不在 v4」）。
-// ⇒ 白名单**一个字不改**（它是通道能力的镜像，不是我们能放开的），改的是**拒收时说什么**：
-// 只列一句「请选择材料文件（支持的后缀：…）」等于让用户自己去猜，而 epub 是教材来源里最常见的
-// 格式之一，猜不出来的人只会以为产品坏了。
+// 本产品走的通道是**云端 API**（`POST /api/v4/file-urls/batch` ＋ `extract/task`），
+// 该通道的格式清单与上面的受理白名单一致、**不含 mobi／azw3**（`docs/reference/mineru-api-contracts.md`
+// §8 逐字：「md / txt / epub / csv / rtf / odt / ofd / mhtml 不在 v4」）；工作台内置本地转换也只吃
+// epub／html／htm／xhtml。⇒ 云端镜像表**一个字不改**（它是通道能力的镜像，不是我们能放开的），
+// 对这两档改的是**拒收时说什么**：只列一句「请选择材料文件（支持的后缀：…）」等于让用户自己去猜，
+// 而电子书是教材来源里常见的格式，猜不出来的人只会以为产品坏了。
+// ⚠️ `.epub` 已进本地转换表（ADR-0077 决策 3），旧通道外句随之下线；这一表只留 mobi／azw3。
 //
-// ⚠️ **它与 `MATERIAL_FORMAT_EXCLUSIONS` 是两张表，别合并**：那一张是「上游 §8 认识、我们决定
-// 不收」的**裁决登记**（今天只有 html），判据是 `已知 − 受理 === 那张表`（闭包钉着，动它会红）。
-// 这一张是「上游**这个通道**根本不认识、但用户会拿它来上传」的**出路登记**——epub 不在
-// `MINERU_KNOWN_EXTENSIONS` 里，合并进去会把那条闭包弄坏，也会把「要不要收」与「不收时怎么说」
-// 两件事糊成一件。
+// ⚠️ **它与 `MATERIAL_FORMAT_EXCLUSIONS` 是两张表，别合并**：那一张是「上游 §8 认识、受理面
+// 却不收」的**裁决登记**（`.html` 进本地转换表后今天为空），判据是 `已知 − 受理 === 那张表`
+// （闭包钉着，动它会红）。这一张是「上游**这个通道**根本不认识、但用户会拿它来上传」的
+// **出路登记**——mobi／azw3 不在 `MINERU_KNOWN_EXTENSIONS` 里，合并进去会把那条闭包弄坏，
+// 也会把「要不要收」与「不收时怎么说」两件事糊成一件。
 //
 // ⚠️ **`guidance` 必须可执行**（票面原话：「不是只列白名单让人自己猜」）：点名工具 ＋ 点名动作，
-// 用户照着做就能过。⚠️ 票面给的出路②写的是「解析成 Markdown 后作为文本材料导入」——
-// 那时**本仓没有这条路**，所以当时落成「解析成 Markdown 再用 pandoc 转成 `.docx` 上传」，
-// 偏离与理由记在git 历史里那一轮的收口记录 的 `## Answer`。
-// **此后这条路有了**（`.md` 是直读格式，见上面 `DIRECT_TEXT_FORMATS`）
-// ⇒ 出路②改回票面原话：解析成 Markdown 之后**直接上传 `.md`**，不再绕 `.docx`。
+// 用户照着做就能过。今天登记的两条（mobi／azw3）都指向 calibre 转成 `.epub`——epub 自身已经
+// 进本地转换表，所以出路只有「转成 .epub 再上传」这一条，比之前那两条更短也更确定。
 //
 // 每条四格：
 // - `ext`：扩展名（小写、不带点），与受理名单同一套后缀判法。
@@ -184,21 +204,26 @@ export const ACCEPTED_MATERIAL_EXTENSIONS = Object.freeze([
 // - `hint` / `guidance`：两处文案（常显短句／选到时的完整出路），见各自的注释。
 export const MATERIAL_FORMAT_OFF_CHANNEL = Object.freeze([
 	{
-		ext: "epub",
-		why: "云端通道（file-urls/batch ＋ extract/task）的格式清单不含 epub——它是 MinerU 4.0 本地引擎"
-			+ "才吃的格式（契约快照 §8）。白名单是通道能力的镜像，放不放开不归本仓决定。",
-		// 「坏件探针怎么查」是**这一格**的事，不是「通道外」这个类别的隐含假设：epub 是 zip 容器
-		// ⇒ 可以读它的中央目录。⚠️ 日后登记一个**不是 zip** 的通道外格式时，这一格若是 `"zip"`，
-		// 一份好文件会被判成「文件已损坏」——所以它必须逐条写清。
-		container: "zip",
-		// 上传区常显的那一行：只答「要不要转换、转成什么」，**短**（它紧贴「支持格式」那行，
-		// 一长就会把同一屏下面的键继续往下推）。两条出路的具体命令在 `guidance` 里。
-		// md 已是受理格式 ⇒ 出路多一条、也最短的那条。
-		hint: "epub 需先转换才能上传：用 calibre 或 pandoc 转成 PDF、.docx 或 Markdown（.md）（选到它会给出完整做法）。",
-		// 选到它时那条红字：**可执行**到能照着敲（票面原话「不是只列白名单让人自己猜」）。
-		guidance: "epub 暂不支持云端解析。两条出路：① 用 calibre 或 pandoc 把它转成 PDF 或 .docx 后上传；"
-			+ "② 或用本地 MinerU 4.0（命令：mineru parse 这本书.epub）解析成 Markdown，"
-			+ "再把得到的 .md 直接上传。",
+		ext: "mobi",
+		why: "云端通道（file-urls/batch ＋ extract/task）的格式清单不含 mobi（契约快照 §8）；"
+			+ "它也不是本仓内置本地转换吃的格式——工作台自己解不开它。",
+		// 「坏件探针怎么查」是**这一格**的事：mobi／azw3 不是 zip 容器 ⇒ 不做中央目录探针。
+		container: "none",
+		// 上传区常显的那一行：只答「要不要转换、用什么工具」，**短**（它紧贴「支持格式」那行，
+		// 一长就会把同一屏下面的键继续往下推）。具体目标格式与步骤在 `guidance` 里。
+		hint: "mobi 需先用 calibre 转换后才能上传（选到它会给出完整做法）。",
+		// 选到它时那条红字：**可执行**到能照着做（票面原话「不是只列白名单让人自己猜」）。
+		guidance: "mobi 暂不支持直接上传。请用 calibre 把它转成 .epub 再上传："
+			+ "在 calibre 里选这本书 →「转换书籍」→ 输出格式选 EPUB → 转换完成后上传得到的 .epub。",
+	},
+	{
+		ext: "azw3",
+		why: "云端通道（file-urls/batch ＋ extract/task）的格式清单不含 azw3（契约快照 §8）；"
+			+ "它也不是本仓内置本地转换吃的格式——工作台自己解不开它。",
+		container: "none",
+		hint: "azw3 需先用 calibre 转换后才能上传（选到它会给出完整做法）。",
+		guidance: "azw3 暂不支持直接上传。请用 calibre 把它转成 .epub 再上传："
+			+ "在 calibre 里选这本书 →「转换书籍」→ 输出格式选 EPUB → 转换完成后上传得到的 .epub。",
 	},
 ].map(Object.freeze));
 
@@ -210,7 +235,7 @@ function materialFormatOffChannelOf(name) {
 }
 
 /**
- * 一份材料进云端通道的**四档结局**。
+ * 一份材料进受理闸门的**四档结局**（加直读非文本那一档，共五档）。
  *
  * `UNSUPPORTED` 与 `OFF_CHANNEL` 在机器眼里都是「这一次不收」，但**对用户是两件事**：
  * 前者是「你选了个我们压根不认识的杂后缀」（能选的后缀就在文案里），后者是「这个格式云端
@@ -239,14 +264,15 @@ const MATERIAL_INTAKE_CODE = Object.freeze({
  * 「这份文件本身是坏的」那句（**不许**改口去讲换格式——它换格式也还是坏的）。
  * 票面逐字要求报「文件已损坏」，且与「格式不支持」分开。
  */
-function corruptOffChannelMaterialMessage(ext) {
+function corruptContainerMaterialMessage(ext) {
 	return `这份文件已损坏（${ext} 的 zip 结构不完整：读不出可用的中央目录）。`
 		+ `请重新获取一份能正常打开的副本再上传。`;
 }
 
-/** 直读格式的字节里有 NUL：它不是文本，别把它当 md 收下。 */
+/** 直读格式的字节里有 NUL：它不是文本，别把它当文本收下（后缀从直读表派生，不手抄第二份）。 */
 export function notTextBinaryMessage() {
-	return `这份文件里有二进制内容，不是文本文件。请确认选的是 Markdown 文本（.md/.markdown）再上传。`;
+	const list = DIRECT_TEXT_FORMATS.map((f) => `.${f.ext}`).join("/");
+	return `这份文件里有二进制内容，不是文本文件。请确认选的是文本材料（${list}）再上传。`;
 }
 
 /**
@@ -357,22 +383,45 @@ function zipStructureLooksBroken(bytes) {
  *   · `OFF_CHANNEL`：云端通道不收这个格式，**给一条能走通的路**；
  *   · `CORRUPT`：**文件本身坏了**，换格式也救不回来，得重新拿一份。
  *
- * ⚠️ **只有登记过的通道外格式才做坏件探针**：受理格式（docx/pptx 也是 zip 容器）不走这一层
- * ——把它们也拦在本地等于替 MinerU 先判一次「它读不读得动」，那是另一个决定，不在本票射程
- * （票面只给了一个坏 epub 样本）。所以 `x.docx` 配一份烂字节**照旧返回 `ACCEPTED`**。
+ * ⚠️ **坏件探针只对表里声明了 `container: "zip"` 的那几条跑**：云端受理格式（docx/pptx 也是
+ * zip 容器）不走这一层——把它们也拦在本地等于替 MinerU 先判一次「它读不读得动」，那是另一个
+ * 决定。所以 `x.docx` 配一份烂字节**照旧返回 `ACCEPTED`**。本地转换表里的 epub 是 `"zip"`，
+ * 名字档就说明它要字节，坏 zip 判 `CORRUPT`、好 zip 最终 `ACCEPTED`；html／htm／xhtml 是
+ * `"none"`，名字档就收。
  *
  * ⚠️ `bytes` 可以不给：界面那次选文件在拿不到 `arrayBuffer` 时（老浏览器/夹具）只有名字，
- * 那一档返回 `OFF_CHANNEL`——**不许凭空替一份没读到的文件宣布「已损坏」**。
+ * epub 那一档按名字先收（`needsBytes:true`）——**不许凭空替一份没读到的文件宣布「已损坏」**。
  *
  * @param {object} input
  * @param {string|null|undefined} input.name 文件名（**只认末段后缀**，与 MinerU 的类型判定同构）
  * @param {Uint8Array|ArrayBuffer|Buffer|null} [input.bytes] 文件字节（缺省＝只按名字判）
  * @returns {{status: string, code: string|null, message: string, needsBytes: boolean}}
- *   `needsBytes: true` ＝「这一档**只有看到字节才定得下来**」（通道外与坏件两档）。调用方拿这个
- *   字段决定「要不要为了判定去读一份文件」，⛔ 不要再各自去猜「哪几个状态算要读」——
- *   加第五档时那种猜法会**静默**把新档当成「名字就能判」。
+ *   `needsBytes: true` ＝「这一档**受理了，但要看到字节才定得下来**」（本地转换表里声明为 zip
+ *   的条目，今天只有 epub；以及日后登记成 zip 的通道外条目）。调用方拿这个字段决定「要不要为了
+ *   判定去读一份文件」，⛔ 不要再各自去猜「哪几个状态算要读」——加新档时那种猜法会**静默**把新档
+ *   当成「名字就能判」。直读格式的 `needsBytes` 仍是 `false`：名字档就收，字节档只在服务端读到
+ *   字节时再拒非文本（界面可选对小文件预检，但不要求读整份）。
  */
 export function judgeMaterialFileIntake({ name, bytes = null } = {}) {
+	// 本地转换格式：按表受理。非 zip 的（html/htm/xhtml）名字档就收；
+	// zip 的（epub）名字档要走到字节档才分得出好 zip 与坏 zip（ADR-0077 决策 5）。
+	const local = localConvertFormatOf(name);
+	if (local !== null) {
+		if (local.container === "zip") {
+			if (bytes === null || bytes === undefined) {
+				return { status: MATERIAL_INTAKE.ACCEPTED, code: null, message: "", needsBytes: true };
+			}
+			if (zipStructureLooksBroken(bytes)) {
+				return {
+					status: MATERIAL_INTAKE.CORRUPT,
+					code: MATERIAL_INTAKE_CODE.CORRUPT,
+					message: corruptContainerMaterialMessage(local.ext),
+					needsBytes: false,
+				};
+			}
+		}
+		return { status: MATERIAL_INTAKE.ACCEPTED, code: null, message: "", needsBytes: false };
+	}
 	// 直读格式：名字那一档就收，**字节那一档才判它是不是文本**。
 	// ⚠️ 与云端档相反的方向：这里「收下」不依赖第三方，所以不需要先读字节才敢说收；
 	// 但读不成 UTF-8 时**必须**拒——放它进去就会在阶段页变成一句「转换稿乱码」，
@@ -402,26 +451,28 @@ export function judgeMaterialFileIntake({ name, bytes = null } = {}) {
 		};
 	}
 	// 坏件探针只对**表里声明了 zip 容器**的那几格跑：`container` 是每一条自己的事实，
-	// 不是「通道外」这个类别的隐含假设（见 `MATERIAL_FORMAT_OFF_CHANNEL` 那一格的注释）。
+	// 不是「通道外」这个类别的隐含假设（见 `MATERIAL_FORMAT_OFF_CHANNEL` 每一格的注释）。
 	if (entry.container === "zip" && bytes !== null && bytes !== undefined && zipStructureLooksBroken(bytes)) {
 		return {
 			status: MATERIAL_INTAKE.CORRUPT,
 			code: MATERIAL_INTAKE_CODE.CORRUPT,
-			message: corruptOffChannelMaterialMessage(entry.ext),
-			needsBytes: true,
+			message: corruptContainerMaterialMessage(entry.ext),
+			needsBytes: false,
 		};
 	}
 	return {
 		status: MATERIAL_INTAKE.OFF_CHANNEL,
 		code: MATERIAL_INTAKE_CODE.OFF_CHANNEL,
 		message: entry.guidance,
-		needsBytes: true,
+		// 只有 zip 容器才需要看字节分坏件；`container: "none"` 的（mobi／azw3）名字档就定得下来。
+		needsBytes: entry.container === "zip" && (bytes === null || bytes === undefined),
 	};
 }
 
 
 const MATERIAL_FORMAT_SET = new Set(MATERIAL_FORMAT_EXTENSIONS);
 const DIRECT_TEXT_SET = new Set(DIRECT_TEXT_EXTENSIONS);
+const LOCAL_CONVERT_SET = new Set(LOCAL_CONVERT_EXTENSIONS);
 
 /** 末段扩展名（小写、不带点）；没有扩展名返回空串。**只认末段**：`讲义.v2.pdf` 判 pdf。 */
 export function materialExtensionOf(name) {
@@ -438,20 +489,27 @@ function isCloudMaterialFormat(name) {
 	return MATERIAL_FORMAT_SET.has(materialExtensionOf(name));
 }
 
-/** 这一份是**直读格式**吗（md/markdown；本仓自己收下、不经 MinerU）。 */
+/** 这一份是**直读格式**吗（md/markdown/txt；本仓自己收下、不经 MinerU，恒等复制）。 */
 export function isDirectTextMaterial(name) {
 	return DIRECT_TEXT_SET.has(materialExtensionOf(name));
 }
 
+/** 这一份是**本地转换格式**吗（epub/html/htm/xhtml；本仓自己解析成 Markdown、不经 MinerU）。 */
+export function isLocalConvertMaterial(name) {
+	return LOCAL_CONVERT_SET.has(materialExtensionOf(name));
+}
+
 /**
- * 这份材料**受不受理**（云端白名单 ∪ 直读格式）——界面与服务端问「收不收」时读这一份。
- * ⚠️ 判「能不能自动切开／原件给不给预览」那一族读的仍是 `MATERIAL_FORMATS`（只有云端档有那些事实）。
+ * 这份材料**受不受理**（云端镜像 ∪ 直读 ∪ 本地转换）——界面与服务端问「收不收」时读这一份。
+ * ⚠️ `isCloudMaterialFormat` 连的仍是云端表那一张；判「能不能自动切开」读的也仍是
+ * `MATERIAL_FORMATS`（只有云端档有那些事实）。
  */
 export function isAcceptedMaterialFormat(name) {
-	return isCloudMaterialFormat(name) || isDirectTextMaterial(name);
+	return isCloudMaterialFormat(name) || isDirectTextMaterial(name) || isLocalConvertMaterial(name);
 }
 
 const MATERIAL_FORMAT_BY_EXT = new Map(MATERIAL_FORMATS.map((f) => [f.ext, f]));
+const LOCAL_CONVERT_FORMAT_BY_EXT = new Map(LOCAL_CONVERT_FORMATS.map((f) => [f.ext, f]));
 
 /**
  * 这一份材料的格式条目（`MATERIAL_FORMATS` 里那一格；认不出／不在受理名单里返回 `null`）。
@@ -462,6 +520,11 @@ const MATERIAL_FORMAT_BY_EXT = new Map(MATERIAL_FORMATS.map((f) => [f.ext, f]));
  */
 export function materialFormatOf(name) {
 	return MATERIAL_FORMAT_BY_EXT.get(materialExtensionOf(name)) ?? null;
+}
+
+/** 本地转换格式那一格（`LOCAL_CONVERT_FORMATS`；认不出／不在表里返回 `null`）。 */
+function localConvertFormatOf(name) {
+	return LOCAL_CONVERT_FORMAT_BY_EXT.get(materialExtensionOf(name)) ?? null;
 }
 
 /** 原件在书夹里的目录（**机器身份词**：路径一个字不改，见 `workflow.js` 的 `sourcesDir`）。 */
@@ -477,10 +540,13 @@ export function originalSourceRel(file) {
  *
  * `ADR-0011` 决策 2 不给原件预览入口的理由是「原件是**版式件**，翻开它等于回到纸质扫描件」。
  * 那条论证对版式件成立、对**一张板书照片**不成立（照片的原件就是最好的核对对象），而
- * 14 种受理格式里 9 种转换质量**未标定**（`MATERIAL_FORMATS[].calibrated`）——与其赌转换质量，
+ * 14 种云端受理格式里 9 种转换质量**未标定**（`MATERIAL_FORMATS[].calibrated`）——与其赌转换质量，
  * 不如把核对入口挪到原件。于是判据落在**格式族**上：`family === 'PDF'` 保持不给，其余给。
+ * ADR-0077 决策 6 把判据面扩到 `LOCAL_CONVERT_FORMATS`（epub／html／htm／xhtml 也按 family 给），
+ * 直读表（md／markdown／txt）仍**不在**判据面内：两份同字节，一个入口就够（ADR-0062 的后果）。
  *
- * - 判据读的是 `MATERIAL_FORMATS[].family`（那一轮落的逐条标记），**不自己判一遍后缀**；
+ * - 判据读的是 `MATERIAL_FORMATS[].family` 与 `LOCAL_CONVERT_FORMATS[].family` 两张表
+ *   （那一轮落的逐条标记），**不自己判一遍后缀**；
  * - **认不出的一律不给**（`false`）：白名单外的后缀没有族，也就没人能承诺「点开有东西看」；
  * - 与 `productOpenMode` **是两条判据、两个出口**：那条管产物（哪些有正文、开不开右栏），
  *   这条管材料行的原件入口。原件**不进** `productOpenMode` 的 `'preview'` 分支——那份清单
@@ -491,7 +557,9 @@ export function originalSourceRel(file) {
  * 的契约快照可查（见当时的 `## Comments`）。本函数只答「给不给入口」。
  */
 export function originalPreviewOpenable(name) {
-	const format = materialFormatOf(name);
+	const format = MATERIAL_FORMAT_BY_EXT.get(materialExtensionOf(name))
+		?? LOCAL_CONVERT_FORMAT_BY_EXT.get(materialExtensionOf(name))
+		?? null;
 	return format !== null && format.family !== "PDF";
 }
 
@@ -536,8 +604,8 @@ export function isAutoSplittableMaterial(name) {
 
 /**
  * `<input accept>` 的取值（浏览器文件选择器据此列出可选格式）。
- * ⚠️ 这是**受理面**（云端白名单 ∪ 直读格式），**不是** `MINERU_KNOWN_EXTENSIONS`——那份含 `.html`，
- * 在这里放行就等于让用户选得到一个必然被上游打回的后缀。
+ * ⚠️ 这是**受理面**（云端镜像 ∪ 直读 ∪ 本地转换），**不是** `MINERU_KNOWN_EXTENSIONS`——那份含
+ * `.html`（它今天由本地转换表受理，所以也在受理面里，但受理面的出处仍是三张表不是这份已知表）。
  */
 export function materialFormatAccept() {
 	return ACCEPTED_MATERIAL_EXTENSIONS.map((ext) => `.${ext}`).join(",");
@@ -547,6 +615,13 @@ export function materialFormatAccept() {
 export function stripDirectTextExtension(name) {
 	const ext = materialExtensionOf(name);
 	if (!DIRECT_TEXT_SET.has(ext)) return String(name ?? "");
+	return String(name).slice(0, -(ext.length + 1));
+}
+
+/** 本地转换格式的扩展名剥法（转换稿目录名要用；`stripKnownExtension` 只认云端那张已知表）。 */
+export function stripLocalConvertExtension(name) {
+	const ext = materialExtensionOf(name);
+	if (!LOCAL_CONVERT_SET.has(ext)) return String(name ?? "");
 	return String(name).slice(0, -(ext.length + 1));
 }
 

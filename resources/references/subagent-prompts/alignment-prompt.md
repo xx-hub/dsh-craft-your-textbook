@@ -20,13 +20,17 @@ disable-model-invocation: true
    - 只合并跨材料的；同一份材料内维持 `alias`，不合并。
    - 一组只出现一次：不许重复，也不许一张卡既当 survivor 又被 absorbed。
    - ⛔ 跨材料没有 `alias`——「同一件事」只走合并。
+   - **`merges` 是空数组时必须带 `noMerges`**：逐对写 `{a, b, reason}`，逐对说明哪两张卡看着像、为什么不该合并；⛔ 空数组不是「没得说」的出口。
+   - **`noMerges` 里每张卡只许出现一次**（与好几张各说一遍「不该并」会被退回）。
+   - **对照对只收跨材料的两张卡**：`a`／`b` 来自不同材料；`merges` 非空时也可同时给 `noMerges`。
 
 ## 输出
 **dsh（本仓）**：严格 JSON 随回复带回，主笔把两个参数原样带进书级交工口：
 
 ```json
 {"edges":[{"from":"M1-01-01","to":"M2-03-02","kind":"prereq","confidence":"中","reason":"…"}],
- "alignment":{"merges":[{"survivor":"M1-01-01","absorbed":["M2-03-02"],"reason":"…"}]}}
+ "alignment":{"merges":[{"survivor":"M1-01-01","absorbed":["M2-03-02"],"reason":"同一件事"}],
+              "noMerges":[{"a":"M1-02-01","b":"M2-01-03","reason":"看着像，但不该并"}]}}
 ```
 
 **skill 侧**：两张 Markdown 表：
@@ -35,7 +39,7 @@ disable-model-invocation: true
 | --- | --- | --- | --- | --- |
 
 | survivor | absorbed | 依据 |
-| --- | --- | --- | --- |
+| --- | --- | --- |
 
 ＋ 判不动的逐条点名（哪两张像、哪条方向可疑）；**一条跨材料边都没判出来时也要说一句为什么**（材料之间确实没有可判的前后关系／你没读到）。
 你只管在你这片里如实画：冗余的直接边（`A→C` 而 `A→B→C` 已成立）机器会在合并后统一删掉——⛔ 不用自己判断哪条会被删、⛔ 也别为它刻意少画或躲开。

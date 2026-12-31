@@ -123,6 +123,7 @@ export const CARD_BOOK_GROUPS = Object.freeze({
 		"confirmOutline",
 		"graphDropped",
 		"onGraphVerdict",
+		"onSelectionChange",
 		"predrawnLowerBoundary",
 		"readerQuestionnaireSaved",
 		"onOpenReaderQuestionnaire",
@@ -137,6 +138,7 @@ export const CARD_BOOK_GROUPS = Object.freeze({
 		"stall",
 		"contextPercent",
 		"runningSubagentCount",
+		"chapterActive",
 		"gateOpen",
 		"setGateOpen",
 		// 「没在回看任何一步」是**显式的 null**，不是「键不存在」（卡内高亮判据写着 `!== null`）。
@@ -196,7 +198,7 @@ export function createCardBook(valueSource) {
 	if (missing.length > 0) {
 		throw new CardBookError(
 			`书级袋子：声明了但没给值的键——${missing.join("、")}。这些键在 src/ui/card-book.js 的 `
-				+ `CARD_BOOK_GROUPS 里声明，声明了就必须给值。⚠️ 显式传 undefined 是合法的「这一位没有」，`
+				+ `CARD_BOOK_GROUPS 里声明，声明了就必须给值。注意：显式传 undefined 是合法的「这一位没有」，`
 				+ `别拿它来糊这一抛：键压根不在说明递值的那一侧没给这一项起名字（生产壳漏接，或画廊适配器旧了）。`,
 		);
 	}

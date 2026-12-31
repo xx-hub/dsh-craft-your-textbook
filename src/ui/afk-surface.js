@@ -29,10 +29,17 @@
  * · 停下来的红版：本文件只渲染「停在第几站 ＋ 为什么（人话）」；`offReason` 的原文
  *   ⛔ 不上屏（它是机器账，见对应处的投影口径）。
  */
+import { TOKENS } from "./tokens.js";
 import { createElement, useEffect, useState } from 'react'
-// 禁用态的可视化只走这个出口（判据 `test-disabled-visual.mjs` 逐处断「style 里那第二个实参
-// 与 `disabled:` 的值逐字同一个表达式」）。
-import { S } from './styles.js'
+import { Icon } from './icons.js'
+// 选材这一组的组名／选项与文案的唯一出处（站 2 与 AFK 预选共用同一份常量）。
+import {
+  SELECTION_AXIS_EXCERPT_NOTE,
+  SELECTION_AXIS_EXCERPT_SHORT_LABEL,
+  SELECTION_AXIS_FULL_LABEL,
+  SELECTION_AXIS_GROUP_LABEL,
+  SELECTION_AXIS_VALUES,
+} from './selection-axis-surface.js'
 
 /**
  * 上传卡里那**一句复选框标签**（2026-12-10 定稿；维护者逐字给的那句）。
@@ -44,16 +51,22 @@ import { S } from './styles.js'
 export const AFK_SWITCH_LABEL = '当你完全明白这会发生什么时，可以勾选此处让工作台自行运行到交付'
 
 /** 展开区三组的组名（屏上用**体裁**——`docs/context/模式与宿主.md` 的 `_Avoid_` 明写）。 */
-export const AFK_PRESET_GROUP_LABELS = Object.freeze({ form: '体裁', selection: '选材', route: '路线' })
+export const AFK_PRESET_GROUP_LABELS = Object.freeze({ form: '体裁', selection: SELECTION_AXIS_GROUP_LABEL, route: '路线' })
 
-/** 「不选体式」那一档的字与它的一句意思（机器值＝整格不写 `values.form`）。 */
-export const AFK_PRESET_NO_FORM_LABEL = '不选体式'
+/** 「不选体裁」那一档的字与它的一句意思（机器值＝整格不写 `values.form`）。 */
+export const AFK_PRESET_NO_FORM_LABEL = '不选体裁'
 export const AFK_PRESET_NO_FORM_NOTE = '章内板块按写作规范自己写'
+/** 目录里查不到那个 slug 时的屏上兜底（与站 1 预选区同一句；⛔ 不把机器 slug 印上屏）。 */
+export const AFK_PRESET_UNKNOWN_FORM_LABEL = '已选体裁'
 
-/** 选材两档：今天只有「整本」合法；「文海拾贝」灰着并注明「还没开放」（选材产品面还没打通）。 */
+/** 选材两档（ADR-0070 决策 2／8 起「文海拾贝」转正，旁边一句「AI 挑一簇，只造一章」）。 */
 export const AFK_PRESET_SELECTION_OPTIONS = Object.freeze([
-  { id: 'full', label: '整本' },
-  { id: 'excerpt', label: '文海拾贝', disabled: true, badge: '还没开放' },
+  Object.freeze({ id: SELECTION_AXIS_VALUES.full, label: SELECTION_AXIS_FULL_LABEL }),
+  Object.freeze({
+    id: SELECTION_AXIS_VALUES.excerpt,
+    label: SELECTION_AXIS_EXCERPT_SHORT_LABEL,
+    note: SELECTION_AXIS_EXCERPT_NOTE,
+  }),
 ])
 
 /** 路线两档（`meta.route` 的两个生产取值）。默认「人读」（`ADR-0066`）。 */
@@ -65,15 +78,80 @@ export const AFK_PRESET_ROUTE_OPTIONS = Object.freeze([
 /** 路线机器值 → 屏上那几个字（站卡那行与展开区**同一份**，⛔ 不各写一遍）。 */
 export const AFK_PRESET_ROUTE_LABELS = Object.freeze({ human: '人读', blueprint: '只让 AI 老师带着学' })
 
-/** 体裁不支持「只让 AI 老师带着学」时，灰掉那颗单选并给这一句理由（spec 决定 2）。 */
-export const AFK_PRESET_UNSUPPORTED_ROUTE_NOTE = '这套骨架只支持人读'
+/** `supported` 里真有的选项的屏上名（顺序照选项表；⛔ 不另造标签表）。 */
+function supportedOptionLabels(options, supported) {
+  return options
+    .filter((option) => Array.isArray(supported) && supported.includes(option.id))
+    .map((option) => option.label)
+}
+
+/** 体裁不支持这条路线时，灰掉那颗单选并给这一句理由（spec 决定 2）。 */
+export function afkUnsupportedRouteNote(supportedRoutes) {
+  const labels = supportedOptionLabels(AFK_PRESET_ROUTE_OPTIONS, supportedRoutes)
+  return labels.length === 0 ? '这套骨架没有可用的路线' : `这套骨架只支持「${labels.join('／')}」`
+}
+
+/**
+ * 这条体式对本书 `route × selection` 的支持（两维都看；ADR-0078 决策 2）。
+ *
+ * 返回 `null` ＝ 支持；否则返回屏上那一句理由。句式与显示名复用站 1 预选区
+ * （`afkUnsupportedRouteNote` 与 `AFK_PRESET_*_OPTIONS` 同一份标签），⛔ 不另造第二套。
+ *
+ * @param {{route?: string[], selection?: string[]}|null|undefined} supports 下发的 `supports`
+ * @param {{route: string, selection: string}} book 本书的路线与选材（读侧已归一到闭集）
+ * @returns {string|null}
+ */
+export function afkUnsupportedSupportNote(supports, { route, selection }) {
+  const routes = Array.isArray(supports?.route) ? supports.route : []
+  const selections = Array.isArray(supports?.selection) ? supports.selection : []
+  const routeOk = routes.includes(route)
+  const selectionOk = selections.includes(selection)
+  if (routeOk && selectionOk) return null
+  const routeLabels = supportedOptionLabels(AFK_PRESET_ROUTE_OPTIONS, routes)
+  const selectionLabels = supportedOptionLabels(AFK_PRESET_SELECTION_OPTIONS, selections)
+  if (!routeOk && !selectionOk) {
+    const routePart = routeLabels.length === 0
+      ? '这套骨架没有可用的路线'
+      : `这套骨架只支持「${routeLabels.join('／')}」的路线`
+    const selectionPart = selectionLabels.length === 0
+      ? '这套骨架没有可用的选材'
+      : `这套骨架只支持「${selectionLabels.join('／')}」的选材`
+    return `${routePart}；${selectionPart}`
+  }
+  if (!routeOk) {
+    return routeLabels.length === 0 ? '这套骨架没有可用的路线' : `这套骨架只支持「${routeLabels.join('／')}」`
+  }
+  return selectionLabels.length === 0 ? '这套骨架没有可用的选材' : `这套骨架只支持「${selectionLabels.join('／')}」`
+}
+
+/** 本书路线（界面读侧）：缺键／非法落既有默认（ADR-0066），与 `routeOf` 同口径。 */
+export function afkRouteOf(meta) {
+  const route = meta?.route
+  return AFK_PRESET_ROUTE_OPTIONS.some((option) => option.id === route) ? route : AFK_PRESET_DEFAULT_ROUTE
+}
+
+/** 本书选材（界面读侧）：只有显式 `excerpt` 才算，其余按整本，与 `selectionOf` 同口径。 */
+export function afkSelectionOf(meta) {
+  return meta?.selection === SELECTION_AXIS_VALUES.excerpt ? SELECTION_AXIS_VALUES.excerpt : AFK_PRESET_DEFAULT_SELECTION
+}
+
+/**
+ * 当前路线不被这套骨架支持时的落点：先保留当前路线；否则默认的人读；再否则它声明的第一条。
+ * 只读 `supports.route`（⛔ 界面自己拼矩阵），与服务端写点 400 同一份声明。
+ */
+function routeFallbackOf(formEntry, route) {
+  const routes = Array.isArray(formEntry?.supports?.route) ? formEntry.supports.route : null
+  if (routes === null || routes.includes(route)) return route
+  if (routes.includes(AFK_PRESET_DEFAULT_ROUTE)) return AFK_PRESET_DEFAULT_ROUTE
+  return routes[0] ?? route
+}
 
 /** 展开区底部那句「没勾的轴谁来拍」（原型 A 版那一句，逐字）。 */
 export const AFK_PRESET_AUTO_TIP = '没勾的轴由机器按材料代拍；勾了的按你选的跑，做不到会停下来说冲突。'
 
 /** 展开区默认值：路线人读、选材整本、体裁不选（⛔ 不替用户挑一份骨架）。 */
 export const AFK_PRESET_DEFAULT_ROUTE = 'human'
-export const AFK_PRESET_DEFAULT_SELECTION = 'full'
+export const AFK_PRESET_DEFAULT_SELECTION = SELECTION_AXIS_VALUES.full
 
 /**
  * 开关那一档的三句**后果**（要兑现的三件事，照 ADR 决策 7／8 与 spec 的「已知代价」）：
@@ -89,10 +167,10 @@ export const AFK_SWITCH_CONSEQUENCES = Object.freeze([
 export const AFK_RIBBON_LEAD = '全程自动'
 
 /** 「暂停并接手」那颗键的字（＝关 AFK，⛔ 不是 `pause`——那是暂停主 AI 的另一件事）。 */
-export const AFK_RIBBON_STOP_LABEL = '⏸ 暂停并接手'
+export const AFK_RIBBON_STOP_LABEL = '暂停并接手'
 
 /** 重开那颗键的字（停了之后才出现）。 */
-export const AFK_RIBBON_RESUME_LABEL = '▶ 继续自动跑'
+export const AFK_RIBBON_RESUME_LABEL = '继续自动跑'
 
 /**
  * 预选落实那一行：`🤖 这一步按你预选的落实：体裁＝学习讲义 · 路线＝人读`。
@@ -107,14 +185,14 @@ export const AFK_RIBBON_RESUME_LABEL = '▶ 继续自动跑'
  */
 export function afkPresetLine(preset, forms = null) {
   const values = preset !== null && typeof preset === 'object' && typeof preset.values === 'object' ? preset.values : null
-  if (values === null) return '🤖 这一步按你预选的落实。'
+  if (values === null) return '这一步按你预选的落实。'
   const form = typeof values.form === 'string' && values.form !== '' ? values.form : null
   const matched = form === null ? null : (Array.isArray(forms) ? forms.find((one) => one?.id === form) : null)
-  const formLabel = form === null ? AFK_PRESET_NO_FORM_LABEL : (typeof matched?.label === 'string' && matched.label !== '' ? matched.label : '已选体裁')
+  const formLabel = form === null ? AFK_PRESET_NO_FORM_LABEL : (typeof matched?.label === 'string' && matched.label !== '' ? matched.label : AFK_PRESET_UNKNOWN_FORM_LABEL)
   const routeLabel = typeof values.route === 'string' ? AFK_PRESET_ROUTE_LABELS[values.route] : ''
   const parts = [`体裁＝${formLabel}`]
   if (typeof routeLabel === 'string' && routeLabel !== '') parts.push(`路线＝${routeLabel}`)
-  return `🤖 这一步按你预选的落实：${parts.join(' · ')}`
+  return `这一步按你预选的落实：${parts.join(' · ')}`
 }
 
 /**
@@ -132,8 +210,8 @@ export function afkStationLine(record, forms = null) {
   if (record === null || typeof record !== 'object') return null
   if (record.autoSkipped !== true) return null
   const reason = typeof record.skipReason === 'string' ? record.skipReason : ''
-  if (reason === 'afk') return '🤖 这一步是自动跑的：机器检查过了才往下走。'
-  if (reason === 'afk-no-judge') return '🤖 这一步是自动跑的，但它没人实质判过——记成「未验」，交付清单里逐条列着。'
+  if (reason === 'afk') return '这一步是自动跑的：机器检查过了才往下走。'
+  if (reason === 'afk-no-judge') return '这一步是自动跑的，但它没人实质判过——记成「未验」，交付清单里逐条列着。'
   if (reason === 'afk-preset') return afkPresetLine(record.preset, forms)
   return null
 }
@@ -149,10 +227,10 @@ export function afkStationLine(record, forms = null) {
 export function afkRibbonText({ station = null, stationName = null, stopped = false } = {}) {
   if (stopped === true) {
     const where = Number.isSafeInteger(Number(station)) && Number(station) >= 1 ? `第 ${Number(station)} 个确认点` : '当前这一步'
-    return `⏸ 不再替你拍板（${where}）`
+    return `不再替你拍板（${where}）`
   }
   const no = Number.isSafeInteger(Number(station)) && Number(station) >= 1 ? Number(station) : null
-  const head = no === null ? `🤖 ${AFK_RIBBON_LEAD}` : `🤖 ${AFK_RIBBON_LEAD} · 第 ${no} 个确认点（共 11 个）`
+  const head = no === null ? AFK_RIBBON_LEAD : `${AFK_RIBBON_LEAD} · 第 ${no} 个确认点（共 11 个）`
   const name = typeof stationName === 'string' && stationName.trim() !== '' ? stationName.trim() : ''
   return name === '' ? head : `${head} · 正在做「${name}」`
 }
@@ -208,22 +286,27 @@ export function AfkSwitchBlock(props) {
   const presetValues = preset !== null && typeof preset === 'object' && preset.values !== null && typeof preset.values === 'object'
     ? preset.values
     : null
+  const catalog = Array.isArray(forms) ? forms : []
+  const formEntryOf = (id) => catalog.find((one) => one?.id === id) ?? null
+  const initialForm = typeof presetValues?.form === 'string' ? presetValues.form : ''
+  const initialSelection = typeof presetValues?.selection === 'string' ? presetValues.selection : AFK_PRESET_DEFAULT_SELECTION
+  const initialRoute = typeof presetValues?.route === 'string' ? presetValues.route : AFK_PRESET_DEFAULT_ROUTE
   // 局部态：勾选展开、三组选中值。初值来自服务端那一份；`meta` 刷新后跟着收（⛔ 不另存一份真相）。
   const [open, setOpen] = useState(on)
-  const [form, setForm] = useState(typeof presetValues?.form === 'string' ? presetValues.form : '')
-  const [selection, setSelection] = useState(typeof presetValues?.selection === 'string' ? presetValues.selection : AFK_PRESET_DEFAULT_SELECTION)
-  const [route, setRoute] = useState(typeof presetValues?.route === 'string' ? presetValues.route : AFK_PRESET_DEFAULT_ROUTE)
+  const [form, setForm] = useState(initialForm)
+  const [selection, setSelection] = useState(initialSelection)
+  const [route, setRoute] = useState(routeFallbackOf(formEntryOf(initialForm), initialRoute))
   useEffect(() => {
     setOpen(on)
   }, [on])
   useEffect(() => {
-    setForm(typeof presetValues?.form === 'string' ? presetValues.form : '')
+    const nextForm = typeof presetValues?.form === 'string' ? presetValues.form : ''
+    setForm(nextForm)
     setSelection(typeof presetValues?.selection === 'string' ? presetValues.selection : AFK_PRESET_DEFAULT_SELECTION)
-    setRoute(typeof presetValues?.route === 'string' ? presetValues.route : AFK_PRESET_DEFAULT_ROUTE)
-  }, [presetValues?.form, presetValues?.selection, presetValues?.route])
+    setRoute(routeFallbackOf(formEntryOf(nextForm), typeof presetValues?.route === 'string' ? presetValues.route : AFK_PRESET_DEFAULT_ROUTE))
+  }, [presetValues?.form, presetValues?.selection, presetValues?.route, forms])
 
   const blockedAll = props.disabled === true
-  const catalog = Array.isArray(forms) ? forms : []
   /** 提交一跳：`on:false` 不带预选；`on:true` 把三组一并递给壳。 */
   const emit = (nextOn, next) => {
     if (typeof onToggle !== 'function') return
@@ -235,9 +318,11 @@ export function AfkSwitchBlock(props) {
     })
   }
   const selectedForm = catalog.find((one) => one?.id === form) ?? null
-  // 体裁这一份骨架支不支持`blueprint`：只读目录下发的 `supports`（⛔ 界面自己拼矩阵）。
-  const supportsBlueprint = selectedForm === null
-    || (Array.isArray(selectedForm.supports?.route) && selectedForm.supports.route.includes('blueprint'))
+  // 这套骨架支持哪几条路线：只读目录下发的 `supports`（⛔ 界面自己拼矩阵）；不选体裁时不限。
+  const supportedRoutes = selectedForm === null
+    ? null
+    : (Array.isArray(selectedForm.supports?.route) ? selectedForm.supports.route : [])
+  const routeSupported = (id) => supportedRoutes === null || supportedRoutes.includes(id)
   const formDescription = form === ''
     ? AFK_PRESET_NO_FORM_NOTE
     : (typeof selectedForm?.lead === 'string' && selectedForm.lead !== '' ? selectedForm.lead : '')
@@ -247,18 +332,18 @@ export function AfkSwitchBlock(props) {
 
   const oneGroup = (key, label, options) => createElement(
     'div',
-    { style: { display: 'flex', gap: 10, alignItems: 'baseline', padding: '5px 0' }, 'data-afk-preset-group': key },
-    createElement('span', { style: { flex: '0 0 44px', fontSize: 12, fontWeight: 600, opacity: 0.85 } }, label),
+    { style: { display: 'flex', gap: TOKENS.space[10], alignItems: 'baseline', padding: `${TOKENS.space[4]}px 0` }, 'data-afk-preset-group': key },
+    createElement('span', { style: { flex: '0 0 44px', fontSize: TOKENS.type.meta, fontWeight: TOKENS.weight.semibold, opacity: TOKENS.opacity.strong } }, label),
     createElement(
       'span',
-      { style: { display: 'flex', flexWrap: 'wrap', gap: '6px 14px' } },
+      { style: { display: 'flex', flexWrap: 'wrap', gap: `${TOKENS.space[6]}px ${TOKENS.space[12]}px` } },
       options.map((option) => createElement(
         'label',
         {
           key: option.id,
           style: {
-            display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12,
-            opacity: option.off === true ? 0.4 : 1,
+            display: 'inline-flex', alignItems: 'center', gap: TOKENS.space[4], fontSize: TOKENS.type.meta,
+            opacity: option.off !== true ? TOKENS.opacity.full : TOKENS.opacity.disabled,
             cursor: option.off === true ? 'not-allowed' : 'pointer',
           },
           title: option.title,
@@ -266,21 +351,30 @@ export function AfkSwitchBlock(props) {
         createElement('input', {
           type: 'radio',
           name: `textbook-afk-preset-${key}`,
+          value: option.id,
           checked: option.value === true,
           disabled: blockedAll || option.off === true,
           title: option.title,
-          style: S.disabled({ margin: 0 }, blockedAll || option.off === true),
+          style: { margin: 0 },
           onChange: () => { if (option.off !== true) option.onPick() },
+          "data-wb": "check",
         }),
         ` ${option.label}`,
+        option.note === undefined
+          ? null
+          : createElement(
+              'span',
+              { style: { fontSize: TOKENS.type.caption, opacity: TOKENS.opacity.muted } },
+              option.note,
+            ),
         option.badge === undefined
           ? null
           : createElement(
               'span',
               {
                 style: {
-                  fontSize: 10, borderRadius: 999, padding: '0 5px',
-                  border: '1px solid var(--dsw-alias-state-warn-secondary)', color: 'var(--dsw-alias-state-warn-secondary)',
+                  fontSize: TOKENS.type.caption, borderRadius: TOKENS.radius.pill, padding: `0 ${TOKENS.space[4]}px`,
+                  border: '1px solid var(--wb-color-warn)', color: 'var(--wb-color-warn)',
                 },
               },
               option.badge,
@@ -291,20 +385,21 @@ export function AfkSwitchBlock(props) {
 
   return createElement(
     'div',
-    { style: { margin: '10px 0 0' }, 'data-afk-switch': '1' },
+    { style: { margin: `${TOKENS.space[10]}px 0 0` }, 'data-afk-switch': '1' },
     createElement(
       'label',
-      { style: { display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, cursor: 'pointer' } },
+      { style: { display: 'flex', gap: TOKENS.space[8], alignItems: 'flex-start', fontSize: TOKENS.type.meta, cursor: 'pointer' } },
       createElement('input', {
         type: 'checkbox',
         checked: open === true,
         disabled: props.disabled === true,
-        style: S.disabled({ marginTop: 3 }, props.disabled === true),
+        style: { marginTop: TOKENS.space[2] },
         onChange: (event) => {
           const checked = event?.target?.checked === true
           setOpen(checked)
           emit(checked, { form, selection, route })
         },
+        "data-wb": "check",
       }),
       createElement('span', null, AFK_SWITCH_LABEL),
     ),
@@ -314,7 +409,7 @@ export function AfkSwitchBlock(props) {
       : createElement(
           'div',
           {
-            style: { margin: '10px 0 0 20px', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, padding: '8px 12px' },
+            style: { margin: `${TOKENS.space[10]}px 0 0 ${TOKENS.space[20]}px`, borderTop: '1px solid var(--wb-color-border-hairline)', padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px` },
             'data-afk-preset-panel': '1',
           },
           oneGroup('form', AFK_PRESET_GROUP_LABELS.form, [
@@ -323,8 +418,8 @@ export function AfkSwitchBlock(props) {
               label: one.label,
               value: form === one.id,
               onPick: () => {
-                // 体裁一换，路线跟着收：这套骨架不支持当前路线时落回人读（与服务端 400 同一份 supports）。
-                const nextRoute = (Array.isArray(one.supports?.route) && !one.supports.route.includes(route)) ? 'human' : route
+                // 体裁一换，路线跟着收：当前路线不被这套骨架支持时落到它支持的路线（见 routeFallbackOf）。
+                const nextRoute = routeFallbackOf(one, route)
                 setForm(one.id)
                 setRoute(nextRoute)
                 emit(true, { form: one.id, selection, route: nextRoute })
@@ -344,15 +439,13 @@ export function AfkSwitchBlock(props) {
             ? null
             : createElement(
                 'p',
-                { style: { margin: '2px 0 0 54px', fontSize: 11, opacity: 0.7 }, 'data-afk-preset-form-note': '1' },
+                { style: { margin: `${TOKENS.space[2]}px 0 0 ${TOKENS.space[24]}px`, fontSize: TOKENS.type.caption, opacity: TOKENS.opacity.muted }, 'data-afk-preset-form-note': '1' },
                 `已选「${formLabel}」：${formDescription}`,
               ),
           oneGroup('selection', AFK_PRESET_GROUP_LABELS.selection, AFK_PRESET_SELECTION_OPTIONS.map((option) => ({
             id: option.id,
             label: option.label,
-            badge: option.badge,
-            off: option.disabled === true,
-            title: option.disabled === true ? '今天还没开放' : undefined,
+            note: option.note,
             value: selection === option.id,
             onPick: () => {
               setSelection(option.id)
@@ -360,12 +453,12 @@ export function AfkSwitchBlock(props) {
             },
           }))),
           oneGroup('route', AFK_PRESET_GROUP_LABELS.route, AFK_PRESET_ROUTE_OPTIONS.map((option) => {
-            const blocked = option.id === 'blueprint' && !supportsBlueprint
+            const blocked = !routeSupported(option.id)
             return {
               id: option.id,
               label: option.label,
               off: blocked,
-              title: blocked ? AFK_PRESET_UNSUPPORTED_ROUTE_NOTE : undefined,
+              title: blocked ? afkUnsupportedRouteNote(supportedRoutes) : undefined,
               value: route === option.id,
               onPick: () => {
                 setRoute(option.id)
@@ -375,7 +468,7 @@ export function AfkSwitchBlock(props) {
           })),
           createElement(
             'p',
-            { style: { margin: '6px 0 0', fontSize: 11, opacity: 0.6 } },
+            { style: { margin: `${TOKENS.space[6]}px 0 0`, fontSize: TOKENS.type.caption, opacity: TOKENS.opacity.subtle } },
             AFK_PRESET_AUTO_TIP,
           ),
         ),
@@ -384,10 +477,10 @@ export function AfkSwitchBlock(props) {
       ? createElement(
           'p',
           {
-            style: { margin: '6px 0 0 20px', fontSize: 11, opacity: 0.75, whiteSpace: 'pre-line' },
+            style: { margin: `${TOKENS.space[6]}px 0 0 ${TOKENS.space[20]}px`, fontSize: TOKENS.type.caption, opacity: TOKENS.opacity.muted, whiteSpace: 'pre-line' },
             'data-afk-consequences': '1',
           },
-          AFK_SWITCH_CONSEQUENCES.map((line) => `⚠️ ${line}`).join('\n'),
+          AFK_SWITCH_CONSEQUENCES.join('\n'),
         )
       : null,
   )
@@ -422,8 +515,8 @@ export function AfkRibbon({ afk, station = null, stationName = null, offReason =
         role: 'status',
         'data-textbook-afk-ribbon': stopped ? 'stopped' : 'running',
         style: {
-          margin: '0 0 8px', padding: '8px 12px', borderRadius: 8, fontSize: 13,
-          background: 'var(--dsw-alias-file-diff-deleted-bg)', border: '1px solid var(--dsw-alias-state-error-primary)',
+          margin: `0 0 ${TOKENS.space[8]}px`, padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px`, borderRadius: TOKENS.radius[8], fontSize: TOKENS.type.body,
+          background: 'var(--wb-color-error-soft)', border: '1px solid var(--wb-color-error)',
         },
       },
       `${afkRibbonText({ station, stopped: true })}：${afkStoppedSentence(offReason)}`,
@@ -436,10 +529,10 @@ export function AfkRibbon({ afk, station = null, stationName = null, offReason =
       role: 'status',
       'data-textbook-afk-ribbon': stopped ? 'stopped' : 'running',
       style: {
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-        margin: '0 0 8px', padding: '8px 12px', borderRadius: 8, fontSize: 13,
-        background: stopped ? 'var(--dsw-alias-file-diff-deleted-bg)' : 'var(--dsw-alias-state-business-tertiary)',
-        border: `1px solid ${stopped ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-state-business-primary)'}`,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: TOKENS.space[12],
+        margin: `0 0 ${TOKENS.space[8]}px`, padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px`, borderRadius: TOKENS.radius[8], fontSize: TOKENS.type.body,
+        background: stopped ? 'var(--wb-color-error-soft)' : 'var(--wb-color-accent-soft)',
+        border: `1px solid ${stopped ? 'var(--wb-color-error)' : 'var(--wb-color-accent)'}`,
       },
     },
     createElement(
@@ -456,8 +549,10 @@ export function AfkRibbon({ afk, station = null, stationName = null, offReason =
         // 两颗键是**同一个动作**的两个出口（`book-set-afk` on:false / on:true），与站 8 那两颗键同形。
         onClick: stopped ? onResume : onStop,
         'data-textbook-afk-action': stopped ? 'resume' : 'stop',
-        style: S.disabled({ cursor: 'pointer', fontSize: 12 }, false),
+        style: { cursor: 'pointer', fontSize: TOKENS.type.meta },
+        "data-wb": "link",
       },
+      createElement(Icon, { name: stopped ? 'play' : 'pause' }),
       stopped ? AFK_RIBBON_RESUME_LABEL : AFK_RIBBON_STOP_LABEL,
     ),
   )

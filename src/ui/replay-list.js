@@ -31,8 +31,10 @@
  * 文件清单正是「新增文件必逃」的成因——那三条闸今天的绿，靠的就是没有那份清单。
  */
 
+import { TOKENS } from "./tokens.js";
 import { createElement } from "react";
 import { S } from "./styles.js";
+import { Icon } from "./icons.js";
 // 事件含义表（emoji / 机器 label）——**机器身份**，不是界面词区：行首与 `cardIcon` 都取它。
 import { EVENT_META } from "../domain-rules.js";
 // 界面用词表：上屏的字一律经它取（当时的取词路径闸门）。
@@ -72,7 +74,7 @@ function cardText(event) {
 			// 按 spec §3·2）：原来这里插 `data.snapshot`——那是账本快照的
 			// **文件名序号**（`过程/存档/<N>.json`，号只增、永不复用），机器账，人拿它做不了什么。
 			// 这一句没有可用的「人读那半」⇒ **不印那个号**（说不清就不印），⛔ 也不印一个「?」占位。
-			return "↩️ 已回退到更早的一份存档";
+			return "已回退到更早的一份存档";
 		case "textbook/source-added": {
 			// ⚠️ **老事件照旧渲染**（老账本里那一行本来就带角色，⛔ 不改写
 			// 老书的历史）；新事件不再带角色（上传那一刻还没有角色）⇒ 没有值时**整块括号不印**，
@@ -81,38 +83,43 @@ function cardText(event) {
 			return `已上传材料：${data.file ?? ""}${role}`;
 		}
 		case "textbook/hint":
-			return `💡 ${data.text ?? ""}`;
-		case "textbook/error":
+			return typeof data.text === "string" && data.text !== ""
+				? data.text
+				: (EVENT_META["textbook/hint"]?.label ?? "提示");
+		case "textbook/error": {
+			const structured = structuredBriefErrorHint(data);
+			if (structured !== null) return `${structured}`;
 			// data.task 是**机器 label**（引擎传的是「设计提案·关卡N」「源探查」这类），
 			// 与《过程记录.md》/播报出口同源，必须过同一层翻译（判定线①；当时复审 M1）。
-			return `⚠️ 出错（${stageLabelHuman(data.task ?? "")}）：${data.message ?? ""}`;
+			return `出错（${stageLabelHuman(data.task ?? "")}）：${data.message ?? ""}`;
+		}
 		case "textbook/quality":
 			return `机器检查：${(data.checks ?? []).filter((c) => c.ok === true).length}/${(data.checks ?? []).length} 项通过`;
 		case "textbook/delivery":
-			return "🎉 交付完成";
+			return "交付完成";
 		case "textbook/stage-start":
-			return `🎯 交给 AI 动手：${stageLabelHuman(data.label ?? data.stage ?? "")}`;
+			return `交给 AI 动手：${stageLabelHuman(data.label ?? data.stage ?? "")}`;
 		case "textbook/progress":
-			return `⏳ ${data.label ?? ""}${data.detail ? `：${data.detail}` : ""}`;
+			return `${typeof data.label === "string" && data.label !== "" ? data.label : (EVENT_META["textbook/progress"]?.label ?? "进度")}${data.detail ? `：${data.detail}` : ""}`;
 		case "textbook/review":
-			return `👀 抽查意见（${data.title ?? `第${data.chapter ?? "?"}章`}）：${data.comment ?? ""}`;
+			return `抽查意见（${data.title ?? `第${data.chapter ?? "?"}章`}）：${data.comment ?? ""}`;
 		case "textbook/ai-report":
 			// （判定三 #10）：界面一律说「检查」，「自查」是机器视角（谁查谁？）。
-			return `🛡️ AI 检查报告：${data.report ?? ""}`;
+			return `AI 检查报告：${data.report ?? ""}`;
 		case "textbook/deep-modify":
 			// （判定三 #3）：`data.segment` 是 seg.key（`gate-1` / `chapter-03`）——机器身份词，
 			// 出口处过 `segmentHuman`（domain-rules 的同一份译法，UI 由 view-rules 再导出）。
-			return `✏️ 定点修改：${segmentHuman(data.segment)}`;
+			return `定点修改：${segmentHuman(data.segment)}`;
 		case "textbook/deep-undo":
-			return `↩️ 撤销定点修改：${segmentHuman(data.segment)}`;
+			return `撤销定点修改：${segmentHuman(data.segment)}`;
 		case "textbook/pattern-added":
-			return `📇 已加自定义模式：${data.name ?? ""}`;
+			return `已加自定义模式：${data.name ?? ""}`;
 		case "textbook/gold-chapter":
-			return `👑 最佳范例章：第 ${data.chapter ?? "?"} 章`;
+			return `最佳范例章：第 ${data.chapter ?? "?"} 章`;
 		case "textbook/chapters-review":
-			return `🔍 章节过目确认（${data.approved === true ? "通过" : "驳回"}）`;
+			return `章节过目确认（${data.approved === true ? "通过" : "驳回"}）`;
 		case "textbook/final-approve":
-			return `✅ 最后检查认可${data.approved === true ? "" : `：${data.note ?? ""}`}`;
+			return `最后检查认可${data.approved === true ? "" : `：${data.note ?? ""}`}`;
 		case "textbook/submit-rejected":
 			// 交工/提审被拒（(d)）：界面上要读得到「交工被拒：<原因>」，
 			// 不能只留 label 一行（这正是用户被「机器报错、AI 说没事」卡住的那条信息）。
@@ -123,19 +130,54 @@ function cardText(event) {
 			// 「此刻在哪一步」，这里再加一个阶段标签只是多一处要跟着改的真相；而且当时铺满的
 			// 20 条拒收里绝大多数 `reason` 本身就带着阶段线索（「范例章审计不合格」「合并前缺跨章
 			// 审计记录」…），少数不带的那几条由展开详情补上。**这不是漏了，是有意的不对称。**
-			return `🚫 交工被拒：${data.reason ?? ""}`;
+			return `交工被拒：${data.reason ?? ""}`;
 		default:
 			// 兜底读 EVENT_META（label/emoji 双端共用）——绝不回落到 raw 机器串。
 			// label 是「机器怎么称呼这件事」，界面仍过一遍词表（关卡/质量门/金标准/终检那几条）。
-			return `${EVENT_META[event.type]?.emoji ?? ""} ${eventHuman(event.type, EVENT_META[event.type]?.label ?? event.type)}`.trim();
+			return eventHuman(event.type, EVENT_META[event.type]?.label ?? event.type);
 	}
 }
 
 function cardIcon(event) {
-	// 「通过/驳回」变体按 data.approved 覆盖基准 emoji（EVENT_META 只放基准）。
+	// 「通过/驳回」变体按 data.approved 取不同图标；其余按事件族取共享 SVG 图标名。
 	if (event.type === "textbook/gate-decision" || event.type === "textbook/outline-decision")
-		return event.data?.approved === true ? "✅" : "↩️";
-	return EVENT_META[event.type]?.emoji ?? "•";
+		return event.data?.approved === true ? "check" : "undo";
+	switch (event.type) {
+		case "textbook/hint":
+			return "info";
+		case "textbook/error":
+		case "textbook/submit-rejected":
+			return "warning";
+		case "textbook/quality":
+		case "textbook/pattern-added":
+			return "settings";
+		case "textbook/delivery":
+		case "textbook/final-approve":
+			return "check";
+		case "textbook/rollback":
+		case "textbook/deep-undo":
+			return "undo";
+		case "textbook/stage-start":
+			return "zap";
+		case "textbook/progress":
+			return "clock";
+		case "textbook/review":
+			return "eye";
+		case "textbook/ai-report":
+			return "shield";
+		case "textbook/deep-modify":
+			return "edit";
+		case "textbook/gold-chapter":
+			return "book";
+		case "textbook/gold-opinion":
+			return "edit";
+		case "textbook/gold-seal":
+			return "check";
+		case "textbook/pattern":
+			return "settings";
+		default:
+			return "info";
+	}
 }
 
 // ── 「之前的过程」回放行：摘要 / 全文 / 重复聚合（P11·P23·P25·P28·P29·P57）──
@@ -250,7 +292,7 @@ export function replayRowSummary(row, ctx = {}) {
 		//（`workflow/actions/chapters.js` 落账时的原话），整句露出来＝这一行自己就说清了
 		// 是机器兜的底；不再另加一句前缀，免得同一行里把「机器兜底」说两遍。
 		case "textbook/error":
-			return clipText(data.message);
+			return clipText(structuredBriefErrorSummary(data) ?? data.message);
 		case "textbook/hint":
 			return clipText(data.text);
 		case "textbook/review":
@@ -310,6 +352,48 @@ const stageWordForEvent = (data) => {
 	return Object.hasOwn(STAGE_HUMAN, raw) ? STAGE_HUMAN[raw] : "";
 };
 
+/** 交办拼装错误里各分段的人话名（机器键只在账本里，⛔ 不直接上屏）。 */
+const BRIEF_ERROR_SEGMENT_HUMAN = Object.freeze({
+	task: "任务段",
+	outputs: "产物段",
+	gateTask: "拍板任务段",
+	promptPack: "提示词包",
+	"promptPack.core": "交办核心",
+});
+
+/** 结构化交办错误（账本那条 `textbook/error`）的公共判据；不是就回 null，走旧文案。 */
+function structuredBriefErrorFields(data) {
+	if (data === null || typeof data !== "object") return null;
+	if (data.code !== "BRIEF_BUDGET_EXCEEDED" && data.code !== "BRIEF_CORE_INVALID") return null;
+	if (typeof data.segment !== "string" || !Number.isFinite(data.actual) || !Number.isFinite(data.limit)) return null;
+	const where = stageWordForEvent(data) || stageLabelHuman(data.task ?? "") || "当前环节";
+	const part = BRIEF_ERROR_SEGMENT_HUMAN[data.segment] ?? "交办正文";
+	const over = Number.isFinite(data.over) ? data.over : Math.max(0, data.actual - data.limit);
+	return { where, part, over };
+}
+
+/** 结构化交办错误的**可操作提示全文**（回放展开／卡片出口；指名环节、哪一段、数值与能怎么改）。 */
+function structuredBriefErrorHint(data) {
+	const fields = structuredBriefErrorFields(data);
+	if (fields === null) return null;
+	const head = data.code === "BRIEF_CORE_INVALID" ? "交办核心不合格" : "交办件超限";
+	const suggestions = Array.isArray(data.suggestions)
+		? data.suggestions.filter((one) => typeof one === "string" && one !== "")
+		: [];
+	const how = suggestions.length > 0
+		? `可以这样减：${suggestions.join("；")}。`
+		: "把这一段改短后再领任务。";
+	return `${head}（${fields.where}）：${fields.part} ${data.actual} 字节，上限 ${data.limit} 字节，超出 ${fields.over} 字节。${how}`;
+}
+
+/** 折叠行的短提示（摘要 60 字上限；完整字段在展开详情里）。 */
+function structuredBriefErrorSummary(data) {
+	const fields = structuredBriefErrorFields(data);
+	if (fields === null) return null;
+	const head = data.code === "BRIEF_CORE_INVALID" ? "交办核心不合格" : "交办件超限";
+	return `${head}（${fields.where}）：${fields.part} ${data.actual} 字节 > ${data.limit}（超 ${fields.over}）；改短这一段`;
+}
+
 /** 展开详情的第一行补上「这一步卡在哪个阶段」——当时的全部落点就是这里。 */
 const withStageWord = (body, data) => {
 	const word = stageWordForEvent(data);
@@ -348,7 +432,7 @@ export function replayRowDetail(row) {
 			// 两处注释）。**印的是人话词、不是机器阶段名**——判据在 `test-wording-invariants.mjs`。
 			return withStageWord(data.reason, data);
 		case "textbook/error":
-			return String(data.message ?? "");
+			return structuredBriefErrorHint(data) ?? String(data.message ?? "");
 		case "textbook/hint":
 			return String(data.text ?? "");
 		case "textbook/review":
@@ -496,7 +580,7 @@ export function ReplayList(props) {
 			createElement(
 				"div",
 				null,
-				createElement("span", null, cardIcon(event)),
+				createElement(Icon, { name: cardIcon(event), style: { marginRight: TOKENS.space[4] } }),
 				" ",
 				// （`event-row-entries/spec.md` 决策 10「名字由客户端出」；
 				// `workbench-transitions/spec.md` 不变量 7「UI 不渲染服务端 label」）：
@@ -523,9 +607,9 @@ export function ReplayList(props) {
 							"span",
 							{
 								style: {
-									marginLeft: "8px",
-									opacity: 0.82,
-									fontSize: "12px",
+									marginLeft: TOKENS.space[8],
+									opacity: TOKENS.opacity.strong,
+									fontSize: TOKENS.type.meta,
 								},
 							},
 							rowSummary,
@@ -544,7 +628,7 @@ export function ReplayList(props) {
 					? createElement(
 							"button",
 							{
-								style: { ...S.smallLink, marginLeft: "10px" },
+								style: { ...S.smallLink, marginLeft: TOKENS.space[10] },
 								onClick: () =>
 									setGateOpen(detailOpen ? null : rowKey),
 								// 悬浮提示只说这颗控件干的那一件事（不变量 12：文案不承诺没有
@@ -554,6 +638,7 @@ export function ReplayList(props) {
 									: isGate
 										? "就地展开这份提案的详情（不打开右栏）"
 										: "就地展开这一条的详情（不打开右栏，也不发动作）",
+								"data-wb": "link",
 							},
 							detailOpen
 								? "▾ 收起"
@@ -587,8 +672,8 @@ export function ReplayList(props) {
 					{
 						style: {
 							float: "right",
-							opacity: 0.6,
-							fontSize: "12px",
+							color: TOKENS.color.text.muted,
+							fontSize: TOKENS.type.meta,
 						},
 					},
 					formatTime(event.time),
@@ -600,20 +685,20 @@ export function ReplayList(props) {
 							"div",
 							{
 								style: {
-									marginTop: "6px",
-									fontSize: "12px",
-									opacity: 0.9,
+									marginTop: TOKENS.space[6],
+									fontSize: TOKENS.type.meta,
+									opacity: TOKENS.opacity.strong,
 								},
 							},
 							createElement(
 								"p",
-								{ style: { margin: "0 0 4px" } },
+								{ style: { margin: `0 0 ${TOKENS.space[4]}px` } },
 								event.data?.summary ?? "",
 							),
 							(event.data?.detail ?? "") !== ""
 								? createElement(
 										"div",
-										{ style: { margin: "4px 0 0" } },
+										{ style: { margin: `${TOKENS.space[4]}px 0 0` } },
 										// 按 spec §3·1／§3·2）：这一份是 AI 交的**提案正文**
 										// （md：`## 标题`／`**加粗**`／`- 列表`），⛔ 不再 `pre-wrap` 逐字吃原文。
 										// 当时已把焦点区关卡卡上的**同一份** `gate.detail` 接进正文出口，这里是
@@ -625,7 +710,7 @@ export function ReplayList(props) {
 					: (event.data?.summary ?? "") !== ""
 						? createElement(
 								"div",
-								{ style: { marginTop: "6px", opacity: 0.85 } },
+								{ style: { marginTop: TOKENS.space[6], opacity: TOKENS.opacity.strong } },
 								event.data.summary,
 							)
 						: null
@@ -640,11 +725,11 @@ export function ReplayList(props) {
 							style: {
 								whiteSpace: "pre-wrap",
 								wordBreak: "break-word",
-								background: "var(--dsw-alias-bg-layer-1)",
-								borderRadius: "6px",
-								padding: "8px",
-								fontSize: "12px",
-								margin: "4px 0 0",
+								background: "var(--wb-color-surface-card)",
+								borderRadius: TOKENS.radius[8],
+								padding: TOKENS.space[8],
+								fontSize: TOKENS.type.meta,
+								margin: `${TOKENS.space[4]}px 0 0`,
 							},
 						},
 						rowFull,

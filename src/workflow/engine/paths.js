@@ -129,9 +129,20 @@ export function writeRegistry(registry, writeFile = writeFileSync) {
 }
 
 
-export function registerProject(projectId, dir) {
+/**
+ * 登记一本书的位置。
+ *
+ * `sessionId` 是**书夹读不出时仍能判断归属**的那一份备份：书夹还在时归属只认书夹内
+ * `meta.session`；书夹目录不在／身份件坏了以后，`meta.session` 读不到，`listProjects`
+ * 只能靠这一格决定「这条不可用信号该给哪个会话」。不传时保留旧值（人搬书、旧调用）。
+ */
+export function registerProject(projectId, dir, sessionId = null) {
   const registry = readRegistry()
-  registry[projectId] = { dir }
+  const previous = registry[projectId]
+  const session = typeof sessionId === 'string' && sessionId !== ''
+    ? sessionId
+    : (typeof previous?.session === 'string' && previous.session !== '' ? previous.session : null)
+  registry[projectId] = session === null ? { dir } : { dir, session }
   writeRegistry(registry)
 }
 
@@ -670,6 +681,38 @@ export function outlinePath(projectId) {
   const contractValue = contractOf(projectDir(projectId))
   const rel = outlineRel(contractValue === 'new' ? 'new' : 'legacy')
   return resolve(workDir(projectId), rel.split('/').pop())
+}
+
+/**
+ * 章节安排**两代落点**（书夹相对路径）：新契约 `工作区/outline.json`、老契约由
+ * `outlineRel('legacy')` 给名字的那一份。
+ *
+ * ⚠️ 这两条是**同一件产物的两代落点**，不是两份东西：新契约书在站 9 写回时，产品自己还会把它
+ * 重写成老名那一份（双写归 ADR-0056 那一族）⇒ 新书的盘上**两份可能都在**。读侧认哪一份由
+ * {@link outlineRelOnDisk} 按盘面定，⛔ 不按扩展名猜「哪一份才是对的」。
+ *
+ * @returns {string[]} 顺序固定：新名在前、老名在后
+ */
+export function outlineRelCandidates() {
+  return [outlineRel('new'), outlineRel('legacy')]
+}
+
+/**
+ * 章节安排在盘上**真实存在**的那一份（书夹相对路径）：新名在盘 ⇒ 新名；否则退回老名（老书照旧）。
+ *
+ * 这是「认契约、不认扩展名」那一半的**唯一判点**（范例章审计矩阵按它对账，见
+ * `actions/chapters.js` 的 `goldAuditFiles`）：同一件产物有两个路径时，判据跟盘走，而不是跟
+ * 本书签名走——签名是用户看不见的，盘上那一份才是审计员真读到的那一份。
+ *
+ * ⚠️ **只读**：不建目录、不碰清单；两份都不在时返回老名（让下游那道「必读文件还没写出来」
+ * 的红照样红，⛔ 不在这一层兜一个「看起来对」的空路径）。
+ *
+ * @param {string} projectId
+ * @returns {string} 形如 `工作区/outline.json`，或老契约那一份的名字
+ */
+export function outlineRelOnDisk(projectId) {
+  const bookRoot = projectDir(projectId)
+  return bookPathExists(bookRoot, outlineRel('new')) ? outlineRel('new') : outlineRel('legacy')
 }
 
 /**

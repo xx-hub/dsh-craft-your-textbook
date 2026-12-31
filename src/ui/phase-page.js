@@ -30,8 +30,10 @@
  * ⚠️ 「回到现在」**不在这一页**（2026-09-22 它长在阶段片「当前阶段」那一格上）——
  * 阶段页里任何换屏动作都不许有。
  */
+import { FONTS, TOKENS } from "./tokens.js";
 import { createElement as h, useEffect, useState } from "react";
 import { S } from "./styles.js";
+import { Icon } from "./icons.js";
 import { checkStateIsNonBlocking, convertedSourceRel } from "../domain-rules.js";
 // 阶段页也有卡头了（屏级问句＋事实句）。字号/间距/颜色只在
 // `card-head.js` 定义一次，本文件⛔ 不就地另写一份；问句字面量仍留在**本文件**（界面用词一处）。
@@ -42,7 +44,12 @@ import { CardHead, CARD_HEAD_QUESTION_STYLE } from "./card-head.js";
 // 阶段 6 的 AI 报告走「摘要〔首〕＋全文〔折〕」，与站 11／交付页
 // **同一份口径**（`aiReportSummary` 是截摘要的唯一出处，⛔ 本文件不另写一份截断逻辑）。
 // 它们是 `event-cards.js` 的 public export（AGENTS.md「Frontend layout」：跨域只走 public exports）。
-import { AI_REPORT_FOLD_SUMMARY, aiReportSummary } from "./event-cards.js";
+import {
+	AI_REPORT_FOLD_SUMMARY,
+	aiReportSummary,
+	CARD_META_STYLE,
+	CARD_META_QUIET_STYLE,
+} from "./event-cards.js";
 import {
 	checkHuman,
 	stepWord,
@@ -58,10 +65,7 @@ import {
 	// 演示书那句提示（与终检认可卡**同一句**）与它的判据。
 	demoQualityChecksNote,
 	isDemoBook,
-	// 「这份检查记录比正文旧」那两句人话（卡上结论 ＋ 阶段页事实句）的**唯一出处**——
-	// 两处说同一件事，措辞不许各拼一套。
-	chapterAuditStaleText,
-	staleChaptersNoteText,
+	bookStateWord,
 } from "./view-rules.js";
 // 「打开这份文件」按钮：此后住中性模块（章节卡也要用它，直接从本文件 import 会成环，
 // 理由见那一件顶部的注释）——本文件原样**再导出**它，当时的导出表面不变。
@@ -131,51 +135,50 @@ const BROWSE_NO_DECISION = "没有要你拍板的事。";
 const BROWSE_DECISION_POINTER = "当时的记录在下面的「▸ 之前的过程」里。";
 
 const P = {
-	head: { display: "flex", alignItems: "baseline", gap: "10px", margin: "0 0 2px" },
+	head: { display: "flex", alignItems: "baseline", gap: TOKENS.space[10], margin: `0 0 ${TOKENS.space[2]}px` },
 	// （spec §2.14 第 5 块）：阶段 5 的「打开」要留在 1280×720 首屏内。行高从默认 1.6
 	// 收到 1.25、intro 下边距与几处小间距各收 2–4px——**字号一个没动**（这是压缩间距，不是换字号档）。
 	// 读数（重跑 `node scripts/gallery.mjs read --screens=manual-phase-page-5-split` 现取；读数档 2026-12-02 起不入库）：
 	// 「打开」y≈683.8、盒底 710.8 < 720；
 	// 旧读数 y≈737.7。
-	headTitle: { fontSize: "16px", fontWeight: 700, lineHeight: 1.25 },
-	intro: { fontSize: "12px", opacity: 0.7, margin: "4px 0 4px" },
-	sectionLabel: { fontSize: "12px", fontWeight: 600, opacity: 0.75, margin: "0 0 6px" },
+	// 一张卡只有一个视觉主角（spec §3.5 规则 1）：屏级问句（CardHead，16 粗）是主角，
+	// 阶段名降为正文一行，不再与问句同档争抢。
+	headTitle: { fontSize: TOKENS.type.body, fontWeight: TOKENS.weight.semibold, lineHeight: TOKENS.leading.tight },
+	intro: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[4]}px` },
+	sectionLabel: { ...CARD_META_STYLE, fontWeight: TOKENS.weight.semibold, margin: `0 0 ${TOKENS.space[6]}px` },
 	// 浏览态四块各自的块名一档——与阶段页的 `sectionLabel` 分开，因为四块是**卡级**
-	// 结构（每块一张卡），不是卡内小标签。字号/颜色仍只在这一处定义。
-	browseBlockTitle: { fontSize: "13px", fontWeight: 600, margin: "0 0 6px" },
-	browseMeta: { fontSize: "12px", opacity: 0.65, margin: "2px 0 0" },
+	// 结构（每块一张卡），不是卡内小标签；它每张卡的唯一主角（16 粗本档），卡内正文降为下一档。
+	browseBlockTitle: { fontSize: TOKENS.type.title, fontWeight: TOKENS.weight.semibold, margin: `0 0 ${TOKENS.space[6]}px` },
+	browseMeta: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[2]}px 0 0` },
 	row: {
 		display: "flex",
 		alignItems: "center",
-		gap: "8px",
-		padding: "7px 10px",
-		borderRadius: "8px",
-		border: "1px solid var(--dsw-alias-border-l2)",
-		marginBottom: "6px",
-		background: "var(--dsw-alias-bg-base)",
-		fontSize: "13px",
+		gap: TOKENS.space[8],
+		padding: `${TOKENS.space[6]}px ${TOKENS.space[10]}px`,
+		borderTop: `1px solid ${TOKENS.color.border.hairline}`,
+		marginBottom: TOKENS.space[6],
+		fontSize: TOKENS.type.body,
 	},
 	kindTag: {
-		fontSize: "12px",
-		padding: "1px 6px",
-		borderRadius: "999px",
-		background: "var(--dsw-alias-bg-skeleton)",
-		opacity: 0.85,
+		padding: `${TOKENS.space[2]}px ${TOKENS.space[6]}px`,
+		borderRadius: TOKENS.radius.pill,
+		background: TOKENS.color.surface.skeleton,
+		...CARD_META_STYLE,
 		whiteSpace: "nowrap",
 	},
-	empty: { fontSize: "12px", opacity: 0.65, margin: "6px 0" },
+	empty: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[6]}px 0` },
 	pre: {
 		whiteSpace: "pre-wrap",
-		margin: "8px 0 0",
-		padding: "8px 10px",
-		borderRadius: "8px",
+		margin: `${TOKENS.space[8]}px 0 0`,
+		padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+		borderRadius: TOKENS.radius[8],
 		// 产物代码块走宿主自己的「代码块底色」语义，不复用通用骨架底色（路线 A；
 		// 取值见 docs/reference/dsh-theme-token-contracts.md §2）。
-		background: "var(--dsw-alias-markdown-code-block)",
-		fontSize: "12px",
+		background: TOKENS.color.surface.chrome,
+		fontSize: TOKENS.type.meta,
 		maxHeight: "260px",
 		overflow: "auto",
-		fontFamily: "inherit",
+		fontFamily: FONTS.code,
 	},
 };
 
@@ -185,7 +188,7 @@ function StepDetailLines(props) {
 	if (lines.length === 0) return null;
 	return h(
 		"div",
-		{ style: { marginTop: "2px" } },
+		{ style: { marginTop: TOKENS.space[2] } },
 		...lines.map((line, index) =>
 			h(
 				"span",
@@ -193,9 +196,8 @@ function StepDetailLines(props) {
 					key: `detail-${index}`,
 					style: {
 						display: "block",
-						fontSize: "12px",
-						lineHeight: "1.35",
-						opacity: 0.72,
+						lineHeight: TOKENS.leading.tight,
+						...CARD_META_QUIET_STYLE,
 					},
 				},
 				line,
@@ -235,9 +237,9 @@ function ArtifactChip(props) {
 	const { item, onOpen } = props;
 	return h(
 		"span",
-		{ style: { display: "inline-flex", alignItems: "center", gap: "6px" } },
+		{ style: { display: "inline-flex", alignItems: "center", gap: TOKENS.space[6] } },
 		h("span", { style: P.kindTag }, item.kind),
-		h("strong", { style: { fontSize: "12px" } }, item.label),
+		h("strong", { style: { ...CARD_META_STYLE, fontWeight: TOKENS.weight.bold } }, item.label),
 		// 「打开」跟在自己那份产物名字后面（不是被推到行尾）：`marginLeft:auto` 是「产物行」
 		// 那种整行只放一颗按钮时的对齐，这里要显式归零。
 		h(OpenArtifactButton, { item, onOpen, style: { marginLeft: 0 } }),
@@ -270,9 +272,9 @@ function StepFileRow(props) {
 				display: "flex",
 				alignItems: "center",
 				flexWrap: "wrap",
-				gap: "8px",
-				marginTop: "4px",
-				fontSize: "12px",
+				gap: TOKENS.space[8],
+				marginTop: TOKENS.space[4],
+				...CARD_META_STYLE,
 			},
 		},
 		h("span", { style: { ...P.sectionLabel, margin: 0 } }, "这一步的文件："),
@@ -318,8 +320,9 @@ function DeepModifyLink(props) {
 				style: { ...S.smallLink, marginTop: 0, marginLeft: "auto" },
 				onClick: () => onOpenKey(row.key),
 				title: "就地改决定并重做下游（不离开这一步）",
+				"data-wb": "link",
 			},
-			"✍️ 定点修改这一步",
+			"定点修改这一步",
 		);
 	}
 	// `row.downstream` 由**模型**从段上的 `seg.downstream`（服务端
@@ -330,24 +333,24 @@ function DeepModifyLink(props) {
 		"div",
 		{
 			style: {
-				marginTop: "8px",
-				borderTop: "1px dashed var(--dsw-alias-border-l2)",
-				paddingTop: "8px",
+				marginTop: TOKENS.space[8],
+				borderTop: `1px dashed ${TOKENS.color.border.hairline}`,
+				paddingTop: TOKENS.space[8],
 				// 展开后的确认框**独占一行**：文件行是 flex，`flexBasis:100%` 让它换行铺满。
 				flexBasis: "100%",
 			},
 		},
-		h("p", { style: { margin: "0 0 6px", fontWeight: 600 } }, `✍️ 定点修改「${row.title}」`),
+		h("p", { style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } }, `定点修改「${row.title}」`),
 		h(
 			"p",
-			{ style: { margin: "0 0 6px", fontSize: "12px", color: "var(--dsw-alias-state-error-primary)" } },
+			{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE, color: TOKENS.color.error } },
 			downstream.length === 0
 				? "影响预告：这一步之后没有下游要重做。"
 				: `影响预告：这一步改了，这些要一起重做：${downstream.join("、")}。`,
 		),
 		h(
 			"p",
-			{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_QUIET_STYLE } },
 			"你的风格线和豁免原样保留；该拍板的步仍会来请你拍板；旧版本会归档留底；最近一次修改，10 分钟内可以一键撤销。",
 		),
 		// 同屏一次只能改一处：说清为什么，别让用户以为是界面坏了。
@@ -356,14 +359,14 @@ function DeepModifyLink(props) {
 		// pendingStage 指回被改段），得等整轮重做跑完、或先 ⏸ 暂停。这里改成能兑现的说法并指路。
 		h(
 			"p",
-			{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.6 } },
-			"一次只改一处：提交后 AI 会先重做这一步；想接着改下一处，等它做完，或先 ⏸ 暂停。",
+			{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_QUIET_STYLE } },
+			"一次只改一处：提交后 AI 会先重做这一步；想接着改下一处，等它做完，或先暂停。",
 		),
 		// （来源：撤销那一条的裁决）：撤销单位＝**最近一次提交**（`lastDeepModify` 只记一条）——在撤销窗内
 		// 再改一处，上一笔的撤销入口就失效了。提交第二笔前先把代价说清（不许等用户撞上才发现）。
 		h(
 			"p",
-			{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.6 } },
+			{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_QUIET_STYLE } },
 			"撤销只覆盖最近一次提交——提交这一处后，上一次的撤销入口会失效。",
 		),
 		h("textarea", {
@@ -371,14 +374,16 @@ function DeepModifyLink(props) {
 			placeholder: "这次要改成什么？写一句（必填）",
 			value: note,
 			onChange: (e) => setNote(e.target.value),
+			"aria-invalid": undefined,
+			"data-wb": "input",
 		}),
 		h(
 			"div",
-			{ style: { marginTop: "8px", display: "flex", gap: "8px" } },
+			{ style: { marginTop: TOKENS.space[8], display: "flex", gap: TOKENS.space[8] } },
 			h(
 				"button",
 				{
-					style: S.disabled(S.bigBtn(false), busy === true || note.trim() === ""),
+					style: S.bigBtn(false),
 					disabled: busy === true || note.trim() === "",
 					onClick: () => {
 						// ⚠️ 定点修改的粒度是**段**（Q9 / ADR-0014）：步比段细，交出去的一律是
@@ -388,10 +393,11 @@ function DeepModifyLink(props) {
 						onOpenKey(null);
 						setNote("");
 					},
+					"data-wb": "btn-primary",
 				},
-				"✍️ 就这么改，重做下游",
+				"就这么改，重做下游",
 			),
-			h("button", { style: S.smallLink, onClick: close }, "取消"),
+			h("button", { style: S.smallLink, onClick: close, "data-wb": "link" }, "取消"),
 		),
 	);
 }
@@ -421,16 +427,16 @@ function StackBody(props) {
 							display: "flex",
 							justifyContent: "space-between",
 							alignItems: "baseline",
-							gap: "10px",
+							gap: TOKENS.space[10],
 						},
 					},
 					// 四态行（抽出、当时接线）：图标 + 步名 + 状态词走全览条清单同一份
 					// 行上的 `row.rowText`，本页不再自己拼一份。
-					h("strong", { style: { fontSize: "13px" } }, row.rowText),
+					h("strong", { style: { fontSize: TOKENS.type.body } }, row.rowText),
 				),
 				h(StepDetailLines, { step: row }),
 				row.decision !== null
-					? h("p", { style: { margin: "6px 0 0", fontSize: "12px" } }, `拍板：${row.decision}`)
+					? h("p", { style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } }, `拍板：${row.decision}`)
 					: null,
 				// （spec §2.13 第 7 块）：文件行压成一行，「定点修改」并进同一行右端。
 				h(StepFileRow, {
@@ -467,13 +473,18 @@ function ChapterAuditSummary(props) {
 	// 闸门读数（服务端随分段下发）：`reason === "stale"` ＝ 这份检查记录审的是**旧稿**。
 	// ⚠️ 界面不自己比时间——旧稿与否是服务端判的（`chapterGateReading` → `chapterAuditReading`）。
 	const gate = props.gate ?? null;
-	const stale = gate !== null && gate.reason === "stale";
-	const label = h("span", { style: { opacity: 0.75 } }, "机器检查结论：");
+	// 检查记录不覆盖当前正文（旧稿／缺失）时**整块不渲染**：审稿界面不再印旧结论、时间、
+	// 「比正文旧」「要重审过才重新算数」；这些账在《过程记录》与机器诊断面可查。
+	const stale =
+		gate !== null &&
+		(gate.reason === "stale" || (gate.reason === "audit" && gate.cause === "stale"));
+	if (stale) return null;
+	const label = h("span", { style: { ...CARD_META_QUIET_STYLE } }, "机器检查结论：");
 	if (summary === null)
 		return h(
 			"div",
-			{ style: { marginTop: "6px" } },
-			h("p", { style: { ...P.sectionLabel, margin: "0 0 2px" } }, "机器检查结论"),
+			{ style: { marginTop: TOKENS.space[6] } },
+			h("p", { style: { ...P.sectionLabel, margin: `0 0 ${TOKENS.space[2]}px` } }, "机器检查结论"),
 			h("p", { style: { ...P.empty, margin: 0 } }, "还没有检查结论。"),
 		);
 
@@ -481,42 +492,31 @@ function ChapterAuditSummary(props) {
 	const issues = Array.isArray(summary.issues) ? summary.issues : [];
 	const issueCount = Number.isSafeInteger(summary.issueCount) ? summary.issueCount : issues.length;
 	const countLabel = passed ? `另有 ${issueCount} 处提醒：` : `卡在 ${issueCount} 处：`;
-	// 过期那一档**不印 ✅/❌**：拿一份审旧稿的结论回答「这一章算不算完」，就是 2026-12-14 那屏
-	// 「步清单说还没完成、卡上说通过了」的病根。改成说清为什么不算、怎么才重新算（口径在
-	// `view-rules.chapterAuditStaleText`，与阶段页的事实句同源）。
-	const conclusion = stale
-		? chapterAuditStaleText(gate)
-		: passed
-			? "✅ 这一章通过了"
-			: "❌ 这一章还没通过";
+	const conclusion = passed ? "这一章通过了" : "这一章还没通过";
 	return h(
 		"div",
-		{ style: { marginTop: "4px" } },
+		{ style: { marginTop: TOKENS.space[4] } },
 		// 结论与标题同一行（省一行；色只落在结论那半句上，标题仍是弱化的标签）。
 		h(
 			"p",
-			{ style: { margin: 0, fontSize: "12px", fontWeight: 600 } },
+			{ style: { margin: 0, ...CARD_META_STYLE, fontWeight: TOKENS.weight.semibold } },
 			label,
 			h(
 				"span",
-				{ style: { color: stale || !passed ? "var(--dsw-alias-state-error-primary)" : "var(--dsw-alias-state-success-primary)" } },
+				{ style: { color: !passed ? TOKENS.color.error : TOKENS.color.success } },
 				conclusion,
 			),
 		),
 		issueCount === 0
 			? h(
 					"p",
-					{ style: { ...P.empty, margin: "2px 0 0" } },
-					stale
-						? "这份检查记录里没有列出卡点。"
-						: passed
-							? "没有卡点。"
-							: "检查记录没有列出具体问题。",
+					{ style: { ...P.empty, margin: `${TOKENS.space[2]}px 0 0` } },
+					passed ? "没有卡点。" : "检查记录没有列出具体问题。",
 				)
 			: issues.length === 0
 				? h(
 						"p",
-						{ style: { margin: "2px 0 0", fontSize: "12px" } },
+						{ style: { margin: `${TOKENS.space[2]}px 0 0`, ...CARD_META_STYLE } },
 						`${countLabel}检查记录没有列出具体问题。`,
 					)
 				: issues.map((issue, index) =>
@@ -524,7 +524,7 @@ function ChapterAuditSummary(props) {
 						"p",
 						{
 							key: `${index}:${issue.text}`,
-							style: { margin: 0, fontSize: "12px" },
+							style: { margin: 0, ...CARD_META_STYLE },
 						},
 						// 条数标签与第一条并排（不再单占一行）：`卡在 2 处：1. …`／`另有 1 处提醒：1. …`。
 						index === 0 ? `${countLabel}${index + 1}. ${issue.text}` : `${index + 1}. ${issue.text}`,
@@ -579,12 +579,12 @@ function BrowseBody(props) {
 			"div",
 			{ style: S.card },
 			h("p", { style: P.browseBlockTitle }, BROWSE_BLOCKS.what),
-			h("strong", { style: { fontSize: "13px" } }, row.rowText),
+			h("strong", { style: { fontSize: TOKENS.type.body } }, row.rowText),
 			h("p", { style: P.browseMeta }, `所属阶段：${phaseName}（第 ${phaseNo} 阶段）`),
-			h("p", { style: { margin: "6px 0 0", fontSize: "12px" } }, intro),
+			h("p", { style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } }, intro),
 			row.sourceNote === null || row.sourceNote === undefined
 				? null
-				: h("p", { style: { ...P.empty, margin: "4px 0 0" } }, row.sourceNote),
+				: h("p", { style: { ...P.empty, margin: `${TOKENS.space[4]}px 0 0` } }, row.sourceNote),
 		),
 		// ② 产出了什么：可打开产物按钮 ＋ 产物事实；没有可打开产物时一句空态。
 		h(
@@ -598,16 +598,16 @@ function BrowseBody(props) {
 						null,
 						h(
 							"div",
-							{ style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" } },
+							{ style: { display: "flex", flexWrap: "wrap", gap: TOKENS.space[8], alignItems: "center" } },
 							...artifacts.map((item) =>
 								h(ArtifactChip, { key: `${item.stepKey ?? ""}::${item.path}`, item, onOpen }),
 							),
 						),
 						row.factText === "" || row.factText === undefined
 							? null
-							: h("p", { style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.72 } }, row.factText),
+							: h("p", { style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } }, row.factText),
 						// 与阶段页同一句「打开」说明；只有这一块真的摆了「打开」才印（⛔ 不在页尾再印一份）。
-						h("p", { style: { ...P.empty, margin: "6px 0 0" } }, OPEN_NOTE),
+						h("p", { style: { ...P.empty, margin: `${TOKENS.space[6]}px 0 0` } }, OPEN_NOTE),
 					),
 		),
 		// ③ 判了什么：章段＝机器检查结论（`ChapterAuditSummary` 与阶段 5 右卡同一份组件）；
@@ -618,7 +618,7 @@ function BrowseBody(props) {
 			h("p", { style: P.browseBlockTitle }, BROWSE_BLOCKS.judged),
 			row.chapter !== null
 				? h(ChapterAuditSummary, { summary: row.auditSummary, gate: row.chapterGate })
-				: h("p", { style: { margin: 0, fontSize: "12px" } }, BROWSE_NO_AUDIT),
+				: h("p", { style: { margin: 0, ...CARD_META_STYLE } }, BROWSE_NO_AUDIT),
 		),
 		// ④ 你定过什么：拍板结论只有关卡/gold 段有（`row.decision`）；其它段指到屏下的过程回放。
 		h(
@@ -626,12 +626,12 @@ function BrowseBody(props) {
 			{ style: S.card },
 			h("p", { style: P.browseBlockTitle }, BROWSE_BLOCKS.decided),
 			row.decision !== null
-				? h("p", { style: { margin: 0, fontSize: "13px" } }, `拍板：${row.decision}`)
+				? h("p", { style: { margin: 0, fontSize: TOKENS.type.body } }, `拍板：${row.decision}`)
 				: h(
 						"div",
 						null,
-						h("p", { style: { margin: 0, fontSize: "12px" } }, BROWSE_NO_DECISION),
-						h("p", { style: { ...P.empty, margin: "4px 0 0" } }, BROWSE_DECISION_POINTER),
+						h("p", { style: { margin: 0, ...CARD_META_STYLE } }, BROWSE_NO_DECISION),
+						h("p", { style: { ...P.empty, margin: `${TOKENS.space[4]}px 0 0` } }, BROWSE_DECISION_POINTER),
 					),
 		),
 		// ⑦ 定点修改这一步（条件＝`row.modify`）；⑧「▸ 之前的过程」由壳接在本页之后，不在这里。
@@ -649,18 +649,34 @@ function SplitBody(props) {
 	const [picked, setPicked] = useState(0);
 	const row = steps[Math.min(picked, steps.length - 1)] ?? null;
 	if (row === null) return null;
+	// 分段键的基础样式（spec §3.5）：`color`／`opacity` 在调用点按选中／未到态
+	// 现算，基础对象本身只留静态 TOKENS 取值（元信息判据只认静态阶梯值，动态拼值判违约）。
+	const segBaseStyle = {
+		display: "block",
+		width: "100%",
+		textAlign: "left",
+		border: "1px solid transparent",
+		// 判据 5：嵌套同心圆角 = 外层 10px − 间距 6px（外框 padding）＝ 4px。
+		// ⚠️ 改外框 padding（下面 `padding: "6px"`）就要同批重算这里。
+		borderRadius: TOKENS.radius[4],
+		padding: `${TOKENS.space[6]}px ${TOKENS.space[8]}px`,
+		margin: `0 0 ${TOKENS.space[2]}px`,
+		fontSize: TOKENS.type.meta,
+		cursor: "pointer",
+		color: TOKENS.color.text.primary,
+	};
 	return h(
 		"div",
-		{ style: { display: "flex", gap: "10px", alignItems: "flex-start" } },
+		{ style: { display: "flex", gap: TOKENS.space[10], alignItems: "flex-start" } },
 		h(
 			"div",
 			{
 				style: {
 					width: "190px",
 					flexShrink: 0,
-					border: "1px solid var(--dsw-alias-border-l2)",
-					borderRadius: "10px",
-					padding: "6px",
+					border: `1px solid ${TOKENS.color.border.hairline}`,
+					borderRadius: TOKENS.radius[10],
+					padding: TOKENS.space[6],
 					maxHeight: "360px",
 					overflowY: "auto",
 				},
@@ -671,23 +687,14 @@ function SplitBody(props) {
 					{
 						key: item.key,
 						style: {
-							display: "block",
-							width: "100%",
-							textAlign: "left",
-							border: "1px solid transparent",
-							// 判据 5：嵌套同心圆角 = 外层 10px − 间距 6px（外框 padding）＝ 4px。
-							// ⚠️ 改外框 padding（上面 `padding: "6px"`）就要同批重算这里。
-							borderRadius: "4px",
-							padding: "6px 8px",
-							margin: "0 0 2px",
-							fontSize: "12px",
-							cursor: "pointer",
-							color: "inherit",
+							...segBaseStyle,
 							background:
-								index === picked ? "var(--dsw-alias-state-business-tertiary)" : "transparent",
-							opacity: item.status === "pending" ? 0.55 : 1,
+								index === picked ? TOKENS.color.accentSoft : "transparent",
+							opacity: item.status === "pending" ? TOKENS.opacity.subtle : TOKENS.opacity.full,
 						},
 						onClick: () => setPicked(index),
+						"data-selected": index === picked ? "1" : undefined,
+						"data-wb": "seg",
 					},
 					// 四态行（候选 06 收进模型）：左栏一行一步，与全览条清单同一份 `row.rowText`。
 					item.rowText,
@@ -698,7 +705,7 @@ function SplitBody(props) {
 			"div",
 			// （spec §2.14 第 5 块）：「打开」必须在 1280×720 首屏内（旧读数 y≈737.7 掉出）。
 			// 文件行压成一行是主要手段，右卡的内边距再收一点（12px → 8px）。
-			{ style: { ...S.card, flex: 1, marginBottom: 0, padding: "8px 12px" } },
+			{ style: { ...S.card, flex: 1, marginBottom: 0, padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px` } },
 			h(
 				"div",
 				{
@@ -706,15 +713,15 @@ function SplitBody(props) {
 						display: "flex",
 						justifyContent: "space-between",
 						alignItems: "baseline",
-						gap: "10px",
+						gap: TOKENS.space[10],
 					},
 				},
 				// 右栏那一行（四态行，与全览条同一份）：状态词在行文里，不再另起一格。
-				h("strong", { style: { fontSize: "13px" } }, row.rowText),
+				h("strong", { style: { fontSize: TOKENS.type.body } }, row.rowText),
 			),
 			h(StepDetailLines, { step: row }),
 			row.decision !== null
-				? h("p", { style: { margin: "6px 0 0", fontSize: "12px" } }, `拍板：${row.decision}`)
+				? h("p", { style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } }, `拍板：${row.decision}`)
 				: null,
 			row.chapter !== null
 				? h(ChapterAuditSummary, { summary: row.auditSummary, gate: row.chapterGate })
@@ -780,8 +787,10 @@ function MaterialsBody(props) {
 	/**
 	 * 一行材料上的**入口**（`ADR-0029`）：
 	 *   - 「打开原件」：**非 PDF** 的原件给（`ADR-0011` 决策 2 的**按格式例外**，不是推翻它——
-	 *     照片的原件就是最好的核对对象，而 14 种格式里 9 种转换质量未标定）。判据读
-	 *     `originalPreviewOpenable`（`family` 派生），**不在这层判后缀**；
+	 *     照片的原件就是最好的核对对象，而 14 种云端格式里 9 种转换质量未标定；`ADR-0077`
+	 *     把判据面扩到本地转换格式 epub／html／htm／xhtml）。判据读
+	 *     `originalPreviewOpenable`（`MATERIAL_FORMATS` 与 `LOCAL_CONVERT_FORMATS` 的 `family` 派生），
+	 *     **不在这层判后缀**；直读格式 md／markdown／txt 仍不给原件入口（两份同字节）；
 	 *   - 「打开」：转换稿那一份（当时的行的形状＝[名字] + [打开]，文案一个字不动）。
 	 *
 	 * ⚠️ **两个入口都是纯导航**（承 `ADR-0010` 决策 1/6）：点一下只把工作区相对路径交给
@@ -820,7 +829,7 @@ function MaterialsBody(props) {
 			? null
 			: h(
 					"div",
-					{ style: { display: "flex", gap: "8px", alignItems: "center", marginLeft: "auto" } },
+					{ style: { display: "flex", gap: TOKENS.space[8], alignItems: "center", marginLeft: "auto" } },
 					...buttons,
 				);
 	};
@@ -834,7 +843,7 @@ function MaterialsBody(props) {
 					display: "flex",
 					justifyContent: "space-between",
 					alignItems: "baseline",
-					gap: "10px",
+					gap: TOKENS.space[10],
 				},
 			},
 			// 四态行（候选 06）：材料准备那一步的名字与四态词吃行上算好的 `rowText`。
@@ -843,22 +852,22 @@ function MaterialsBody(props) {
 			// 那一步，它的 `title` 就是 `PHASE_UI[1]`。留兜底只为不崩，词一律从表里取。
 			h(
 				"strong",
-				{ style: { fontSize: "13px" } },
+				{ style: { fontSize: TOKENS.type.body } },
 				step === null || step === undefined ? (PHASE_UI[1] ?? "") : step.rowText,
 			),
 		),
 		conversionText !== null
 			? h(
 					"p",
-					{ style: { margin: "6px 0 0", fontSize: "12px" } },
-					`🤖 ${conversionText}`,
+					{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
+					conversionText,
 				)
 			: null,
 		sources.length === 0
-			? h("p", { style: { margin: "6px 0 0", fontSize: "13px" } }, "还没有上传材料。")
+			? h("p", { style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } }, "还没有上传材料。")
 			: h(
 					"div",
-					{ style: { marginTop: "6px" } },
+					{ style: { marginTop: TOKENS.space[6] } },
 					...sources.map((source) => {
 						const role = roleOf(source);
 						return h(
@@ -867,15 +876,16 @@ function MaterialsBody(props) {
 								key: source.file,
 								style: {
 									display: "flex",
-									gap: "8px",
+									gap: TOKENS.space[8],
 									alignItems: "center",
-									padding: "5px 0",
+									padding: `${TOKENS.space[4]}px 0`,
 								},
 							},
 							h(
 								"span",
-								{ style: { flex: 1, fontSize: "13px", wordBreak: "break-all" } },
-								`${convertedIcon(source)} ${source.file}${role === null ? "" : `（${role}）`}`,
+								{ style: { flex: 1, fontSize: TOKENS.type.body, wordBreak: "break-all", display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+								h(Icon, { name: convertedIcon(source) }),
+								h("span", null, `${source.file}${role === null ? "" : `（${role}）`}`),
 							),
 							entriesFor(source),
 						);
@@ -891,7 +901,7 @@ function MaterialsBody(props) {
 					"p",
 					{
 						key: `gap-${source.file}`,
-						style: { margin: "6px 0 0", fontSize: "12px" },
+						style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE },
 					},
 					`${source.file}：这一份没转成，这本书暂时缺它；到「材料准备」那一步补传或删掉它。`,
 				),
@@ -909,7 +919,7 @@ export function KnowledgeMapBlock(props) {
 		return h(
 			"div",
 			{ style: S.card },
-			h("p", { style: { margin: 0, fontSize: "12px", opacity: 0.7 } }, "还没有挑重点的结果。"),
+			h("p", { style: { margin: 0, ...CARD_META_QUIET_STYLE } }, "还没有挑重点的结果。"),
 		);
 	// 机器产物（原始 JSON）折成人读清单（F38）：解析失败/无内容时回退原文（不假装读懂了）。
 	// ⚠️ 这里的折叠**只管形状**，措辞归这个折叠自己——源探查确认卡读同一份 JSON、用它自己的
@@ -921,11 +931,11 @@ export function KnowledgeMapBlock(props) {
 		{ style: S.card },
 		h(
 			"div",
-			{ style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
-			h("strong", { style: { fontSize: "13px" } }, "AI 挑出来的重点"),
+			{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10], flexWrap: "wrap" } },
+			h("strong", { style: { fontSize: TOKENS.type.body } }, "AI 挑出来的重点"),
 			h(
 				"button",
-				{ style: S.smallLink, onClick: () => setOpen((v) => !v) },
+				{ style: S.smallLink, onClick: () => setOpen((v) => !v), "data-wb": "link" },
 				open ? "收起" : "展开看清单",
 			),
 			// 老书那颗「补一份知识点图」的键——**与抬头同一行**
@@ -969,7 +979,7 @@ export function OutlineBlock(props) {
 		return h(
 			"div",
 			{ style: S.card },
-			h("p", { style: { margin: 0, fontSize: "12px", opacity: 0.7 } }, "还没有章节安排。"),
+			h("p", { style: { margin: 0, ...CARD_META_QUIET_STYLE } }, "还没有章节安排。"),
 		);
 	// 机器产物（原始 JSON）折成人读清单：与知识地图同一条路（同一个中性模块里的 `foldOutline`）——
 	// 解析失败/无内容时回退原文（不假装读懂了）。`工作区/outline.md` 判 `'inline'` 不开右栏
@@ -993,11 +1003,11 @@ export function OutlineBlock(props) {
 		{ style: S.card },
 		h(
 			"div",
-			{ style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
-			h("strong", { style: { fontSize: "13px" } }, "章节安排"),
+			{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10], flexWrap: "wrap" } },
+			h("strong", { style: { fontSize: TOKENS.type.body } }, "章节安排"),
 			h(
 				"button",
-				{ style: S.smallLink, onClick: () => setOpen((v) => !v) },
+				{ style: S.smallLink, onClick: () => setOpen((v) => !v), "data-wb": "link" },
 				open ? "收起" : "展开看清单",
 			),
 		),
@@ -1022,13 +1032,13 @@ export function GoldBlock(props) {
 		{ style: S.card },
 		h(
 			"div",
-			{ style: { display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" } },
-			h("strong", { style: { fontSize: "13px" } }, "这一章的稿子"),
+			{ style: { display: "flex", alignItems: "baseline", gap: TOKENS.space[10], flexWrap: "wrap" } },
+			h("strong", { style: { fontSize: TOKENS.type.body } }, "这一章的稿子"),
 			h(
 				"span",
-				{ style: { fontSize: "12px", opacity: 0.75 } },
+				{ style: { ...CARD_META_QUIET_STYLE } },
 				sealed !== null
-					? `✅ 已定稿（第 ${sealed.version ?? "?"} 稿）`
+					? `已定稿（第 ${sealed.version ?? "?"} 稿）`
 					: revising
 						? `我正在做：改第 ${props.goldDraftVersion ?? 1} 稿，改完就请你过目`
 						: `现在是第 ${props.goldDraftVersion ?? 1} 稿，等你过目`,
@@ -1038,14 +1048,14 @@ export function GoldBlock(props) {
 			? null
 			: h(
 					"div",
-					{ style: { marginTop: "8px" } },
+					{ style: { marginTop: TOKENS.space[8] } },
 					h("p", { style: P.sectionLabel }, "旧稿："),
 					...drafts.map((draft) =>
 						h(
 							"div",
 							{ key: draft.path, style: P.row },
 							h("span", { style: P.kindTag }, "旧稿"),
-							h("strong", { style: { fontSize: "13px" } }, `第 ${draft.version} 稿`),
+							h("strong", { style: { ...CARD_META_STYLE, fontWeight: TOKENS.weight.semibold } }, `第 ${draft.version} 稿`),
 							h(OpenArtifactButton, { item: draft, onOpen: props.onOpen }),
 						),
 					),
@@ -1073,12 +1083,12 @@ function checkStateOf(check) {
 
 /** 那一档的图标（与 `checkStateOf` 同序；⛔ 别在行里另写一串三元）。 */
 const CHECK_STATE_ICON = Object.freeze({
-	skipped: "⏭",
-	"not-applicable": "➖",
-	"not-checked": "❔",
-	failed: "❌",
-	warned: "⚠️",
-	passed: "✅",
+	skipped: "skip",
+	"not-applicable": "minus",
+	"not-checked": "help",
+	failed: "error",
+	warned: "warning",
+	passed: "check",
 });
 
 /**
@@ -1101,6 +1111,7 @@ const CHECK_STATE_ICON = Object.freeze({
  */
 export function FinalChecksBlock(props) {
 	const checks = props.checks ?? [];
+	const bookStateWordText = bookStateWord(props.bookState ?? null);
 	const report =
 		typeof props.aiReport === "string" && props.aiReport !== "" ? props.aiReport : null;
 	const counts = { passed: 0, skipped: 0, "not-applicable": 0, "not-checked": 0, failed: 0, warned: 0 };
@@ -1115,57 +1126,65 @@ export function FinalChecksBlock(props) {
 					const state = checkStateOf(check);
 					return h(
 						"div",
-						{ key: check.name, style: { fontSize: "12px", padding: "2px 0" } },
+						{ key: check.name, style: { ...CARD_META_STYLE, padding: `${TOKENS.space[2]}px 0` } },
 						// 加 ❌——真门槛（如重复标题）失败时不能再显示成 ⚠️ 那种"提示"，
 						// 与「拦交付」自相矛盾；⚠️ 仍留给第三态（`ok:true + warn:true`，只提示不拦）。
 						// `state:'not-checked'`（没有口径、未检查）用 ❔，
 						// ⛔ 不许渲染成 ❌ 也不许渲染成 ✅——它既不是失败、也不是通过。
-						`${CHECK_STATE_ICON[state]} ${checkHuman(check.name)}${state === "skipped" ? "（已跳过，未验，不拦交付）" : state === "not-checked" ? (check.state === "not-rechecked" ? "（未重跑，未检查，不算通过）" : "（未检查，没有口径，不算通过）") : check.note ? `（${check.note}）` : ""}`,
+						h(Icon, { name: CHECK_STATE_ICON[state], style: { marginRight: TOKENS.space[4] } }),
+						`${checkHuman(check.name)}${state === "skipped" ? "（已跳过，未验，不拦交付）" : state === "not-checked" ? (check.state === "not-rechecked" ? "（未重跑，未检查，不算通过）" : "（未检查，没有口径，不算通过）") : check.note ? `（${check.note}）` : ""}`,
 					);
 				});
 	const aiSummary = aiReportSummary(report);
 	return h(
 		"div",
 		{ style: S.card },
-		h("strong", { style: { fontSize: "13px" } }, "机器逐项检查"),
+		bookStateWordText !== null
+			? h(
+					"p",
+					{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
+					`成书：${bookStateWordText}`,
+				)
+			: null,
+		h("strong", { style: { fontSize: TOKENS.type.body } }, "机器逐项检查"),
 		props.demo === true
 			? h(
 					"p",
-					{ style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.75 } },
+					{ style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 					demoQualityChecksNote(checks),
 				)
 			: null,
 		folded
 			? h(
 					"details",
-					{ style: { margin: "6px 0 0" } },
+					{ style: { margin: `${TOKENS.space[6]}px 0 0` } },
 					h(
 						"summary",
-						{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.85 } },
+						{ style: { cursor: "pointer", ...CARD_META_STYLE } },
 						foldSummary,
 					),
-					h("div", { style: { marginTop: "6px" } }, ...rows),
+					h("div", { style: { marginTop: TOKENS.space[6] } }, ...rows),
 				)
-			: h("div", { style: { marginTop: "6px" } }, ...rows),
+			: h("div", { style: { marginTop: TOKENS.space[6] } }, ...rows),
 		report !== null
 			? h(
 					"div",
-					{ style: { marginTop: "10px" } },
+					{ style: { marginTop: TOKENS.space[10] } },
 					// （判定三 #10）：界面一律说「检查」——「自查」是机器视角（谁查谁？）。
-					h("p", { style: { ...P.sectionLabel, margin: "0 0 4px" } }, "AI 检查报告"),
+					h("p", { style: { ...P.sectionLabel, margin: `0 0 ${TOKENS.space[4]}px` } }, "AI 检查报告"),
 					aiSummary === null
 						? null
-						: h("p", { style: { margin: 0, fontSize: "12px", opacity: 0.85 } }, aiSummary),
+						: h("p", { style: { margin: 0, ...CARD_META_STYLE } }, aiSummary),
 					// 全文〔折〕：与站 11 同一句折叠口（`AI_REPORT_FOLD_SUMMARY`）。
 					h(
 						"details",
-						{ style: { margin: "4px 0 0" } },
+						{ style: { margin: `${TOKENS.space[4]}px 0 0` } },
 						h(
 							"summary",
-							{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.75 } },
+							{ style: { cursor: "pointer", ...CARD_META_QUIET_STYLE } },
 							AI_REPORT_FOLD_SUMMARY,
 						),
-						h("p", { style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.85 } }, report),
+						h("p", { style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_STYLE } }, report),
 					),
 				)
 			: null,
@@ -1187,15 +1206,16 @@ export function FinalChecksBlock(props) {
 function UndoButton(props) {
 	return h(
 		"div",
-		{ style: { marginTop: "10px" } },
+		{ style: { marginTop: TOKENS.space[10] } },
 		h(
 			"button",
 			{
-				style: S.disabled({ ...S.smallLink, textDecoration: "none" }, props.busy === true),
+				style: { ...S.smallLink, textDecoration: "none" },
 				disabled: props.busy === true,
 				onClick: () => props.onDeepUndo?.(),
+				"data-wb": "link",
 			},
-			"↩️ 撤销刚才的定点修改（10 分钟内）",
+			"撤销刚才的定点修改（10 分钟内）",
 		),
 	);
 }
@@ -1382,25 +1402,12 @@ export function PhasePage(props) {
 	//   · 阶段 2–6：步数按**步**（不是分段），份数按路径去重（`uniqueFileCount`），不把一章正文数三遍；
 	//   · 阶段 1：这一页的「产出了什么」＝传了几份、转成功几份（步数对它没有意义，旧形态也不印）。
 	//
-	// ⚠️ **因「检查记录过期」没完成的章要单独点一句**：
-	// 数字本来就是闸门口径下的真话（真书 `book-mxle087e` 那一屏 7/37 是对的），缺的是「卡在哪」——
-	// 用户看到的是一个偏小的数，于是读成「界面与当前状态不符」。⛔ 不是把数字改大：
-	// 那会把闸门的账翻掉。章数按**章号去重**（章内三步共用一段，不去重会数成三倍），
-	// 读的是服务端下发的 `row.chapterGate`，界面不自己比文件时间。
-	const staleChapterCount = (() => {
-		const numbers = new Set();
-		for (const row of steps) {
-			if (row?.chapterGate?.reason !== "stale") continue;
-			if (Number.isSafeInteger(row.chapter)) numbers.add(row.chapter);
-		}
-		return numbers.size;
-	})();
 	const materialSources = meta?.sources ?? [];
 	const facts =
 		phase === 1
 			? `已传 ${materialSources.length} 份材料，转换成功 ${okMaterialShards(materialSources).length} 份。`
 			: steps.length > 0
-				? `${doneSteps}/${steps.length} 步已完成，${fileCount} 份文件。${staleChapterCount > 0 ? staleChaptersNoteText(staleChapterCount) : ""}`
+				? `${doneSteps}/${steps.length} 步已完成，${fileCount} 份文件。`
 				: stepWord(phase < currentPhase ? "done" : "pending");
 
 	const head = h(
@@ -1484,6 +1491,7 @@ export function PhasePage(props) {
 				key: "checks",
 				checks: props.checks,
 				aiReport: props.aiReport,
+				bookState: meta?.checking?.bookState ?? null,
 				// 演示与否只有 `meta.demo` 一个来源（`card-view.js` 的
 				// 契约里 `meta` 早就在 `fromBook` 里），**不**拿检查条数去猜。
 				demo: isDemoBook(meta),
@@ -1541,14 +1549,14 @@ export function PhasePage(props) {
 		...extras,
 		body,
 		hasOpenButton
-			? h("p", { style: { ...P.empty, margin: "8px 0 0" } }, OPEN_NOTE)
+			? h("p", { style: { ...P.empty, margin: `${TOKENS.space[8]}px 0 0` } }, OPEN_NOTE)
 			: null,
 		// 撤销点保留在**页面最底**（spec §2.13 第 9 块；裁决 §7.12 Q8「保持最底」）。
 		undoable ? h(UndoButton, { onDeepUndo: props.onDeepUndo, busy: props.busy }) : null,
 		undoClosed
 			? h(
 					"p",
-					{ style: { marginTop: "10px", marginBottom: 0, fontSize: "12px", opacity: 0.85 } },
+					{ style: { marginTop: TOKENS.space[10], marginBottom: 0, ...CARD_META_STYLE } },
 					"这一步已经开始重做，撤销已关闭",
 				)
 			: null,

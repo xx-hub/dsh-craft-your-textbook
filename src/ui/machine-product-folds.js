@@ -154,7 +154,7 @@ export function foldKnowledgeMap(text) {
 	const lines = [];
 	const { chapters, kps, methods, materials } = km;
 	if (chapters.length > 0) {
-		lines.push(`📚 章节建议（${chapters.length} 章）`);
+		lines.push(`章节建议（${chapters.length} 章）`);
 		chapters.forEach((chapter, index) => {
 			const title = String(chapter?.title ?? "").trim();
 			const src = String(chapter?.source ?? "").trim();
@@ -163,7 +163,7 @@ export function foldKnowledgeMap(text) {
 		lines.push("");
 	}
 	if (kps.length > 0) {
-		lines.push(`🎯 知识点清单（${kps.length} 个）`);
+		lines.push(`知识点清单（${kps.length} 个）`);
 		for (const point of kps) {
 			const title = String(point?.title ?? "").trim();
 			if (title === "") continue;
@@ -176,7 +176,7 @@ export function foldKnowledgeMap(text) {
 		lines.push("");
 	}
 	if (methods.length > 0) {
-		lines.push(`🧭 教法（${methods.length} 条）`);
+		lines.push(`教法（${methods.length} 条）`);
 		for (const method of methods) {
 			const title = String(method?.title ?? "").trim();
 			if (title === "") continue;
@@ -187,7 +187,7 @@ export function foldKnowledgeMap(text) {
 		lines.push("");
 	}
 	if (materials.length > 0) {
-		lines.push(`📄 材料小节（${materials.length} 份）`);
+		lines.push(`材料小节（${materials.length} 份）`);
 		materials.forEach((material, index) => {
 			const title = String(material?.title ?? "").trim();
 			const sections = Array.isArray(material?.sections)
@@ -337,7 +337,7 @@ export function foldOutline(text, coverage) {
 	if (data === null || typeof data !== "object") return null;
 	const chapters = Array.isArray(data.chapters) ? data.chapters : [];
 	if (chapters.length === 0) return null;
-	const lines = [`📐 章节安排（${chapters.length} 章）`];
+	const lines = [`章节安排（${chapters.length} 章）`];
 	// 逐章那两行的口径**只从 `chapterCoverageRows` 来**（⛔ 不在这里另算一遍）。
 	// `coverage === null`（没传第二参数）⇒ `rows` 是 `null`，下面一个字都不多印：老屏逐字不变。
 	const context = coverageContextOf(coverage);

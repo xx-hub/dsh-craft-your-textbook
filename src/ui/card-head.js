@@ -34,34 +34,35 @@
  * ⚠️ 只定义展示：本文件不发动作、不读状态，也**不**进 `decisionOf`（那是 8 个决策站既有问句的
  * 唯一出口；屏级问句——站 0、站 1、交付——不属于它）。
  */
+import { TOKENS } from "./tokens.js";
 import { createElement } from "react";
 
 /** 问句那一行（卡标题那一档）。⛔ 各卡不要就地另写一份字号/颜色。 */
 export const CARD_HEAD_QUESTION_STYLE = Object.freeze({
-	fontSize: "16px",
-	fontWeight: 700,
-	lineHeight: 1.35,
+	fontSize: TOKENS.type.title,
+	fontWeight: TOKENS.weight.bold,
+	lineHeight: TOKENS.leading.tight,
 });
 
 /** 事实句那一行。⛔ 各卡不要就地另写一份字号/颜色。 */
 export const CARD_HEAD_FACT_STYLE = Object.freeze({
-	margin: "4px 0 0",
-	fontSize: "12px",
-	opacity: 0.8,
+	margin: `${TOKENS.space[4]}px 0 0`,
+	fontSize: TOKENS.type.meta,
+	opacity: TOKENS.opacity.strong,
 });
 
 /** 自动跑那一行：比事实句再轻一档（斜体？不——用同字号 ＋ 更淡 ＋ 前置一条竖线）。 */
 export const CARD_HEAD_TRACE_STYLE = Object.freeze({
-	margin: "4px 0 0",
-	fontSize: "11px",
-	opacity: 0.85,
+	margin: `${TOKENS.space[4]}px 0 0`,
+	fontSize: TOKENS.type.caption,
+	opacity: TOKENS.opacity.strong,
 });
 
 /** 卡头整行：与卡身之间一条虚线，把「这一屏要定什么」与「具体控件」分开。 */
 export const CARD_HEAD_ROW_STYLE = Object.freeze({
-	margin: "0 0 10px",
-	paddingBottom: "8px",
-	borderBottom: "1px dashed var(--dsw-alias-border-l2)",
+	margin: `0 0 ${TOKENS.space[10]}px`,
+	paddingBottom: TOKENS.space[8],
+	borderBottom: "1px dashed var(--wb-color-border-hairline)",
 });
 
 export function CardHead(props) {

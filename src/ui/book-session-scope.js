@@ -51,6 +51,7 @@ import { shouldForceBackToNow } from "./rules.js";
 // 一份，跨域协作走 public export）。⚠️ 这里只共用**判据**，数据源仍是自己这份 `events` prop。
 // `gateWaitsForHuman` 同一条纪律：关卡「真在等人类拍板吗」只此一处判，⛔ 本文件不手写第二份。
 import { lastEventOfType, gateWaitsForHuman } from "./view-rules.js";
+import { DEFAULT_SHELL_ENTRY } from "./shell-route.js";
 
 // 空值必须是**模块级同一个引用**：每帧新建空数组会让下面两条 effect 白跑。
 const NO_SUGGESTIONS = Object.freeze([]);
@@ -60,6 +61,8 @@ const NO_EVENTS = Object.freeze([]);
 
 export function BookSessionScope({ children, uiRef = null, meta = null, gate = null, events = NO_EVENTS }) {
 	// ── 书级 UI state（ADR-0021 决策 9）─────────────────────────────────────
+	// 新壳的三个入口；换书／切会话时回到默认落点「现在」。
+	const [entry, setEntry] = useState(DEFAULT_SHELL_ENTRY);
 	// 「正在看哪一页阶段」（null＝「现在」）与「在看哪一步」是两件事，**都**是书级：
 	// 阶段片是导航面，点一格＝去那一步的页面；点「当前阶段」那一格＝回到现在。
 	const [viewPhase, setViewPhase] = useState(null);
@@ -115,6 +118,7 @@ export function BookSessionScope({ children, uiRef = null, meta = null, gate = n
 	// 被 React 直接丢弃，落不进新身份（用户故事 15 / 16）。
 	const commands = useMemo(
 		() => ({
+			setEntry,
 			setViewPhase,
 			setBrowsing,
 			setShowHistory,
@@ -181,12 +185,13 @@ export function BookSessionScope({ children, uiRef = null, meta = null, gate = n
 		const awaiting =
 			(typeof st === "string" && st.startsWith("awaiting-")) ||
 			gateWaitsForHuman(gate);
-		if (shouldForceBackToNow(awaitingSeenRef.current, awaiting, browsing !== null)) {
+		if (shouldForceBackToNow(awaitingSeenRef.current, awaiting, entry !== DEFAULT_SHELL_ENTRY)) {
+			setEntry(DEFAULT_SHELL_ENTRY);
 			setBrowsing(null);
 			setAwaitBanner(true);
 		}
 		awaitingSeenRef.current = awaiting;
-	}, [meta?.status, browsing, gate]);
+	}, [meta?.status, entry, gate]);
 
 	// 自动跟随（方案 A）：浏览历史时 AI 出了「新」progress 事件 → 顶部滑入「AI 正在干活--点此跳过去」。
 	// 新 = seq 大于开始浏览那一刻记住的进度序号（progressSeqRef），避免一进历史就把旧进展翻出来。
@@ -202,6 +207,7 @@ export function BookSessionScope({ children, uiRef = null, meta = null, gate = n
 
 	const ui = {
 		...commands,
+		entry,
 		viewPhase,
 		browsing,
 		showHistory,

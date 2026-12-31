@@ -208,7 +208,7 @@ export function layerBadge(layer) {
 	if (layer?.state !== "not-published") return null;
 	const version = layer.version === null ? "" : ` v${layer.version}`;
 	return Object.freeze({
-		label: `🧪 开发版${version}，改仓里立刻生效`,
+		label: `开发版${version}，改仓里立刻生效`,
 		hint: `你验的不是用户装到的那一份发布版（${layer.packageName}${layer.version === null ? "" : ` v${layer.version}`}）。`,
 		packageName: layer.packageName,
 	});

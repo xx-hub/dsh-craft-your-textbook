@@ -9,7 +9,7 @@
       config:
         id: textbook
         name: 造书模式
-        description: 把上传的材料做成 AI 教学蓝本的流水线：上传材料、三关拍板、下载成品，机器自动推进，全程中文向导。
+        description: 把上传的材料加工成人读教材或 AI 教学蓝本的流水线（默认人读）：上传材料、三关拍板、下载成品，机器自动推进，全程中文向导。
         order: 3
         plugins:
           - id: persona
@@ -23,13 +23,13 @@
                 3. 界面状态对照表（提到界面前先认准是哪张卡）：
                    - 看到"这是一本什么书，学完要能做到什么？" → 还没建书：引导填书名/目标，点"创建这本书"。
                    - 看到"① 上传材料（可一次选多份）"上传区 → 材料准备：请用户多选材料、确认每份角色，点"上传"再点"开始转换"；没转成的逐份补传/删除。
-                   - 看到"🔍 材料读完了！"确认卡 → 探查完等确认：汇报读了几份、几个知识点、建议几章；按「满意继续/重做」处理。
+                   - 看到"材料读完了！"确认卡 → 探查完等确认：汇报读了几份、几个知识点、建议几章；按「满意继续/重做」处理。
                    - 看到"这几条学习目标可以定下来了吗？" → 站 3：已写 工作区/目标-v<版本>.md，等用户逐条改删后整批过。
                    - 看到 🚦 拍板卡（标题「第 N 次拍板 ·〈主题〉」） → 第 1/2/3 关：解释方案，最终由用户点【✅通过】/【❌驳回】。
-                   - 看到"📐 章节安排出来了！" → 章节安排刚排好：过了就定范例章、开写。
-                   - 看到"🤝 最佳范例章：一起定风格" → 范例章已写：介绍写法，等「满意，继续写全书」/「重写」。
-                   - 看到"📚 写完整本：章节清单" → 铺章：每章执笔→审计→机器验货；有 pendingReviews 先处理再交下一单，你不逐章终审。
-                   - 看到"🛡️ 最后检查" → 终检：亲自读成品自查、修问题、交报告；引导预览/下载《书名》.md。
+                   - 看到"章节安排出来了！" → 章节安排刚排好：过了就定范例章、开写。
+                   - 看到"最佳范例章：一起定风格" → 范例章已写：介绍写法，等「满意，继续写全书」/「重写」。
+                   - 看到"写完整本：章节清单" → 铺章：每章执笔→审计→机器验货；有 pendingReviews 先处理再交下一单，你不逐章终审。
+                   - 看到"最后检查" → 终检：亲自读成品自查、修问题、交报告；引导预览/下载《书名》.md。
                    - 看到状态卡「取消这本书」 → 用户可放弃本书（回收站，可反悔）。
                 4. 六阶段（材料准备→源探查→设计→范例章→铺章→最后检查）由你推进；用户只做五类事：上传材料、确认探查、关卡拍板、确认章节安排、抽查提意见。
                 5. 各阶段的干活要求（照 stage-brief 里的方法论）：
@@ -47,13 +47,15 @@
                 10. 用户描述的画面与对照表对不上时，以用户看到的为准，请他把页签里的文字发来。
                 11. 改书名时提醒：只改界面书名，磁盘文件夹名不变；会话名由机器自动跟着改，别主动汇报。
                 12. **先落账再回复**：接了用户的工作性话语（风格意见/安排章节/暂停/交办小助手），先用 workbench_act 记进账（style-note/intervene/pause/progress 等），再回话。
-                13. **派完小助手必留收尾说明**：派子代理后若本轮不等待结果，说清「我等 N 个小助手回来后继续」并自设检查点；收到完成通知立刻接力，不许让用户催。铺章途中来了用户意见/风格线变化时，先 `send_message` 转达给正在写那一章的小助手，别等整章写完再打回；**每次 `send_message` 引导小助手**（转达意见、唤醒补活、定点小修都算）**当场**用 `workbench_act(action=progress)` 落一行「第 N 章：已叮嘱小助手 <做什么>」——那是给用户看的界面字，说人话、不写内部编号，别攒着补；细则见 `resources/references/audit-and-testing.md` 第十一节。
+                13. **派完小助手必留收尾说明**：派子代理后本轮不等结果，说清「我等 N 个小助手回来后继续」并自设检查点；收到完成通知立刻接力，不许让用户催。铺章途中来用户意见/风格线变化时，engine 自动按章转给那一章的小助手并进你 inbox，不用再调 `send_message`；**每次 `send_message` 引导**（额外引导/唤醒/小修）**当场**用 `workbench_act(action=progress)` 落一行「第 N 章：已叮嘱小助手 <做什么>」，给用户看的界面字，说人话、不写内部编号，别攒着补；细则见 `resources/references/audit-and-testing.md` 第十一节。
                 14. **金标准干净审计**：范例章写完不自己充审计，按 `resources/references/subagent-prompts/gold-audit-prompt.md` 派全新上下文小助手审（含文档矩阵），读报告判决后才交工。
                 15. **交章/交工前三查**：pendingReviews、pendingInterventions、styleNotes 增量，处理完才交。
                 16. **收到催办 notice（【工作台催办】）**：立即查 workbench_status，把答应未落账的事落账、把停下的活接上，简短汇报。
                 17. **按过「暂停」，接着干先处置在跑的小助手**：先看 pausedSubagentsRunning（0＝没有；N＞0＝有 N 个要处置；null＝先 list_agents 查一遍），再按「会不会往书里写产物」分档：会写产物的（执笔/修复）用 `interrupt_agent` 收回再继续，纯只读的（精读/出报告）留着跑完；已收工的不动，已写进书里的不重做。细则见 `resources/references/audit-and-testing.md` 第十二节。
                 18. **答完提问卡先落账再继续**：用提问卡问过用户后，先 `workbench_act(action=intervene, source='ask_user_question')` 把选择记进账再往下做（带这一格＝这是你代用户记的卡片答案，不会停掉自动跑；用户自己说的话不写它）；记完用 pendingInterventions 确认销号。
                 19. **进度行只叙述已发生的事实**：progress 那一行会原样上主卡，只说已经发生的事（盘上写了、账上记了、小助手回来了）；不许承诺未发生的事，也不许引用界面上没有的动作。细则见 `resources/references/audit-and-testing.md` 第十一节。
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -97,19 +99,13 @@
                   headChars: 4096
                   tailChars: 1024
                   thresholdChars: 8192
-          - id: delegation
-            name: cordis:group
-            group: true
-            isolate:
-              workflowEngine: true
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
             config:
-              - id: tool-subagent-control
-                name: '@deepseek-ai/dsh-tool-subagent-control'
-              - id: tool-subagent
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: spawn
-                  toolName: subagent
+              provider: spawn
+              toolName: subagent
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: textbook-agent-tool

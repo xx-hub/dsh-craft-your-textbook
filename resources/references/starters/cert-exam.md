@@ -7,7 +7,7 @@
 这三张是为通过检查带进来的，正文里写清它们在本格的真实位置。
 
 **与 spec 故事 4／4b 的分工**（本包最重要的一条裁量）：故事 4 于 2026-12-03 拆成 4／4b——判断卡、速判、
-必背锚归真题格（`exam-paper/blueprint/cert`、`exam-paper/human/cert`），讲义格默认带情境、定义、三档练习
+必背锚归真题格（`exam-paper/blueprint/cert`），讲义格默认带情境、定义、三档练习
 与小结、**不**带四选一判断卡。本格 18 本样本里 **0 例**「情境＋四选项＋首选＋why-not」，这三张因此不进
 本包；数据与裁决见「不收什么：判断卡／速判／必背锚归真题格」。与相邻的语言格（`study-guide/human/lang`）
 卡表 **Jaccard 低于 spec 的 80% 合并线**，**不合并**成一只包。
@@ -81,7 +81,7 @@
     "structure/teaching-contract": "上课约定是蓝本路线写给 AI 导师的元指令，人读正文出现它就是元指令（违 H1）；读者需要的「这一章怎么用」由章首情境与章末教学区承担。"
   },
   "covers": ["H1", "H2", "I1", "I2", "I3", "I4", "I5", "I6"],
-  "reviewedAgainst": "c7879b4161fa4280"
+  "reviewedAgainst": "7be795d296f6edae"
 }
 ```
 
@@ -133,8 +133,7 @@ spec 故事 4 的原文把「认证应试」当成一整格，承诺这一格默
    不是限时四选一；66.7% 的书逐字用 `Application Problems` 这个块名。
 
 因此 `assessment/judgment-card`、`assessment/quick-judgment`、`assessment/deterministic-anchor` **不进本包**，
-在 `rejectedGroups` 里各有一条单独理由。判断卡的形态属于真题格：`exam-paper/blueprint/cert` 与
-`exam-paper/human/cert`（`exam-paper-cert`）的题库里才有「多个都对的选项里选首选」的题。
+在 `rejectedGroups` 里各有一条单独理由。判断卡的形态属于真题格：`exam-paper/blueprint/cert`（`exam-paper-cert`）的题库里才有「多个都对的选项里选首选」的题。
 
 **裁决记录**：2026-12-03，维护者按二期 spec（`starter-packs-2`）拍板拆成 4／4b——判断卡／速判／必背锚
 归真题格，讲义格默认不带。依据是本格 fit 读数：`fit-study-guide-human-cert.md` §六 第 6 条（18 本／54 章，

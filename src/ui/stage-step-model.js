@@ -45,7 +45,6 @@ import {
 	openableArtifacts,
 	decisionText,
 	artifactFactText,
-	indexRunningChapterClaims,
 	phaseIntro,
 	segmentHuman,
 } from "./view-rules.js";
@@ -85,19 +84,15 @@ const GOLD_SOURCE_NOTE = "最佳范例章，第 4 阶段已写";
 /** 章内三步各自的稳定 key 后缀：`chapter-3:write`。 */
 const chapterStepKey = (segmentKey, stepKey) => `${segmentKey}:${stepKey}`;
 
-/** 步态图标（全览条清单与阶段页共用的那一份；没登记的态退回「还没到」的圈，不猜）。
+/** 步态行的可见文字：`步名（状态词）`。全览条与阶段页都吃行上算好的 `rowText`，不再各拼。
  *
- * 第五档 `skipped`（AFK 记成「未验」、引擎已越过的那一关）用 `⏭`：与 `waiting-user` 的
- * `⚡` 必须分得开——两者原来都长成「轮到你」，正是真书 `book-mxivz72t` 那一屏卡死的形状。
+ * 原先在这里前置 emoji 步态图标（✓／⚡／▶／⏭／○）；状态词本身
+ * 已经说清是哪一档（已完成／轮到你／我正在做／已跳过（未验）／还没到这一步），图标不再保留。
  */
-const STEP_ICON = Object.freeze({ done: "✓", "waiting-user": "⚡", active: "▶", skipped: "⏭", pending: "○" });
-const stepIcon = (state) => STEP_ICON[state] ?? STEP_ICON.pending;
-
-/** 步态行的可见文字：`图标 步名（状态词）`。全览条与阶段页都吃行上算好的 `rowText`，不再各拼。 */
 const buildRowText = (title, status, statusWord) => {
 	const word =
 		typeof statusWord === "string" && statusWord !== "" ? statusWord : stepWord(status);
-	return `${stepIcon(status)} ${title ?? ""}（${word}）`;
+	return `${title ?? ""}（${word}）`;
 };
 
 // ── 归一：材料准备 / 章内五态 / 章数 ───────────────────────────────────────
@@ -134,21 +129,16 @@ const CHAPTER_STAGE_STEPS = Object.freeze({
 	finalizing: Object.freeze(["done", "done", "active"]),
 });
 
-/** 被认领、但自报阶段判不出在哪一道工序（没上报／不认识的值）→ 只说「这一章在被做」，不猜是哪一步。 */
-const CHAPTER_STEPS_UNPLACED = Object.freeze(["active", "pending", "pending"]);
-
-function chapterStepStatuses(stage, segStatus, claimed) {
+function chapterStepStatuses(activeKind, segStatus) {
 	// ① 机器判定的「这一章已交工」（`segStatus` 来自服务端 `chapterDone`）——最高优先。
 	if (segStatus === "done") return ["done", "done", "done"];
-	// ② 「做完」与「在写」是**两件不同的事**：自报 `done` 说的是这一章已经走完（与①同族，
-	// 都由机器随后盖章），它不占用名额、不需要认领。当时只管「我正在做」那一支。
-	if (stage === "done") return ["done", "done", "done"];
 	// ③ 轮到用户（与「在写」也无关，它说的是「等你拍板」）。
 	if (segStatus === "waiting-user") return ["waiting-user", "pending", "pending"];
-	// ④ 章段上「我正在做」**只有一个来源**——认领（判据与章节卡徽章同一份）。
-	//    没认领就一律 pending，哪怕服务端把这一段判成 `active`（对章而言那是自报的改写，见上）。
-	if (claimed !== true) return ["pending", "pending", "pending"];
-	return CHAPTER_STAGE_STEPS[stage] ?? CHAPTER_STEPS_UNPLACED;
+	// ④ 章级「正在」**只由活跃的章级派发记录**给（`activeKind` 由壳用派发记录＋宿主会话摘要算好）。
+	//    没有活跃派发一律 pending；⛔ 不再信 AI 自报阶段，也不按名额／产物时间推。
+	if (activeKind === "auditing") return CHAPTER_STAGE_STEPS.auditing;
+	if (activeKind === "writing") return CHAPTER_STAGE_STEPS.writing;
+	return ["pending", "pending", "pending"];
 }
 
 /** 材料准备这一步走到哪：完成判据＝书已进阶段 2（`meta.phase >= 2`）。 */
@@ -173,13 +163,6 @@ function chapterCountOf(segments, meta) {
 function chapterNoOfSegment(seg, ordinal) {
 	const match = /^chapter-(\d+)$/.exec(String(seg?.key ?? ""));
 	return match === null ? ordinal : Number(match[1]);
-}
-
-/** 章内五态的客户端兜底：读 `meta.chapterPipeline[n-1].stage`（0 基）。 */
-function chapterPipelineStage(meta, chapterNo) {
-	const pipeline = Array.isArray(meta?.chapterPipeline) ? meta.chapterPipeline : [];
-	const entry = pipeline[chapterNo - 1];
-	return entry !== null && typeof entry === "object" ? (entry.stage ?? null) : null;
 }
 
 // ── （P17）：「还没到这一步」那一档要说准 ────────────────────────────────
@@ -232,10 +215,10 @@ function chapterStartedOnDisk(seg) {
  * 剩下那几步各自该说「还没到这一步」，那才是自报阶段能贡献的信息。
  * 没被认领而产物已在盘上的章，落回「还没完成」（当时的口径）：产物在 ≠ 有人在写。
  */
-function chapterStatusWord(status, stage, seg, claimed) {
+function chapterStatusWord(status, seg, activeKind) {
 	if (status !== "pending") return null; // 已完成/轮到你/我正在做：各走各的默认词
-	// 认领 ＋ 自报阶段 → 机器知道剩下几步还没到，用默认词。
-	if (claimed === true && typeof stage === "string" && stage !== "") return null;
+	// 有活跃章级派发时，剩下那几步按默认词说「还没到这一步」（派发档已说明这句在干哪一步）。
+	if (activeKind !== null && activeKind !== undefined) return null;
 	if (chapterStartedOnDisk(seg)) return CHAPTER_NOT_DONE_YET_WORD;
 	return null; // 真没开始：「还没到这一步」本来就是准的
 }
@@ -340,7 +323,7 @@ function makeRow(step, segments, enriched) {
 }
 
 /** 一份 payload 的 step 模型（**步**只派生一次；材料准备 / 章内三步 / 其余每段一步）。 */
-function deriveSteps(meta, segments, chapterClaims) {
+function deriveSteps(meta, segments, chapterActive) {
 	const steps = [];
 
 	const pushMaterialStep = () => {
@@ -360,11 +343,15 @@ function deriveSteps(meta, segments, chapterClaims) {
 	};
 
 	const pushChapterSteps = (n, seg) => {
-		const stage = seg?.stage ?? chapterPipelineStage(meta, n);
-		// 这一章此刻有没有在跑的小助手认领它——**与章节卡徽章同一份判据**
-		// （`view-rules.indexRunningChapterClaims`，在 `createStageStepProjector` 里算一次）。
-		const claimed = chapterClaims.has(n);
-		const statuses = chapterStepStatuses(stage, seg?.status, claimed);
+		// 这一章此刻有没有活跃的章级派发——与章卡同一个判据（壳用
+		// `view-rules.indexActiveChapterDispatches` 算好递进来）。
+		const activeKind =
+			chapterActive instanceof Map
+				? (chapterActive.get(n) ?? null)
+				: chapterActive !== null && typeof chapterActive === "object"
+					? (chapterActive[n] ?? null)
+					: null;
+		const statuses = chapterStepStatuses(activeKind, seg?.status);
 		const segmentKey = seg?.key ?? `chapter-${n}`;
 		for (let i = 0; i < CHAPTER_STEPS.length; i += 1) {
 			const step = {
@@ -374,7 +361,7 @@ function deriveSteps(meta, segments, chapterClaims) {
 				phase: chapterStepPhase(seg),
 				status: statuses[i],
 				// （P17）：这一档的说法由「产物在不在盘上」决定，不让 UI 自己猜。
-				statusWord: chapterStatusWord(statuses[i], stage, seg, claimed),
+				statusWord: chapterStatusWord(statuses[i], seg, activeKind),
 				chapter: n,
 				segmentKey: seg?.key ?? null,
 				segment: seg ?? null,
@@ -434,11 +421,10 @@ function deriveSteps(meta, segments, chapterClaims) {
  * （`indexRunningChapterClaims` 与 `chapters-map.js` 的章卡徽章是**同一个函数**，
  * 不许两处各判各的——两处各判一次就是两套真相）。
  */
-function buildSnapshot({ meta, segments, runningSubagentCount }) {
+function buildSnapshot({ meta, segments, chapterActive }) {
 	const normMeta = meta ?? undefined;
 	const normSegments = Array.isArray(segments) ? segments : [];
-	const chapterClaims = indexRunningChapterClaims(normSegments, runningSubagentCount);
-	const steps = deriveSteps(normMeta, normSegments, chapterClaims);
+	const steps = deriveSteps(normMeta, normSegments, chapterActive);
 
 	const overviewRows = steps.map((step) => makeRow(step, normSegments, false));
 	const phaseRows = steps.map((step) => makeRow(step, normSegments, true));

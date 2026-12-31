@@ -10,8 +10,9 @@
  *    `rejected` 的每个值非空字符串、`cardHash` 每个值非空字符串）；
  * 2. **id 已登记**：每个选中的 id 都在卡池里、且（调用方递了 `registeredIds` 时）在身份表里，
  *    并且读得出机器面；
- * 3. **覆盖**：所有选中卡的 `satisfies` 并集 ⊇ `I1–I6＋H1＋H2`；**H3 书级豁免**（不要求覆盖，
- *    有用卡声明它也不报）；
+ * 3. **覆盖**：所有选中卡的 `satisfies` 并集 ⊇ 本路线的必覆盖底线（`human` 是
+ *    `I1–I6＋H1＋H2`，`blueprint` 是 `I1–I6`）；**H3 书级豁免**（不要求覆盖，
+ *    有用卡声明它也不报）；不给路线时照旧按八条判（默认行为不变）；
  * 4. **预算**：每章 ≤6 块、每块 ≤300 字符（块长取自 {@link chapterFormBlockOfEntry}——与渲染器
  *    同一个函数，⛔ 不在这里另拼一种块）；
  * 5. **不重复解同一教学问题**：同一章里同一张卡出现两次，或两张不同的卡 `satisfies` 组合**逐字相同**
@@ -79,6 +80,26 @@ export const COMPOSITION_CARD_HASH_CELL = 'cardHash'
 export const COMPOSITION_REQUIRED_LINES = Object.freeze(['I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'H1', 'H2'])
 
 /**
+ * **按路线**的覆盖底线：`blueprint`（AI 教学蓝本）只要求 `I1–I6`；`human`（人读教材）
+ * 照旧要求 `I1–I6＋H1＋H2`。不给路线／认不出的路线按 `human`（八条）处理——与
+ * {@link compositionProblems} 不传路线时的默认行为一致。
+ */
+export const COMPOSITION_REQUIRED_LINES_BY_ROUTE = Object.freeze({
+	blueprint: Object.freeze(['I1', 'I2', 'I3', 'I4', 'I5', 'I6']),
+	human: COMPOSITION_REQUIRED_LINES,
+})
+
+/**
+ * 一条路线的必覆盖底线（唯一派生点）。
+ *
+ * @param {unknown} route `meta.route` 的机器取值（`human`／`blueprint`）
+ * @returns {readonly string[]} 该路线要求章级卡认领的底线编号
+ */
+export function compositionRequiredLinesForRoute(route) {
+	return route === 'blueprint' ? COMPOSITION_REQUIRED_LINES_BY_ROUTE.blueprint : COMPOSITION_REQUIRED_LINES
+}
+
+/**
  * **书级豁免**的底线：组合不要求覆盖它们，卡声明了也不报（`spec.md` D5「H3 书级豁免」）。
  *
  * ⚠️ 这是**唯一一份豁免名单**：⛔ 不在本文件里再写一串 `line !== 'H3'` 的内联判断。
@@ -118,8 +139,9 @@ function faceOfEntry(entry) {
  * @param {unknown} pool 卡池 `{ [id]: { text: string, label?: string, machine?: object } }`；
  *   `text`＝卡文件全文（调用方读盘），`label`＝身份表中文名（不给就从 H1 兜底），
  *   `machine` 可选覆盖（书内自造卡／判据喂坏形状用）
- * @param {{registeredIds?: string[]}} [options] `registeredIds`＝身份表现算的 id 清单；
- *   不给就只判「在不在卡池里」（工具面看不到盘时的那条路）
+ * @param {{registeredIds?: string[], route?: string, requiredLines?: string[]}} [options]
+ *   `registeredIds`＝身份表现算的 id 清单（不给就只判「在不在卡池里」）；
+ *   `route`／`requiredLines`＝按路线或显式清单覆盖必覆盖底线（都不给时照旧按八条判）
  * @returns {{code: string, where: string, detail: string}[]} 空数组＝六条全过
  */
 export function compositionProblems(values, pool, options = {}) {
@@ -132,6 +154,9 @@ export function compositionProblems(values, pool, options = {}) {
 
 		const poolMap = isPlainObject(pool) ? pool : {}
 		const registered = Array.isArray(options?.registeredIds) ? new Set(options.registeredIds) : null
+		const requiredLines = Array.isArray(options?.requiredLines)
+			? options.requiredLines.filter((line) => isNonEmptyText(line)).map((line) => line.trim())
+			: compositionRequiredLinesForRoute(options?.route)
 		let schemaBroken = false
 
 		// ── 1/6 · schema ──────────────────────────────────────────────────
@@ -286,7 +311,7 @@ export function compositionProblems(values, pool, options = {}) {
 				if (isNonEmptyText(line)) covered.add(line.trim())
 			}
 		}
-		for (const line of COMPOSITION_REQUIRED_LINES) {
+		for (const line of requiredLines) {
 			if (!covered.has(line)) {
 				add(
 					COMPOSITION_PROBLEM_CODES.COVERAGE,

@@ -326,7 +326,7 @@ export function deliverablesSentence(delivery) {
 	if (rows.length === 0) return null;
 	const present = rows.filter((row) => row?.exists === true).length;
 	const detail = rows
-		.map((row) => `${row?.role || row?.path || "?"} ${row?.exists === true ? "✅" : "❌"}`)
+		.map((row) => `${row?.role || "?"} ${row?.exists === true ? "在盘" : "缺"}`)
 		.join("、");
 	return `交付物 ${present}/${rows.length} 在盘上：${detail}`;
 }

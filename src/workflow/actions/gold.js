@@ -314,9 +314,9 @@ export const actGold = familyOf('gold', async ({ ctx: ctx, action: action, sessi
         if (running !== null && running > 0) {
           // ⚠️ 单行调用是**有意的**（同 `gold-approve` 那一支）：账本产物字段对账表的锚点
           // 按源码子串登记、一格一行。
-          const redoHint = `⛔ 现在还不能重写这一章：还有 ${running} 个小助手在写范例章这一段的产物。等它们回来再点；想马上重写，先在对话里让 AI 停掉它们。`
+          const redoHint = `⛔ 现在还不能重写这一章：还有 ${running} 路 AI 在写范例章这一段的产物。等它们回来再点；想马上重写，先在对话里让 AI 停掉它们。`
           appendEvent(project, 'textbook/hint', { text: redoHint })
-          return reject(409, `还有 ${running} 个小助手在写范例章这一段的产物，现在归档会把它们正在写的东西一起搬走——等它们回来再重写。`)
+          return reject(409, `还有 ${running} 路 AI 在写范例章这一段的产物，现在归档会把它们正在写的东西一起搬走——等它们回来再重写。`)
         }
         // 归档先于记账：搬不走就当场 409，
         // `goldRedoNote` 一个字不写、结论件也不落（这一次拍板没有生效）。
@@ -453,9 +453,9 @@ export const actGold = familyOf('gold', async ({ ctx: ctx, action: action, sessi
         if (running !== null && running > 0) {
           // ⚠️ 单行调用是**有意的**：账本产物字段对账表（`docs/协作模型.md` §2.8 表 B）的锚点按源码
           // 子串登记、一格一行——写成多行就只能用泛锚点，核不到这一处。
-          const redoHint = `⛔ 现在还不能整版重写：还有 ${running} 个小助手在写范例章这一段的产物。等它们回来再点；想马上重写，先在对话里让 AI 停掉它们。`
+          const redoHint = `⛔ 现在还不能整版重写：还有 ${running} 路 AI 在写范例章这一段的产物。等它们回来再点；想马上重写，先在对话里让 AI 停掉它们。`
           appendEvent(project, 'textbook/hint', { text: redoHint })
-          return reject(409, `还有 ${running} 个小助手在写范例章这一段的产物，现在归档会把它们正在写的东西一起搬走——等它们回来再重写。`)
+          return reject(409, `还有 ${running} 路 AI 在写范例章这一段的产物，现在归档会把它们正在写的东西一起搬走——等它们回来再重写。`)
         }
         // 归档范例章产物（rmSync 在部分盘上失效，用移动代替删除）。
         // 归档先于记账——搬不走就当场 409，`goldRedoNote` 一个字不写。

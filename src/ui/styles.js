@@ -4,175 +4,168 @@
  * 全部 UI 域文件共用的内联样式对象。只放数据，不放逻辑、不引 React——
  * 各域从这里拿基础样式，再按需覆盖。
  */
-
-/**
- * **禁用态的视觉**：本仓**唯一**一处「置灰」的出处。
- *
- * ## 为什么必须住在内联样式这一层
- *
- * 当时的读数（2026-10-11 现采：`src/**` 的 `disabled:` 调用点 **66** 处）：
- *
- * - `src/ui/styles.js` 全文件 **0** 处 `:disabled`／`[disabled]`，四个交互 helper 把
- *   `cursor:"pointer"` **写死**；
- * - 插件**零 `className`**（全仓 `src/**` 0 命中）⇒ 宿主那 22 条 `:disabled` 规则**全是哈希类
- *   选择器**（`._button_…:disabled{opacity:.4}` 一类），一条也匹配不到这些元素；仓里也**没有**
- *   任何 CSS 文件 ⇒ 唯一还可能生效的样式层是浏览器 UA 样式表，而作者内联的 `color`／`background`
- *   会赢它。
- *
- * ⇒ 想让「禁用了」看得出来，只能**每个调用点把自己的 `disabled` 表达式折进内联样式**。
- * 这就是下面这个函数，写法固定为：
- *
- * ```js
- * style: S.disabled(S.bigBtn(true), busy),   // ← 第二个实参逐字就是同一个 disabled 表达式
- * disabled: busy,
- * ```
- *
- * 判据在 `test/test-disabled-visual.mjs`：它逐处断「第二个实参与 `disabled` 的值**逐字同一个
- * 表达式**」——所以那两处必须一起改，抄错一个标识符当场红。
- *
- * ## 两个刻意的选择
- *
- * 1. **`DISABLED_VISUAL` 压在基样式之上**（`{...base, ...DISABLED_VISUAL}`）：基样式里写死的
- *    `opacity`（`event-cards.js` 那几颗 `opacity: 0.7` 的小链接）与 `cursor:"pointer"`（四个 helper）
- *    都**不许**赢过置灰——不然「置灰」在某些键上等于没加。
- * 2. **`=== true` 才算禁用**：与 DOM 的 `disabled` 语义同一口径（`disabled: props.disabled === true`
- *    这种写法全仓都有），`undefined`／`false` 一律**原样返回**基样式那一份对象（不改基样式、
- *    不产生新对象）。
- *
- * ⚠️ 它是**视觉**，不是行为：`disabled` 之后浏览器不响应点击，那由 DOM 属性管，不在这里。
- * ⚠️ 「看得出来／好不好看」仍归人眼（`docs/测试信任边界.md` 的「改完怎么对照」一节（`改了前端` 那一条））——本文件只保证
- * 「禁用了的元素在样式上确实与启用态不同」。
- */
-export const DISABLED_VISUAL = Object.freeze({
-	opacity: 0.45,
-	cursor: "not-allowed",
-})
+import { FONTS, TOKENS } from "./tokens.js";
 
 export const S = {
 	/**
-	 * 把「此刻禁用了」折进样式：真时叠上 `DISABLED_VISUAL`，否则**原样**返回基样式。
-	 * 逐处调用点的第二个实参必须与那一颗键的 `disabled` 值逐字相同（判据钉着这件事）。
+	 * 禁用态的视觉不再由内联样式逐处折入：`tokensCss()` 生成的样式表里
+	 * `.wb-root [data-wb][disabled]{opacity:var(--wb-opacity-disabled)!important;cursor:not-allowed!important;}`
+	 * 一处表达（spec §3.4／ADR-0074 决策 5／ADR-0034 Amendment）。
+	 * 每颗可交互件挂 `data-wb="<类>"`；`S.disabled(base, expr)` 双写已退役。
 	 */
-	disabled: (base, isDisabled) => (isDisabled === true ? { ...base, ...DISABLED_VISUAL } : base),
 	container: {
-		padding: "16px 20px",
+		padding: `${TOKENS.space[16]}px ${TOKENS.space[20]}px`,
 		fontFamily: "inherit",
-		color: "var(--dsw-alias-label-primary)",
+		color: TOKENS.color.text.primary,
 	},
-	title: { fontSize: "16px", fontWeight: 600, margin: "0 0 4px" },
-	hint: { fontSize: "12px", opacity: 0.65, margin: "0 0 12px" },
+	title: {
+		fontSize: TOKENS.type.title,
+		fontWeight: TOKENS.weight.semibold,
+		fontFamily: FONTS.display,
+		margin: `0 0 ${TOKENS.space[4]}px`,
+	},
+	hint: {
+		fontSize: TOKENS.type.meta,
+		opacity: TOKENS.opacity.muted,
+		margin: `0 0 ${TOKENS.space[12]}px`,
+	},
 	projectRow: {
 		display: "flex",
-		gap: "8px",
+		gap: TOKENS.space[8],
 		flexWrap: "wrap",
-		marginBottom: "12px",
+		marginBottom: TOKENS.space[12],
 	},
 	projectBtn: (active) => ({
 		border: active
-			? "1px solid var(--dsw-alias-state-business-primary)"
-			: "1px solid var(--dsw-alias-border-l2)",
-		background: active ? "var(--dsw-alias-state-business-tertiary)" : "transparent",
-		borderRadius: "8px",
-		padding: "6px 10px",
-		fontSize: "13px",
+			? `1px solid ${TOKENS.color.accent}`
+			: `1px solid ${TOKENS.color.border.control}`,
+		background: active ? TOKENS.color.accentSoft : "transparent",
+		color: TOKENS.color.text.primary,
+		borderRadius: TOKENS.radius[8],
+		padding: `${TOKENS.space[6]}px ${TOKENS.space[10]}px`,
+		fontSize: TOKENS.type.body,
 		cursor: "pointer",
 	}),
 	card: {
-		border: "1px solid var(--dsw-alias-border-l2)",
-		borderRadius: "10px",
-		padding: "12px 14px",
-		marginBottom: "10px",
-		background: "var(--dsw-alias-bg-layer-1)",
-		fontSize: "13px",
+		// 普通卡：`card` 表面＋1px `hairline`，无阴影（D10 三档中的普通档）。
+		border: `1px solid ${TOKENS.color.border.hairline}`,
+		borderRadius: TOKENS.radius[10],
+		padding: `${TOKENS.space[12]}px ${TOKENS.space[12]}px`,
+		marginBottom: TOKENS.space[10],
+		background: TOKENS.color.surface.card,
+		fontSize: TOKENS.type.body,
+	},
+	/**
+	 * 卡内小卡（D10 三档中的最内档）：去底、去边、去圆角，只留一条 `hairline` 分隔与间距。
+	 * 只给「已经在别人卡里」的内容块用；卡本身仍走 `S.card`／`S.focus`。
+	 */
+	subCard: {
+		borderTop: `1px solid ${TOKENS.color.border.hairline}`,
+		paddingTop: TOKENS.space[8],
+		marginTop: TOKENS.space[8],
 	},
 	focus: {
-		border: "1.5px solid var(--dsw-alias-state-business-primary)",
+		border: `1.5px solid ${TOKENS.color.accent}`,
 		// （判据 5/10）：焦点卡与普通卡两档拉开——16px vs card 的 10px。
-		// ⚠️ 这只是「两档拉开」，不是同心公式闭合：padding 仍是 14px 16px，16 − 16 ≠ 10。
-		borderRadius: "16px",
-		padding: "14px 16px",
-		marginBottom: "12px",
-		background: "var(--dsw-alias-state-business-tertiary)",
-		fontSize: "13px",
+		// ⚠️ 这只是「两档拉开」，不是同心公式闭合：padding 已是 16px 16px，16 − 16 ≠ 10。
+		borderRadius: TOKENS.radius[16],
+		padding: `${TOKENS.space[16]}px ${TOKENS.space[16]}px`,
+		marginBottom: TOKENS.space[12],
+		background: TOKENS.color.accentSoft,
+		fontSize: TOKENS.type.body,
 	},
 	error: {
-		color: "var(--dsw-alias-state-error-primary)",
-		fontSize: "13px",
-		margin: "8px 0",
+		color: TOKENS.color.error,
+		fontSize: TOKENS.type.body,
+		margin: `${TOKENS.space[8]}px 0`,
 	},
 	// 「有新版可升」那一行。**刻意不是 error 色**：它不是出错了，是一条要人决定的提示，
 	// 染成红的会和上面那行真错误抢同一份注意力（用户已经学会忽略红色的那一行）。
 	// 次要文字用 `opacity` 而不是写一个色值 token——本文件里其余条目引用的都是宿主
 	// **已证明存在**的那些 token，凭空引一个不存在的会让整条 color 声明失效退回继承色。
 	update: {
-		fontSize: "12px",
-		opacity: 0.85,
-		margin: "8px 0",
+		fontSize: TOKENS.type.meta,
+		opacity: TOKENS.opacity.strong,
+		margin: `${TOKENS.space[8]}px 0`,
 	},
 	bigBtn: (primary) => ({
 		border: "none",
-		borderRadius: "10px",
-		padding: "10px 18px",
-		fontSize: "13px",
-		fontWeight: 600,
+		borderRadius: TOKENS.radius[10],
+		padding: `${TOKENS.space[10]}px ${TOKENS.space[16]}px`,
+		fontSize: TOKENS.type.body,
+		fontWeight: TOKENS.weight.semibold,
 		cursor: "pointer",
-		// 压在强调色实心底上的字：跟主题一起翻的「反色前景」，不再写死 #ffffff
+		// 压在强调色实心底上的字：跟主题一起翻的「反色前景」，不再写死白色
 		// （强调色接宿主之后暗色是浅蓝，白字压上去正是当时说的那种不可读）。
-		color: "var(--dsw-alias-label-primary-foreground)",
+		color: TOKENS.color.text.onAccent,
 		background: primary
-			? "var(--dsw-alias-state-business-primary)"
-			: "var(--dsw-alias-state-error-primary)",
+			? TOKENS.color.accent
+			: TOKENS.color.error,
 	}),
 	// 次级按钮（批 3，2026-09-20）：原来「预览/不满意/认可」三键都是 bigBtn(true)，
 	// 三个一模一样的蓝实心并排，用户看不出该点哪儿。主操作填色，其余描边。
 	ghostBtn: (danger) => ({
-		border: `1px solid ${danger ? "var(--dsw-alias-state-error-primary)" : "var(--dsw-alias-border-l2)"}`,
-		borderRadius: "10px",
-		padding: "10px 18px",
-		fontSize: "13px",
-		fontWeight: 600,
+		border: `1px solid ${danger ? TOKENS.color.error : TOKENS.color.border.control}`,
+		borderRadius: TOKENS.radius[10],
+		padding: `${TOKENS.space[10]}px ${TOKENS.space[16]}px`,
+		fontSize: TOKENS.type.body,
+		fontWeight: TOKENS.weight.semibold,
 		cursor: "pointer",
 		background: "transparent",
-		color: danger ? "var(--dsw-alias-state-error-primary)" : "inherit",
+		color: danger ? TOKENS.color.error : "inherit",
 	}),
 	smallLink: {
 		border: "none",
 		background: "transparent",
-		color: "var(--dsw-alias-state-business-primary)",
+		color: TOKENS.color.accent,
 		cursor: "pointer",
-		fontSize: "12px",
+		fontSize: TOKENS.type.meta,
 		textDecoration: "underline",
-		padding: "0",
+		padding: 0,
 	},
 	input: {
 		width: "100%",
-		borderRadius: "8px",
-		border: "1px solid var(--dsw-alias-border-l2)",
-		padding: "6px 8px",
-		fontSize: "13px",
+		borderRadius: TOKENS.radius[8],
+		border: `1px solid ${TOKENS.color.border.control}`,
+		// 输入框自己是一层表面：本工作台的原生控件都落在卡（card／focus）里，取比卡更亮的
+		// `surface.canvas`（D3 三层表面里最亮的那个），不再漏浏览器 UA 白底。
+		background: TOKENS.color.surface.canvas,
+		color: TOKENS.color.text.primary,
+		padding: `${TOKENS.space[6]}px ${TOKENS.space[8]}px`,
+		fontSize: TOKENS.type.body,
 		boxSizing: "border-box",
 		fontFamily: "inherit",
-		margin: "4px 0 8px",
+		margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px`,
 	},
 	textarea: {
 		width: "100%",
 		minHeight: "56px",
-		borderRadius: "8px",
-		border: "1px solid var(--dsw-alias-border-l2)",
-		padding: "6px 8px",
-		fontSize: "13px",
+		borderRadius: TOKENS.radius[8],
+		border: `1px solid ${TOKENS.color.border.control}`,
+		background: TOKENS.color.surface.canvas,
+		color: TOKENS.color.text.primary,
+		padding: `${TOKENS.space[6]}px ${TOKENS.space[8]}px`,
+		fontSize: TOKENS.type.body,
 		boxSizing: "border-box",
 		fontFamily: "inherit",
-		margin: "4px 0 8px",
+		margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px`,
 	},
 	label: {
-		fontSize: "12px",
-		fontWeight: 600,
+		fontSize: TOKENS.type.meta,
+		fontWeight: TOKENS.weight.semibold,
 		display: "block",
-		marginTop: "6px",
+		marginTop: TOKENS.space[6],
 	},
-	checkItem: { display: "block", margin: "4px 0", fontSize: "13px" },
-	bar: { display: "flex", gap: "4px", margin: "0 0 12px" },
+	checkItem: {
+		display: "block",
+		margin: `${TOKENS.space[4]}px 0`,
+		fontSize: TOKENS.type.body,
+	},
+	bar: {
+		display: "flex",
+		gap: TOKENS.space[4],
+		margin: `0 0 ${TOKENS.space[12]}px`,
+	},
 	/**
 	 * 焦点卡**最后那一行动作键**（主推进键那一行）的常驻带。
 	 *
@@ -199,9 +192,11 @@ export const S = {
 	 *
 	 * ## 三条落地口径
 	 *
-	 * ① **底色必须不透明**：`var(--dsw-alias-state-business-tertiary)` ＝ 焦点卡（`S.focus`）自己的底色，
-	 *    所以贴上去时看不出第二层，也**不会漏出**从它下面滚过的正文（透明会让字透上来，正是
-	 *    `.scratch/ad-strip-occlusion/` 那一族治的形状）。
+	 * ① **底色与焦点卡同源**：都用 `TOKENS.color.accentSoft`。旧口径靠它不透明来保证贴上去时
+	 *    看不出第二层、不**漏出**从它下面滚过的正文（`.scratch/ad-strip-occlusion/` 那一族治的
+	 *    形状）；brand-canvas-theme/01 起 `accentSoft` 按 D8 收成 12% 半透明（叠在哪层染哪层）。
+	 *    卡片层级复核：这格是**压在卡内滚动正文上方**的粘性条，半透明底会让正文透出来；故底色改为
+	 *    「纸底＋一层 accentSoft」的不透明合成（与焦点卡同源色调），既保留强调底又不漏字。
 	 * ② **上下各 8px 内边距**归这一格：贴住时按钮不贴带边，滚过去时那段留白也是它自己的底。
 	 * ③ **装得下时它什么也不做**：内容没超出一屏 ⇒ `bottom:0` 的 sticky 元素就停在自然位置，
 	 *    不产生任何位移（不靠 JS 判「要不要吸」，也就不存在「哪一帧算超出」这种第二套判据）。
@@ -221,28 +216,28 @@ export const S = {
 		// 与宿主那几处 sticky 小条同一档（`panels.js` 的提示条 / `chat-desk.js` 的输入区都是 20）：
 		// 这一行要压在自己卡内滚过去的正文之上，但**不许**盖到卡外的顶栏与底部小条。
 		zIndex: 20,
-		background: "var(--dsw-alias-state-business-tertiary)",
-		padding: "8px 0",
+		// accentSoft 半透明 ⇒ 先铺不透明的纸底，再叠 accentSoft；与 S.focus 在纸上的观感同源。
+		background: `linear-gradient(${TOKENS.color.accentSoft}, ${TOKENS.color.accentSoft}), ${TOKENS.color.surface.canvas}`,
+		padding: `${TOKENS.space[8]}px 0`,
 	},
 	seg: (state) => ({
 		flex: 1,
-		borderRadius: "6px",
-		padding: "6px 2px",
+		borderRadius: TOKENS.radius[8],
+		padding: `${TOKENS.space[6]}px ${TOKENS.space[2]}px`,
 		textAlign: "center",
-		fontSize: "12px",
-		color:
-			state === "done"
-				? "var(--dsw-alias-label-primary)"
-				: state === "current"
-					? "var(--dsw-alias-label-primary-foreground)"
-					: "var(--dsw-alias-label-primary)",
+		fontSize: TOKENS.type.meta,
+		// 阶段片是**导航面**，不是结果状态：已完成／当前／未到三档用中性表面与选中浅强调，
+		// 不再借 successSoft／skeleton／accent 拼状态三态（D10：状态色只给真实状态）。
+		color: TOKENS.color.text.primary,
 		background:
-			state === "done"
-				? "var(--dsw-alias-state-success-tertiary)"
-				: state === "current"
-					? "var(--dsw-alias-state-business-primary)"
-					: "var(--dsw-alias-bg-skeleton)",
+			state === "current"
+				? TOKENS.color.accentSoft
+				: state === "done"
+					? TOKENS.color.surface.chrome
+					: "transparent",
 		border:
-			state === "current" ? "none" : "1px solid var(--dsw-alias-border-l2)",
+			state === "current"
+				? `1px solid ${TOKENS.color.accent}`
+				: `1px solid ${TOKENS.color.border.control}`,
 	}),
 };

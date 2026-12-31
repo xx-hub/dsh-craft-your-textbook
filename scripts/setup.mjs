@@ -1755,7 +1755,7 @@ export async function runInstaller({
   log(formatRestartNotice({ profile }))
   log('')
   log('需要的两个钥匙：')
-  log('  1. 大模型接口：右上角 设置 → 模型 → 添加你自己的模型接口（DeepSeek 官方 key 等）。')
+  log('  1. AI 接口：DSH 侧边栏底部「更多」→「设置」→「模型」→ 添加你自己的模型接口（DeepSeek 官方 key 等）。')
   log('  2. MinerU Token：PDF 转换要用，去 https://mineru.net 注册免费 Token，在工作台里粘贴保存。')
   return 0
 }

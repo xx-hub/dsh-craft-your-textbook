@@ -62,12 +62,14 @@ import {
 import {
 	formatTime,
 	humanDuration,
+	STALL_THRESHOLD_MS,
 	stageScopedProgressDetail,
 	deriveStallJudgment,
 	// 兜底出口与它的两个方向（spec §2）。
 	fallbackWord,
 	FALLBACK_FREE,
 } from "./rules.js";
+import { copyText } from "../copy.js";
 // ── 拍板契约要**引键文案与后果句**（spec 实现决策 §5）───────────
 //
 // ⛔ 本文件**不另抄一份字**：`options[].label`／`keysAt` 必须就是卡上那颗键的文案，而
@@ -550,9 +552,19 @@ export const pausedNow = (meta) => meta?.pause != null;
  * 于是表里那份 word／tone 成了没人读的第二份词表；`test-wording-invariants.mjs` 的 A1 那一节钉着。
  */
 const TURN_WORD = "轮到你";
-const BUSY_WORD = "我正在做";
+const BUSY_WORD = "AI 正在做";
 /** 没交办、也没轮到用户时那半句（今天状态条 else 那一支的逐字取值）。 */
 const READY_NEXT_ACTION = "准备下一步";
+
+/**
+ * 全书级忙态那一句（主语明确）：`AI 正在写完整本`／`AI 正在准备下一步`。
+ * **唯一出口**：状态条（`panels.StatusStrip`）调它，不在组件里手拼。缺动作词时退回裸词。
+ * @param {unknown} action 阶段名或「准备下一步」
+ * @returns {string}
+ */
+export function busySentence(action) {
+	return typeof action === "string" && action !== "" ? `AI 正在${action}` : BUSY_WORD;
+}
 /** 已交付那一支的动作半句（书名的插值留在 `statusHuman` 里，表里只放静态句子）。 */
 const deliveredAction = (meta) => `可以预览和下载《${meta?.name ?? ""}》.md`;
 
@@ -579,6 +591,7 @@ export const STATUS_HUMAN = Object.freeze({
 	"awaiting-gold": Object.freeze({ word: TURN_WORD, tone: "you", kind: "turn" }),
 	"awaiting-chapters-review": Object.freeze({ word: TURN_WORD, tone: "you", kind: "turn" }),
 	"awaiting-final-approval": Object.freeze({ word: TURN_WORD, tone: "you", kind: "turn" }),
+	"awaiting-final-decision": Object.freeze({ word: TURN_WORD, tone: "you", kind: "turn" }),
 	delivered: Object.freeze({ word: "书做好了", tone: "ok", kind: "done" }),
 	error: Object.freeze({
 		word: TURN_WORD,
@@ -593,6 +606,51 @@ export const STATUS_HUMAN = Object.freeze({
 		action: "需要配置，请看下面的提示",
 	}),
 });
+
+/**
+ * 成书这个对象的状态词（**唯一出口**；书级三个词仍是 `STATUS_HUMAN` 那三个）。
+ * 码来自 `checkingReadings.bookState`（`checking`／`waiting`／`done`），界面只在这里取词。
+ * 成功终态与到界态都归 `waiting` ⇒ 都显示「待你收下」。
+ */
+export const BOOK_STATE_WORD = Object.freeze({
+	checking: "AI 正在做最后检查",
+	waiting: "待你收下",
+	done: "书做好了",
+});
+
+/** 成书状态码 → 界面词；认不出／没有就回 `null`（界面不印）。 */
+export function bookStateWord(bookState) {
+	return typeof bookState === "string" && Object.prototype.hasOwnProperty.call(BOOK_STATE_WORD, bookState)
+		? BOOK_STATE_WORD[bookState]
+		: null;
+}
+
+/**
+ * 「还剩 N」的**唯一出口**（`checking-liveness/04`）：N ＝ 剩余波次 ＋ 未清义务条数。
+ *
+ * 只从 `checkingReadings` 的 `remaining` 取（读数里算一次：`fuel.remaining + obligations.open`），
+ * 界面⛔ 不自己加、不另算；两个分量也在这里拼成人话。做题卡（`StatusCard`）与终检/到界卡
+ * （`FinalApprovalCard`）都调这一处，⛔ 不在组件里写散字。
+ * **不做时间估计**：只有「还剩几波复核／未清几条」，不出现还需多久、预计、分钟、小时。
+ * 读不到 `remaining`（旧书／旧服务端／交付后）⇒ `null`，调用方不印、不猜。
+ *
+ * @param {object|null|undefined} checking 书级读数 `meta.checking`
+ * @returns {string|null}
+ */
+export function checkingRemainingText(checking) {
+	const remaining = checking?.remaining;
+	if (typeof remaining !== "number" || !Number.isFinite(remaining)) return null;
+	const waves = checking?.fuel?.remaining;
+	const open = checking?.obligations?.open;
+	const parts = [];
+	if (typeof waves === "number" && Number.isFinite(waves)) parts.push(`还剩 ${waves} 波复核`);
+	if (typeof open === "number" && Number.isFinite(open)) parts.push(`未清 ${open} 条`);
+	return parts.length > 0 ? `还剩 ${remaining}（${parts.join(" · ")}）` : `还剩 ${remaining}`;
+}
+
+/** 到界停手文案的界面侧唯一出口（服务端同句住 `checking-readings.js`；组件⛔ 不手写字面量）。 */
+export const CHECKING_STOP_FALLBACK_TEXT = "检查停在这里";
+export const CHECKING_DECISION_TITLE_TEXT = "检查停在这里，等你决定";
 
 /**
  * 某一档（`kind`）在 `STATUS_HUMAN` 里说的词与取色——**词表只此一份**（收口 review A1）。
@@ -993,7 +1051,8 @@ function humanTurnOf(meta, gate) {
 		status === "awaiting-outline" ||
 		(status === "awaiting-gold" && !goldDraftDisplayed(meta, meta.pendingStage)) ||
 		status === "awaiting-chapters-review" ||
-		status === "awaiting-final-approval"
+		status === "awaiting-final-approval" ||
+		status === "awaiting-final-decision"
 	)
 		return true;
 	if (gateWaitsForHuman(gate)) return true;
@@ -1156,7 +1215,7 @@ export function deriveBookViewFacts(input) {
 		needsConfig:
 			lastEvent?.type === "textbook/error"
 				? `${lastEvent.data?.task ?? ""}失败：${lastEvent.data?.message ?? ""}`
-				: '请先配置大模型接口（右上角设置 → 模型），配好后点"继续"。',
+				: copyText("error.fact.configAI"),
 		stall: deriveStallJudgment({
 			mainAiRunning,
 			subagentRunningCount,
@@ -1177,7 +1236,7 @@ export function focusCardKey(meta, gate) {
   const status = meta?.status ?? "";
   // 出错／待配置两档**优先**落状态卡。状态条在那一档说
   // 「⚠️ 轮到你 · 出错了，请看下面的提示」（`statusHuman` 的 action），而提示就是 `StatusCard`
-  // 的两个异常分支——它已有「🔁 让 AI 接着干」（error）与「我配好了，继续」（needs-config）两颗
+  // 的两个异常分支——它已有「🔁 让 AI 接着干」（error）与「继续」（needs-config）两颗
   // 现成键（都接既有 `resume`）。阶段判定（铺章 → 章节卡、材料准备 → 上传卡）排在这之前的话，
   // 它俩会被挡在门外 ⇒ 屏上两处喊「轮到你」、零颗键。⛔ 不新增 `status` 值、⛔ 不改状态机语义。
   //
@@ -1197,6 +1256,7 @@ export function focusCardKey(meta, gate) {
   if (status === "awaiting-outline") return "outline";
   if (status === "awaiting-gold") return "gold";
   if (status === "awaiting-final-approval") return "final";
+  if (status === "awaiting-final-decision") return "final";
   if (status === "delivered") return "delivered";
   // 铺章章节卡（含全章过目确认）：真实与演示共用——demo 全镜像后演示书也停在
   // awaiting-chapters-review 等人过目（2026-09-03 实测：`demo!==true` 会把演示书踢去
@@ -1642,11 +1702,9 @@ export function artifactFactText(seg) {
 		const path = posixBookRel(fact.path);
 		const kind = artifactFactKind(fact, path);
 		const time = artifactFactTime(fact.modifiedAt);
-		if (kind === "检查记录") {
-			// stale 的结论只来自服务端；即便时间不可读，也要把「属于旧稿」说清楚。
-			lines.push(auditFactText(fact, time));
-			continue;
-		}
+		// 检查记录那一行已从审稿界面撤下（章卡／步清单／阶段回看页都不印时间、旧稿、重审字样）；
+		// 账在《过程记录》与机器诊断面（ledger／auditRounds／report）里可查。
+		if (kind === "检查记录") continue;
 		const name = artifactName(path);
 		if (kind === "正文")
 			lines.push(time === "" ? `正文：${name}` : `正文：${name}（${time}）`);
@@ -1716,7 +1774,7 @@ export function chapterAuditIsStale(segments, n) {
  */
 export function chapterAuditStaleText(gate) {
 	const at = artifactFactTime(gate?.productModifiedAt);
-	return `⚠️ 这份检查记录比正文旧（${at === "" ? "正文后来又改过" : `正文 ${at} 改过`}），要重审过才重新算数`;
+	return `这份检查记录比正文旧（${at === "" ? "正文后来又改过" : `正文 ${at} 改过`}），要重审过才重新算数`;
 }
 
 /**
@@ -1733,97 +1791,64 @@ export function staleChaptersNoteText(count) {
 	return `其中 ${count} 章的检查记录比正文旧（正文后来又改过），得重审过才重新算完成。`;
 }
 
-// ── （2026-09-30 用户裁决）：「谁在写这一章」的**唯一**判据 ──────────────────
+// ── 章级「AI 正在…」的**唯一**判据（2026-12-28）：真实活跃的章级派发记录 ──────────
 //
-// 病（2026-09-29 真机走查）：三章的徽章**逐字一样**地写着「⏳ 我正在做 · 执笔」，
-// 而那一刻盘上只有第 1 章那一份正文、只有 1 个小助手在跑（跑的是第 1 章的检查）。
-// 徽章不是「查出来的」——它是按「清单里有这一章、且它还没定稿」推导出来的。
-// ⇒ **「我正在做」只留给真在做的事**，本节是它唯一的判据（章节卡徽章与步清单都经它）。
+// 旧的 `indexRunningChapterClaims` 按「产物在 ＋ AI 自报阶段 ＋ 名额＝running 位」推断，
+// 把驻留但空闲的会话也算在跑、又信自报的旧工序，造出过第 7 章的假「检查」。本票撤掉那两半：
+// 章级「正在」只由**后端章级派发记录**（`seg.dispatches`，写两档＋检查两档）说，
+// 且必须配宿主会话摘要：同一个 childId 仍 `running === true` **且** `updatedAt` 在停滞门槛内；
+// 书已暂停（`meta.pause`）时一律不算；`updatedAt` 缺失／非有限数／判不出时**不做活跃判断**，
+// 退回保守文案（⛔ 不退回只看 running 位，也不按产物时间排）。
 //
-// 名额从**真实在跑的小助手数**来（`runningSubagentCount`，与顶栏「🔎 N 个小助手在跑」同一份读数
-// ——票面 :93「第三问不是决策，是硬要求」：同屏两个数字必须一致）。候选从**真实产物**来：
-// 这一章必须已经有产物落盘（票面 :98「没有产物就不许显示执笔中」），按产物最后一次被写下的
-// 时刻从新到旧排——铺章是一章一章派的，最新的那一章就是刚开工的那一章。
-//
-// ⚠️ **主笔 AI 自己不占名额**：它派完活就在等，会话照旧 `running`；把它算进去会让
-// 「我正在做」的行数恒比顶栏那个「N 个小助手在跑」多一行，票面 :104 要求的逐字相等立刻破。
-// 主笔 AI 自己的在跑另有出处（横幅 / 活性行 / 状态条），章这一层不替它说话。
-// ⚠️ 读不出 `modifiedAt` 的段**不进候选**：没有可陈述的时刻就排不出先后，
-// 拿别的章的时刻顶替是又一次把猜测说成事实。
+// ⚠️ 我的枚举面比现实窄在哪里：只认 `kind` ∈ writing/gold-writing（→ 写）与 audit/gold-audit（→ 检查）；
+// 别档位（书级分查等）不落章；同一章同时有写档与检查档都活跃时取「检查」（状态表优先）；
+// 老服务端不下发 `dispatches` 时这张表为空；宿主没给 `updatedAt` 时这一路判不出，整格沉默。
 
-/** 章段的章号（`chapter-N` 的 N）；不是章段就 null。 */
-function chapterNoOfSeg(seg) {
-	const match = /^chapter-(\d+)$/.exec(String(seg?.key ?? ""));
-	return match === null ? null : Number(match[1]);
-}
-
-/** 这一段上的产物最后一次被写下的时刻（各条 `artifactFacts` 里最晚的那个）；读不出 → null。 */
-function segmentArtifactTouchedAt(seg) {
-	const facts = Array.isArray(seg?.artifactFacts) ? seg.artifactFacts : [];
-	let latest = null;
-	for (const fact of facts) {
-		const at = artifactFactTimestamp(fact?.modifiedAt);
-		if (at === null) continue;
-		if (latest === null || at > latest) latest = at;
-	}
-	return latest;
-}
-
-/** 这一章 AI 自报的流水线阶段是不是「还在进行中」（非空、且不是 `done`）。**认领的第三条判据**。 */
-function chapterStageInFlight(seg) {
-	return typeof seg?.stage === "string" && seg.stage !== "" && seg.stage !== "done";
+/** 派发记录 → 「写／检查」两类工序；不是章级四档就 null。 */
+function chapterDispatchBandOf(kind) {
+	if (kind === "writing" || kind === "gold-writing") return "writing";
+	if (kind === "audit" || kind === "gold-audit") return "auditing";
+	return null;
 }
 
 /**
- * 「谁在写这一章」的认领表（**状态与归属唯一的来源**）：一组**章号**。
+ * 活跃的章级派发表：章号 → `'writing' | 'auditing'`。
  *
- * 判据**三条**，缺一条不进候选：**该章产物在不在**（票面 :98）、**AI 说它还在进行中**、
- * **名额够不够**（名额＝在跑的小助手数）。名额用完就停 ⇒ **认领数 ≤ 名额**，票面 :63/:104「顶栏 N 个小助手在跑 ＝ 列表里 N 行我正在做」
- * 那条硬要求由构造保证：屏上**永远不会出现比在跑的小助手还多的「我正在做」**。
- *
- * ⚠️ **两个方向都要说准，别只说一个**（复审时把「恒等于」这句改掉）：
- *   · 候选比名额**多** → 行数 ＝ 名额（相等，常见情形）；
- *   · 候选比名额**少**（如刚派出去、正文一个字都还没落盘） → 行数 **小于**名额。
- *     那种时刻屏上是「0 行我正在做 / 1 个小助手在跑」，**两个数字各自都在说自己那件事**，
- *     少说的那一格是「还没开始」而不是谎报——比反过来（说一件没人做的事）安全得多。
- *   · 名额多于章数（在跑的小助手里有别阶段的，末检查那 5 个分查就是） → 行数 ＝ 章数。
- *
- * ⚠️ 这里**只回答「有没有人认领」**，不捎带「在干哪一道工序」：工序由各调用点已经拿到的那份
- * `chapterPipeline`／`seg.stage` 说（同一个上游事实）。往这张表里塞一份没人读的载荷就是
- * 「凭猜测给归属命名」，正是这一轮要治的那件事。
- *
- * @param {unknown[]} segments 服务端下发的分段（每章一段，带 `status` / `artifactFacts`）
- * @param {unknown} runningSubagentCount 在跑的小助手数（`indexSubagentDescendants()` 那个 `runningCount`）
- * @returns {Set<number>} 被认领的章号
+ * @param {unknown[]} segments 服务端下发的分段（每章一段，`seg.dispatches` 是章级未结算派发）
+ * @param {Record<string, {running?: boolean, updatedAt?: number}>|null|undefined} summaries 宿主会话摘要
+ * @param {{paused?: boolean, now?: number, thresholdMs?: number}} [options]
+ * @returns {Map<number, 'writing'|'auditing'>}
  */
-export function indexRunningChapterClaims(segments, runningSubagentCount) {
-	const claims = new Set();
-	const slots = Number.isSafeInteger(runningSubagentCount) && runningSubagentCount > 0 ? runningSubagentCount : 0;
-	if (slots === 0) return claims;
-	const candidates = [];
+export function indexActiveChapterDispatches(segments, summaries, options = {}) {
+	const active = new Map();
+	if (options?.paused === true) return active;
+	const now = Number.isFinite(options?.now) ? options.now : Date.now();
+	const threshold = Number.isFinite(options?.thresholdMs) ? options.thresholdMs : STALL_THRESHOLD_MS;
+	const byId = summaries !== null && typeof summaries === "object" ? summaries : {};
 	for (const seg of Array.isArray(segments) ? segments : []) {
-		const n = chapterNoOfSeg(seg);
-		if (n === null) continue;
-		// 已交工的章没有人在写它（`status: 'done'` 是服务端 `chapterDone` 那一份，与徽章同源）。
-		if (seg?.status === "done") continue;
-		const touchedAt = segmentArtifactTouchedAt(seg);
-		if (touchedAt === null) continue;
-		// ⚠️ 认领的**三条**硬判据，第三条是「AI 说它还在进行中」（`stage` 非空且不是 `done`）。
-		// 为什么自报也能当判据之一：票面 :98 只禁「没有产物就说执笔中」，没有说「有产物就许说」。
-		// 而**只按产物排**会在好几个章都有正文时随便挑一个（走查实测：四章的书里第 3 章上报
-		// writing、正文刚写完的第 4 章时间戳更新 ⇒ 名额落到第 4 章，屏上就说「在写第 4 章」）。
-		// 三条齐了才是「有东西正在这一章上发生」；缺任何一条都**整格不出声**（当时的老规矩：
-		// 宁可少说一句，也别拿一句新的假静默换一句旧的实话）。
-		if (!chapterStageInFlight(seg)) continue;
-		candidates.push({ n, touchedAt });
+		const match = /^chapter-(\d+)$/.exec(String(seg?.key ?? ""));
+		if (match === null) continue;
+		const n = Number(match[1]);
+		for (const record of Array.isArray(seg?.dispatches) ? seg.dispatches : []) {
+			if (record === null || typeof record !== "object") continue;
+			if (record.state !== "assigned") continue;
+			const band = chapterDispatchBandOf(record.kind);
+			if (band === null) continue;
+			const childId = typeof record.childId === "string" ? record.childId : "";
+			if (childId === "") continue;
+			const summary = byId[childId];
+			if (summary === null || typeof summary !== "object") continue;
+			if (summary.running !== true) continue;
+			const updatedAt = Number(summary.updatedAt);
+			// 缺 updatedAt／非有限数 ⇒ 判不出「近期真实活动」⇒ 不算活跃（保守沉默）。
+			if (!Number.isFinite(updatedAt) || updatedAt <= 0) continue;
+			if (!(now - updatedAt < threshold)) continue;
+			const known = active.get(n);
+			// 同一章检查先于写（与章级状态表 4 在 5 前同一顺序）。
+			if (known === undefined || band === "auditing") active.set(n, band);
+		}
 	}
-	// 同为进行中的几个候选：产物最新的在前（铺章是一章一章派的，最新的就是刚开工的那一章），
-	// 同一时刻按章号。
-	// ⚠️ 候选多于名额时这一层**仍然是推断**：宿主没给「哪个小助手在写哪一章」的逐个归属
-	// （会话摘要只有 id/parentId/origin/running），所以「谁被认领」是排出来的，不是看见的。
-	candidates.sort((a, b) => b.touchedAt - a.touchedAt || a.n - b.n);
-	for (const candidate of candidates.slice(0, slots)) claims.add(candidate.n);
-	return claims;
+	return active;
 }
 
 /** 那一章的「检查记录」事实（`chapter-N` 段里 kind 为检查记录的那条）；没有就 null。 */
@@ -1883,7 +1908,7 @@ export function decisionText(seg) {
 	// 印出来就是一句假话，且比「显示成已驳回」更难被察觉。老 payload（服务端那半部还没重启）没有
 	// `proposalVersion` 时**宁可不印版次**：说不清是哪一版，就别点名。
 	if (decision.status === "awaiting") return `待拍板${versionSuffix(decision.proposalVersion)}`;
-	const verdict = decision.approved === true ? "✅ 通过" : "❌ 驳回";
+	const verdict = decision.approved === true ? "通过" : "驳回";
 	return `${verdict}${versionSuffix(decision.version)}${decision.note ? `（${decision.note}）` : ""}`;
 }
 
@@ -1908,7 +1933,7 @@ export function decisionText(seg) {
 export function stepWord(status) {
 	if (status === "done") return "已完成";
 	if (status === "waiting-user") return "轮到你";
-	if (status === "active") return "我正在做";
+	if (status === "active") return "AI 正在做";
 	if (status === "skipped") return "已跳过（未验）";
 	return "还没到这一步";
 }
@@ -1959,9 +1984,9 @@ function eventTime(event) {
  * ⚠️ 图标**不是工作台状态词**（`GLOSSARY.md`「材料缺口」：逐源明细，不占三个状态词的名额）。
  */
 const CONVERTED_ICON = Object.freeze({
-	pending: "⏳",
-	ok: "✅",
-	failed: "❌",
+	pending: "clock",
+	ok: "check",
+	failed: "error",
 });
 
 /** 一份材料该印哪个图标（老书布尔经 `convertedState` 只读归一，不另判）。 */
@@ -1981,7 +2006,7 @@ export function materialConversionActivityText(meta, events, now = Date.now()) {
 	const { first, last } = currentConversionProgress(events);
 	const stage = typeof last?.data?.stage === "string" ? last.data.stage.trim() : "";
 	const startedAt = eventTime(first) ?? eventTime({ time: meta?.updatedAt });
-	const parts = [stepWord("active"), stage === "" ? "转换材料" : stage];
+	const parts = [busySentence(stage === "" ? "转换材料" : stage)];
 	if (startedAt !== null) parts.push(`已用 ${humanDuration(now - startedAt)}`);
 	return parts.join("，");
 }
@@ -2073,7 +2098,7 @@ export function phaseIntro(phase, meta) {
  * 「等 AI 停手」在别处的其它出现（若有）不在这一轮射程。
  */
 export const GATE_DECIDED_NOTE =
-	"之后想改：可回退到最近一次存档；要改更早的决定，等 AI 停手（或先 ⏸ 暂停）后展开上面的步清单点那一步，用「定点修改」。";
+	"之后想改：可回退到最近一次存档；要改更早的决定，等 AI 停手（或先暂停）后展开上面的步清单点那一步，用「定点修改」。";
 
 /** 演示书上同一格的取值：说清没有 AI 可等、也没有可回退重做的真实段（与 `DEMO_DEEP_MODIFY_NOTICE` 同一口径）。 */
 export const DEMO_GATE_DECIDED_NOTE =
@@ -2117,11 +2142,11 @@ export function gateDecidedNote(meta) {
  * ⇒ 不写一句没读过的承诺（少一句承诺是允许的，多一句没发生的才是这一轮治的病）。
  */
 export const CHAPTERS_FOOTER_NOTE =
-	"📌 每交完一章、每次交办或拍板前都会自动存档；随时能回到最近一次存档——写完整本那段时间里，它就停在上一章交完的地方。想改更早的决定，展开上面的步清单点那一步，用「定点修改」。";
+	"每交完一章、每次交办或拍板前都会自动存档；随时能回到最近一次存档——写完整本那段时间里，它就停在上一章交完的地方。想改更早的决定，展开上面的步清单点那一步，用「定点修改」。";
 
 /** 演示书上同一格的取值：说清存档没有「每章」那一种、定点修改点下去不会重做任何东西。 */
 export const DEMO_CHAPTERS_FOOTER_NOTE =
-	"📌 演示书会在每次交办或拍板前自动存档（没有「每交完一章」那一种）；想改更早的决定，展开上面的步清单点那一步、用「定点修改」——那一步在演示书里只是给你看它长什么样，点下去不会重做任何东西。";
+	"演示书会在每次交办或拍板前自动存档（没有「每交完一章」那一种）；想改更早的决定，展开上面的步清单点那一步、用「定点修改」——那一步在演示书里只是给你看它长什么样，点下去不会重做任何东西。";
 
 /**
  * 正文**逐字**是上面两份之一（⛔ 不在这里拼第二份措辞）；`meta` 认不出是演示书时按**真书**那一句。
@@ -2265,7 +2290,7 @@ export function paraMarkConfirmNote(meta) {
 
 /** 演示书上「轮到你」时那句阶段一动作（`panels.js` 的 `StatusStrip` 调它）。 */
 export const PHASE1_TURN_ACTION = "上传教材（开始转换后 AI 会自动接手）";
-export const DEMO_PHASE1_TURN_ACTION = "上传教材（演示书不真跑转换；点「▶ 开始演示」往下走）";
+export const DEMO_PHASE1_TURN_ACTION = "上传教材（演示书不真跑转换；点「开始演示」往下走）";
 
 /**
  * 阶段一那一句的取值。
@@ -2371,8 +2396,8 @@ export function chaptersReviewLead(meta) {
 }
 
 /** 阶段五章节清单那行「每章流程 ＋ 已完成 N/M」（`chapters-map.js` 的 `ChaptersCard` 调它）。 */
-export const CHAPTERS_FLOW_LEAD = "每章流程：小助手执笔 → 小助手检查 → AI 最后把关。";
-export const DEMO_CHAPTERS_FLOW_LEAD = "每章流程：演示书自己把这一章写一遍、再检查一遍（这里没有小助手、也没有 AI 把关）。";
+export const CHAPTERS_FLOW_LEAD = "每章流程：AI 写 → AI 检查 → AI 复核。";
+export const DEMO_CHAPTERS_FLOW_LEAD = "每章流程：演示书自己把这一章写一遍、再检查一遍（这里没有 AI 执笔、也没有 AI 检查）。";
 
 /**
  * 上面那一句的取值（`pendingExplain`／`contextNoteText` 两个后缀由调用方现算，⛔ 本函数不碰它们）。
@@ -2424,16 +2449,16 @@ export function reviewWriteHint(meta) {
  * （`src/workflow/final-redo.js`），⛔ 不断「办得对不对」（`docs/adr/0005` §「这条没改什么」第 2 条）。
  * 所以卡上那句尾注也必须这么说（`FINAL_REDO_FOOT`），⛔ 不许写成「AI 已逐条办完」。
  */
-export const FINAL_REDO_HEADING = "🧾 你上一轮的意见，逐条去向";
+export const FINAL_REDO_HEADING = "你上一轮的意见，逐条去向";
 export const FINAL_REDO_FOOT =
 	"这些去向是 AI 自己交代的：机器只核对它有没有逐条交代，不核对办得对不对。哪一条没办，你在这里一眼看得到。";
 /** 三档去向与「没交代」那一档的记号／人话（枚举取值来自 `domain-rules.js`，这里只给界面译法）。 */
 export const FINAL_REDO_STATUS_UI = Object.freeze({
-	done: { mark: "✅", text: "已办" },
-	"not-done": { mark: "⚠️", text: "没办" },
-	superseded: { mark: "⏭", text: "不适用了" },
+	done: { mark: "check", text: "已办" },
+	"not-done": { mark: "warning", text: "没办" },
+	superseded: { mark: "skip", text: "不适用了" },
 });
-export const FINAL_REDO_MISSING = Object.freeze({ mark: "❓", text: "交工时没有交代" });
+export const FINAL_REDO_MISSING = Object.freeze({ mark: "help", text: "交工时没有交代" });
 
 /**
  * 认可卡上那一块的**投影**：落账的条目集（`meta.finalRedoItems`）× 交工那次的去向
@@ -2456,7 +2481,7 @@ export function finalRedoRows(meta) {
 	return items.map((item) => {
 		const entry = byIndex.get(item?.index) ?? null;
 		const ui = entry === null ? FINAL_REDO_MISSING : FINAL_REDO_STATUS_UI[entry.status] ?? {
-			mark: "❓",
+			mark: "help",
 			text: typeof entry.status === "string" ? entry.status : "去向读不出来",
 		};
 		return {
@@ -2495,9 +2520,9 @@ export function finalApprovalNote(meta) {
 
 /** 终检卡上「没写意见就点不满意」时那句红字（`event-cards.js` 的 `FinalApprovalCard` 调它）。 */
 export const FINAL_APPROVAL_NEED_NOTE =
-	"⚠️ 先在上面写一句「要改什么」，再点「不满意」——AI 得照着你这句话改整本。";
+	"先在上面写一句「要改什么」，再点「不满意」——AI 得照着你这句话改整本。";
 export const DEMO_FINAL_APPROVAL_NEED_NOTE =
-	"⚠️ 先在上面写一句「要改什么」，再点「不满意」——演示书要有一句话才会把最后检查重跑一遍。";
+	"先在上面写一句「要改什么」，再点「不满意」——演示书要有一句话才会把最后检查重跑一遍。";
 
 /**
  * 上面那一句的取值。
@@ -2567,8 +2592,8 @@ export function styleNotesPanelTitle(meta) {
 }
 
 /** 风格线面板打开后那一行标题（`panels.js` 的风格线面板调它）。 */
-export const STYLE_LINE_PANEL_HEADING = (count) => `🎨 你的风格线（${count} 条：AI 写每一章都照着办）`;
-export const DEMO_STYLE_LINE_PANEL_HEADING = (count) => `🎨 你的风格线（${count} 条：演示书里没有 AI 写章，这几条只记在这里）`;
+export const STYLE_LINE_PANEL_HEADING = (count) => `你的风格线（${count} 条：AI 写每一章都照着办）`;
+export const DEMO_STYLE_LINE_PANEL_HEADING = (count) => `你的风格线（${count} 条：演示书里没有 AI 写章，这几条只记在这里）`;
 
 /** 上面那一行的取值（读数同 `styleNotesPanelTitle`：`ui` 段打开风格线面板时这一行命中 1）。 */
 export function styleLinePanelHeading(meta, count) {
@@ -2616,4 +2641,3 @@ export function patternPastePlaceholder(meta) {
 	if (isDemoBook(meta)) return DEMO_PATTERN_PASTE_PLACEHOLDER;
 	return PATTERN_PASTE_PLACEHOLDER;
 }
-

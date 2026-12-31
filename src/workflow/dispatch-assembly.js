@@ -107,6 +107,13 @@ import { FORM_GUIDE_FALLBACK_TEXT, FORM_GUIDE_HEADING } from '../form-asset.js'
 import { contract } from './engine/paths.js'
 // 路线默认出口只有一处（ADR-0066）：缺 `meta.route` 时落到 `DEFAULT_ROUTE`（人读）。
 import { routeOf } from './route-default.js'
+import {
+  SELECTION_RECORD_REL,
+  excerptPickContractJson,
+  excerptPickContractLine,
+  selectionAxisLineOf,
+  selectionOf,
+} from './selection-axis.js'
 // 第 14 档 `pattern-select` 的**卡面解析与判据常量**都只住各自那一处——
 // 卡正文怎么读走 `format-spec.js` 的 `cardFaceOf()`（与章节形态渲染同一个解析器），
 // 覆盖底线／预算／输出契约的字段名走 `composition.js` 的常量（与组合校验同一份）。
@@ -125,7 +132,7 @@ import {
   COMPOSITION_CARD_HASH_CELL,
   COMPOSITION_PER_CHAPTER_CELL,
   COMPOSITION_REJECTED_CELL,
-  COMPOSITION_REQUIRED_LINES,
+  compositionRequiredLinesForRoute,
 } from './composition.js'
 /** 派单路径里的章正文按**这本书的签名**给（老书老名／新书新名）。 */
 const chapterRelFor = (projectId, n) => {
@@ -267,6 +274,12 @@ const ALIGNMENT_PRODUCE_NOTE = '（这一档不落盘：你的结论随最终回
  * 会把「章节骨架」说成它的落点＝机器对小助手说一句假话。⚠️ 它带回的是**条目级清单**，
  * 由主笔与用户读（机器一个字都不解析），所以这一行不写任何路径。
  */
+/**
+ * `excerpt-pick` 那一档的「你该产出的登记行」：**子助手不写书夹**——它只回交严格 JSON，
+ * 由机器校验后落 `工作区/选材.json`（写文件只归机器）。
+ */
+const EXCERPT_PICK_PRODUCE_NOTE = '（这一档不直接落盘：你只回交严格 JSON（候选簇＋选中簇 id），由机器校验后原子落 工作区/选材.json——⛔ 别自己写书夹里的任何文件，也⛔ 不改知识点图或人的剔除件）'
+
 const GRAPH_REVIEW_PRODUCE_NOTE = '（这一档不落盘：你交回的是一份**条目级清单**（点名到卡），随最终回复带回即可——章节骨架与知识地图都不是你的落点，⛔ 也别往书夹里写文件）'
 
 /**
@@ -320,6 +333,9 @@ function dispatchInputs(kind, ...own) {
  * `inputs` 是这一档**要哪几位读盘结果当值**：⛔ 本模块不读盘，读在调用方；
  * 这一格是「谁要哪几位」的唯一声明——动作层按它读、{@link dispatchValues} 按它点名。
  */
+/** 选材判簇那一档的 kind（动作层/测试与表共用一份字面量）。 */
+export const EXCERPT_PICK_KIND = 'excerpt-pick'
+
 export const DISPATCH_SPECS = Object.freeze({
   writing: Object.freeze({
     kind: 'writing',
@@ -608,6 +624,25 @@ export const DISPATCH_SPECS = Object.freeze({
       '## 二、候选清单',
       '## 三、选择规则',
       '## 四、输出契约（JSON，⛔ 不收散文）',
+    ]),
+  }),
+  // 文海拾贝选材轴（ADR-0070 决策 1／7）：选材模式选了 excerpt 时，机器派的**选最高分簇**
+  // 那一路。它读知识点图（路径与条数由值块注入），把知识点归成候选簇并选最高分的一簇，
+  // 只回交严格 JSON；机器校验后才原子写 工作区/选材.json（子助手不写书夹）。
+  // ⚠️ `stage: 'explore'` 与站 2 对齐：选材发生在知识点图那一屏（站 2 确认之前）——动作层
+  // 对它在「站 2 确认之前」这一档放行（pendingStage 可能是 null，值从 meta＋读盘值来）。
+  'excerpt-pick': Object.freeze({
+    kind: 'excerpt-pick',
+    label: '选材判簇（文海拾贝）',
+    stage: 'explore',
+    // 只读一份当值：知识点图路径与知识点数（读盘在调用方，拼装器不碰盘）。
+    inputs: dispatchInputs('excerpt-pick', 'excerptPick'),
+    shapeRel: templateRel('references/subagent-prompts/excerpt-pick-prompt.md'),
+    anchors: Object.freeze([
+      '## 对象',
+      '## 判什么',
+      '## 输出（严格 JSON，⛔ 不收散文）',
+      '## 硬护栏',
     ]),
   }),
 })
@@ -1324,6 +1359,15 @@ export function dispatchValues(kind, input = {}) {
   const chapters = Array.isArray(meta.outline?.chapters) ? meta.outline.chapters : []
   const registry = registryLines(brief)
   const note = typeof input.note === 'string' ? input.note.trim() : ''
+  // 文海拾贝的下游交办注入（ADR-0070 决策 7 · 第二处）：站 3 起（stage !== 'explore'）按书注入；
+  // 整本不注入、探查这一趟不注入。值块与 stage brief 读同一句措辞（`selectionAxisLineOf()`）。
+  const selectionAxis = spec.stage === 'explore'
+    ? null
+    : selectionAxisLineOf({
+      selection: selectionOf(meta),
+      record: input.selectionScope?.record ?? null,
+      effectiveTitles: Array.isArray(input.selectionScope?.effectiveTitles) ? input.selectionScope.effectiveTitles : null,
+    })
   const base = {
     kind: spec.kind,
     kindLabel: spec.label,
@@ -1331,6 +1375,7 @@ export function dispatchValues(kind, input = {}) {
     shapeRel: spec.shapeRel,
     note,
     registry,
+    selectionAxis,
     resourceRoot: typeof brief?.resourceRoot === 'string' ? brief.resourceRoot : null,
     // 本书夹的**绝对路径**：子代理的 cwd 归宿主那条继承链管（它挂的是主笔的会话），
     // 所以凡是相对路径（`工作区/…`、`材料/转换稿/…`）都要有这一个基准才落得对地方。
@@ -1625,8 +1670,8 @@ export function dispatchValues(kind, input = {}) {
       chapterForm: chapterFormOf(),
       // 那一格「本章不许写什么」——这一档还多一条**下游成文**的指令（`style-spec` 两格）。
       boundary,
-      // **样例是范例章的种子**——范例章按钉住的那一版样例写；定稿后后续
-      // 章节的锚升级为范例章，样例退成风格基线（冲突以范例章为准，渲染在 `dispatchValueLines()`）。
+      // **样例是声音基线**——范例章按钉住的那一版样例定声音；定稿后范例章只作声音参考，
+      // 结构与覆盖归体式铁律与写作规范（按域管优先级，渲染在 `styleSampleValueLines()`）。
       ...(input.styleSample === undefined || input.styleSample === null ? {} : { styleSample: styleSampleOf() }),
       route: routeOf(meta),
     }
@@ -1706,7 +1751,11 @@ export function dispatchValues(kind, input = {}) {
       material: materialFor(meta.sources, chapter?.source ?? ''),
       paths: {
         chapter: chapterRelFor(meta.id, n),
-        audit: auditRel(n),
+        // 检查期发现双审：每一路写自己的报告文件（读盘侧在动作层给 `reportRel`），
+        // 免得两路并发共用 `工作区/audit-NN.md`。其余时候仍是既有的那一份。
+        audit: !goldAudit && typeof input.auditRound?.reportRel === 'string' && input.auditRound.reportRel !== ''
+          ? input.auditRound.reportRel
+          : auditRel(n),
         styleSpec: DOC_PATH.styleSpec,
         outline: DOC_PATH.outline,
         explore: DOC_PATH.explore,
@@ -1938,6 +1987,26 @@ export function dispatchValues(kind, input = {}) {
     return values
   }
 
+  if (spec.kind === 'excerpt-pick') {
+    const pick = input.excerptPick
+    if (pick === null || typeof pick !== 'object' || Array.isArray(pick)
+      || typeof pick.knowledgeMapRel !== 'string' || pick.knowledgeMapRel.trim() === ''
+      || !Number.isSafeInteger(pick.knowledgePointsCount) || pick.knowledgePointsCount < 0) {
+      throw new DispatchShapeError('excerpt-pick 派单需要 excerptPick（知识点图路径与知识点数）：'
+        + '读盘在调用方做（`actions/chapters.js` 的 `DISPATCH_INPUT_READERS.excerptPick`）——本模块不碰盘、也不替它编一份空图')
+    }
+    return {
+      ...base,
+      label: '选材判簇（文海拾贝）',
+      chapter: null,
+      points: [],
+      excerptPick: { knowledgeMapRel: pick.knowledgeMapRel, knowledgePointsCount: pick.knowledgePointsCount },
+      paths: { knowledgeMap: DOC_PATH.knowledgeMap, selectionRecord: SELECTION_RECORD_REL },
+      registry: { ...base.registry, produce: EXCERPT_PICK_PRODUCE_NOTE },
+      route: routeOf(meta),
+    }
+  }
+
   if (spec.kind === 'pattern-select') {
     // 那一轮（`spec.md` D4／D5）：四份输入里**只有卡池与本书体式**要读盘，
     // 读盘在调用方（那一轮接线）——本函数是纯函数，没拿到就响，⛔ 不替它编一份空候选。
@@ -1977,7 +2046,7 @@ export function dispatchValues(kind, input = {}) {
       patternSelect: { form, chapters: chapterRows, materials, candidates, starterPack },
       // 选择规则里的数字与底线**从各自那一处派生**（⛔ 模板里不手写第二份）。
       rules: {
-        requiredLines: [...COMPOSITION_REQUIRED_LINES],
+        requiredLines: [...compositionRequiredLinesForRoute(routeOf(meta))],
         waivedLines: [...COMPOSITION_BOOK_WAIVED_LINES],
         maxBlocks: CHAPTER_FORM_MAX_BLOCKS,
         maxChars: CHAPTER_FORM_BLOCK_MAX_CHARS,
@@ -2185,6 +2254,8 @@ export function dispatchSlots(kind, values) {
     // 审校那一档的模板同样**不带占位符**（图、清单、standing
     // 都在值块里给）⇒ 与对齐那一档同形：只给共用文档路径，不编槽位。
     'graph-review': { ...common, '知识点清单路径': p.knowledgeMap },
+    // 选材判簇那一档：模板只有输出契约那一格；路径与条数都在值块里。
+    'excerpt-pick': { ...common, '知识点清单路径': p.knowledgeMap, '输出契约JSON': excerptPickContractJson() },
     // 写卷那一档的模板同样**不带占位符**（合并件、两个交付
     // 路径、条目清单、字数上限都在值块里给）⇒ 与审校那一档同形：只给共用文档路径，不编槽位。
     'questionnaire-author': { ...common, '知识点清单路径': p.knowledgeMap },
@@ -2401,15 +2472,16 @@ export function styleSampleValueLines(sample) {
   if (sample === null || sample === undefined || typeof sample !== 'object') return []
   const status = sample.available === true
     ? ''
-    : '（盘上还没有这一版：按提示词包铁律写；等样例生成后以样例为准）'
+    : '（盘上还没有这一版：本书无样式样例；按体式铁律、写作规范与风格线写）'
   const pinned = sample.pinned === true ? `，本章钉版 v${sample.version}` : ''
   const lines = [
     `- 样式样例（v${sample.version}${pinned}；路径：\`${sample.path}\`）${status}`,
-    `- 写法优先级（冲突时）：${sample.precedence ?? '范例章 > 样式样例 > 提示词包铁律'}`,
-    `- 选中卡（样例要逐张落实）：${(sample.cards ?? []).map((card) => card.label).join('、') || '（没选卡）'}`,
+    `- 写法优先级（按域）：${sample.precedence ?? '结构／覆盖／不变量：体式铁律＋写作规范；声音／节奏：风格线 > 样式样例 > 范例章（范例章只作声音参考）'}`,
+    `- 全书选卡记录（不是本章块表；本章块表见章节形态）：${(sample.cards ?? []).map((card) => card.label).join('、') || '（没选卡）'}`,
   ]
   if (typeof sample.material?.path === 'string' && sample.material.path !== '') {
-    lines.push(`- 本章材料小节：\`${sample.material.path}\`（样例只写这一节里的内容）`)
+    const suffix = sample.kind === 'style-sample' ? '（样例只写这一节里的内容）' : ''
+    lines.push(`- 本章材料小节：\`${sample.material.path}\`${suffix}`)
   }
   return lines
 }
@@ -2423,6 +2495,27 @@ export function styleSampleCardLines(sample) {
     const why = typeof card.description === 'string' && card.description !== '' ? `：${card.description}` : ''
     return `- ${kind}「${card.label}」${why}`
   }).join('\n')
+}
+
+/**
+ * `excerpt-pick` 值块：知识点图路径与条数、选材规则（最高分簇）与输出契约（机器可验的字段名）。
+ * 渲染只此一处；拼装判据按行核它确实进了 prompt。
+ *
+ * @param {object} values `dispatchValues('excerpt-pick', …)` 的返回
+ * @returns {string[]}
+ */
+export function excerptPickValueLines(values) {
+  const pick = values?.excerptPick ?? {}
+  const mapRel = typeof pick.knowledgeMapRel === 'string' && pick.knowledgeMapRel !== ''
+    ? pick.knowledgeMapRel
+    : (values?.paths?.knowledgeMap ?? productFamilyPath('知识地图'))
+  const count = Number.isSafeInteger(pick.knowledgePointsCount) ? pick.knowledgePointsCount : 0
+  return [
+    `- 知识点图路径：\`${mapRel}\`（knowledgePoints 共 ${count} 条——逐条读每条 title 与 summary，值块不替你抄内容）`,
+    '- 选材规则：把知识点按教学价值与主线归成若干候选簇；每簇给一个一维分值（必须是数）＋一句理由；选分值最高的那一簇（选中簇成员不超过 20 条）。',
+    `- 输出契约（严格 JSON，只交一个 \`\`\`json 围栏，⛔ 不收散文）：${excerptPickContractLine()}`,
+    `- 选材记录落点：${values?.paths?.selectionRecord ?? SELECTION_RECORD_REL}（由机器校验后落盘，⛔ 你不写）`,
+  ]
 }
 
 /**
@@ -2445,6 +2538,8 @@ export function dispatchValueLines(kind, values) {
   if (typeof values.dir === 'string' && values.dir !== '') {
     lines.push(`- 本书夹绝对路径：${values.dir}（下面所有 \`工作区/…\`、\`材料/…\` 的相对路径都相对它拼——先 cd 到它，或按它拼绝对路径）`)
   }
+  if (typeof values.selectionAxis === 'string' && values.selectionAxis !== '') lines.push(values.selectionAxis)
+  if (values.excerptPick !== null && values.excerptPick !== undefined) lines.push(...excerptPickValueLines(values))
   if (values.chapter !== null && values.chapter !== undefined) {
     lines.push(`- 章号：第 ${values.chapter} 章`)
     if (typeof values.title === 'string' && values.title !== '') lines.push(`- 章标题：${values.title}`)

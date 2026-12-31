@@ -419,5 +419,6 @@ function chapterNoOfProductRel(projectId, productRel) {
  */
 export function unresolvedAuditIssues(ledger) {
   return (Array.isArray(ledger?.issues) ? ledger.issues : [])
-    .filter((entry) => (AUDIT_STATUSES.includes(entry?.status) ? entry.status : 'open') === 'open')
+    .filter((entry) => entry?.appendix !== true
+      && (AUDIT_STATUSES.includes(entry?.status) ? entry.status : 'open') === 'open')
 }

@@ -13,9 +13,10 @@
  *
  * ## 预算的形状（为什么只有一个文件）
  *
- * 九个停点各自要一个上界：调高轮数上限几次、同一站最多自己再试几次、选卡最多再派几路、
- * 定稿重拼几次、交付重拼几次、预选重选几次、卡死最多催几次。**全部数字只写在本文件的
- * {@link AFK_ESCAPE_BUDGET} 里**——判据与票面都指向这里，⛔ 不许在各处再写一份同义常量。
+ * 六个停点各自要一个上界：同一站最多自己再试几次、选卡最多再派几路、
+ * 定稿重拼几次、交付重拼几次、预选重选几次、卡死最多催几次；另有一类是「主 AI 结束了本轮
+ * 却没动手」时的再叫醒。**全部数字只写在本文件的 {@link AFK_ESCAPE_BUDGET} 里**——判据与
+ * 票面都指向这里，⛔ 不许在各处再写一份同义常量。
  *
  * 盘上账：`meta.afkEscapes = { <kind>: { <scope>: { used, budget, at, lastWhat } } }`。
  *   · `kind` 取 {@link AFK_ESCAPE} 的闭集；
@@ -41,11 +42,10 @@ import { appendEvent, readMeta, updateMeta } from './engine.js'
 export const AFK_ESCAPE_META_KEY = 'afkEscapes'
 
 /**
- * 机器自己续跑的**种类**闭集（九个停点各归一档；一档可以被多个停点共用，见票面那张表）。
+ * 机器自己续跑的**种类**闭集（六个停点各归一档，另加「主 AI 结束本轮却没动手」的再叫醒；
+ * 一档可以被多个停点共用，见票面那张表）。
  */
 export const AFK_ESCAPE = Object.freeze({
-  /** 章级审计本循环轮次用满 ⇒ 机器把本书的 `auditRoundsMax` 调高（⛔ 不超实现上界）。 */
-  AUDIT_ROUNDS_RAISE: 'audit-rounds-raise',
   /** 同一站驳回次数越过 `AFK_REJECT_LIMIT` ⇒ 隔一会儿再看一次（条件齐了就重试）。 */
   STATION_RETRY: 'station-retry',
   /** 第 7 站选卡：规定路数都不过 ⇒ 再派几路。 */
@@ -58,6 +58,8 @@ export const AFK_ESCAPE = Object.freeze({
   PRESET_RESELECT: 'preset-reselect',
   /** 催过之后仍没进展 ⇒ 再催（窗口拉长），催满才停。 */
   STALL_NUDGE: 'stall-nudge',
+  /** 主 AI 结束了本轮却没有动手 ⇒ 按既有交办再叫醒它一次（有界，⛔ 不自动重派）。 */
+  NO_ACTION_WAKE: 'no-action-wake',
 })
 
 /**
@@ -67,13 +69,13 @@ export const AFK_ESCAPE = Object.freeze({
  * 调大／调小只改这一张表（判据从这张表读，⛔ 不写死第二份）。
  */
 export const AFK_ESCAPE_BUDGET = Object.freeze({
-  [AFK_ESCAPE.AUDIT_ROUNDS_RAISE]: 2,
   [AFK_ESCAPE.STATION_RETRY]: 2,
   [AFK_ESCAPE.PATTERN_RESELECT]: 2,
   [AFK_ESCAPE.GOLD_RETRY]: 2,
   [AFK_ESCAPE.DELIVERY_REPAIR]: 2,
   [AFK_ESCAPE.PRESET_RESELECT]: 1,
   [AFK_ESCAPE.STALL_NUDGE]: 3,
+  [AFK_ESCAPE.NO_ACTION_WAKE]: 2,
 })
 
 /**
@@ -81,26 +83,26 @@ export const AFK_ESCAPE_BUDGET = Object.freeze({
  * 那句「试的是什么」只有这一份）。
  */
 const TRIED_TEXT = Object.freeze({
-  [AFK_ESCAPE.AUDIT_ROUNDS_RAISE]: '把本书的审计轮数上限调高 1 轮',
   [AFK_ESCAPE.STATION_RETRY]: '隔一会儿再看一次这一站，条件齐了就重试',
   [AFK_ESCAPE.PATTERN_RESELECT]: '重新派一路选卡小助手',
   [AFK_ESCAPE.GOLD_RETRY]: '让机器按分片重拼一次范例章再定稿',
   [AFK_ESCAPE.DELIVERY_REPAIR]: '把成品按各章正文重拼一次再交一次',
   [AFK_ESCAPE.PRESET_RESELECT]: '从体式库里换一个落得了地的体裁',
   [AFK_ESCAPE.STALL_NUDGE]: '催 AI 一次',
+  [AFK_ESCAPE.NO_ACTION_WAKE]: '再叫醒一次结束了本轮却没动手的主 AI',
 })
 
 /**
  * 每一种「预算用完、必须停下来时，人到底能做什么」的人话（停的文案里那半句的唯一出处）。
  */
 const NEXT_STEP_TEXT = Object.freeze({
-  [AFK_ESCAPE.AUDIT_ROUNDS_RAISE]: '看一眼这一章还有哪几条没处置（上面那条账点了名），把正文改到能过，或给确要保留的那条「其他」豁免，再重新打开自动跑',
   [AFK_ESCAPE.STATION_RETRY]: '按上面那条账点名的缺件补上，再重新打开自动跑',
   [AFK_ESCAPE.PATTERN_RESELECT]: '在第 7 站这一屏看着改写组合，或按「重做这一站」让它重新选',
   [AFK_ESCAPE.GOLD_RETRY]: '看范例章的正文／写作规范／检查记录哪一份不在盘上，补齐后重新打开自动跑',
   [AFK_ESCAPE.DELIVERY_REPAIR]: '按上面点名的几项改好，再交一次终检',
   [AFK_ESCAPE.PRESET_RESELECT]: '在站 1 重选一个能落地的体裁（或关掉自动跑，自己拍这一关）',
   [AFK_ESCAPE.STALL_NUDGE]: '看这本书卡在哪儿（上面那条账点过名），处理好再重新打开自动跑',
+  [AFK_ESCAPE.NO_ACTION_WAKE]: '看这一站缺什么，让主 AI 按上一条派单把这一站做完，或重新打开自动跑',
 })
 
 /** 一种 `kind` 的预算（⛔ 调用方不自己写数字；表里没有就是 0，等于「这一类不许机器自己走」）。 */

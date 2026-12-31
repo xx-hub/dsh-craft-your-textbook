@@ -36,7 +36,7 @@ disable-model-invocation: false
 | 过程不变量 | I7-I9（两条路线同等适用，见 invariants.md） | I7-I9 |
 | 正文形态 | 结构化、可含元指令块、技术回溯、yaml frontmatter、emoji 标题 | 流畅 prose，不内嵌元指令 |
 | 教学路线图位置 | 散布于各板块（💬引导方向/双脚本等） | 集中在章末教学区 |
-| 章级 frontmatter | 可选且常用（grep 校验用） | 默认无，由写作规范显式声明 |
+| 章级 frontmatter | 可选且常用（grep 校验用）；书级 `format:`／`form:` 留在写作规范顶部 | 默认无，由写作规范显式声明；书级 `format:`／`form:` 留在写作规范顶部 |
 | 典型样本 | 英语七上教材 | PMP 认证教材、CPA 审计教材 |
 
 > 表头两列用路线名；写进 `meta.route` 的机器 id 是 `blueprint` / `human`（见文首）。
@@ -59,15 +59,17 @@ Loader 指令（合并时由**装配脚本**自动注入成品书顶部——ski
 
 ```
 > **AI 老师使用说明**：本书是给人读的流畅教材。正文 prose 是素材库，用你自己的话重组教学；
-> 每章末尾的思考题/练习区是提问路线图，请照那些问题的层次引导学生。
+> 每章末尾的教学素材区是给老师的教学弹药（问题链、讲解要点、练习与解析），请照它组织教学。
 ```
+
+**章标题与 frontmatter**：大纲标题栏写章名本身，编号由拼装统一加；章文件第一行写 `# <章名>`；书级 `format:`／`form:` 两行留在写作规范顶部（`style-spec.md`／`META.md`），章文件不重复书级 frontmatter。章级 frontmatter 只在写作规范声明了 schema 时启用。
 
 ---
 
 ## 四、终检项目差异
 
 交付前终检：
-- **pure-blueprint**：检查必含板块计数、提问路线图齐备、yaml frontmatter 合法、无脚手架残留
+- **pure-blueprint**：检查必含板块计数、教学弹药齐备、yaml frontmatter 合法、无脚手架残留
 - **human-readable**：检查章末教学区齐备、正文 prose 无内嵌元指令残留、loader 指令注入、无脚手架残留
 
 ---

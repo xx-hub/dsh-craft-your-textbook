@@ -432,7 +432,7 @@ async function splitPdfBySize(pdfPath, pageCount, maxBytes = MINERU_MAX_BYTES) {
 }
 
 /** 认证类失败的人话（界面那句「重新设置」提示认的就是文案里的「Token」两个字）。 */
-const TOKEN_HINT = 'MinerU Token 可能失效或未配置：可到工作台「MinerU Token」处点「重新设置」换新 Token 后重试。'
+const TOKEN_HINT = 'MinerU Token 可能失效或未配置：点「去设置」里的「重新设置」换一个新 Token，再重试。'
 
 /**
  * HTTP 层认证类失败的**状态码**（401／403）。

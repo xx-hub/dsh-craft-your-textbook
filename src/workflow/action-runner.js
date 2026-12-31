@@ -132,8 +132,9 @@ function assertReply(reply, action) {
  * **入口点**：跑一次动作，回一次包。
  *
  * 本 module **不碰 res、不调 flushMeta、不吞异常**（I2）。
- * 归属失败由 `assertSessionOwned` 抛出，经调用方的 catch 变成 500 + `logger.warn`——
- * **不是 403**（`/textbook/upload` 才是 403；两条路径今天就不一致，本票不许统一）。
+ * 归属失败由 `assertSessionOwned` 抛出（带 `OWNERSHIP_FAILURE_CODES` 的 `code`），经调用方
+ * 的 catch 映回统一回包：别会话 403、身份件缺失 404（`workflow.js` 的归属回包表是唯一出处）；
+ * ⛔ 不再把归属失败落成 500。
  *
  * @param {ActionHandler} handler 族 implementation。
  * @param {ActionRequest} request 一次动作的全部输入。

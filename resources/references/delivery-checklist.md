@@ -124,7 +124,7 @@ AI 老师只读最终这一本书。它没有旧版、没有"教师用书"、没
 
 **判据⑥ baseline 持久化方法**：baseline 写入项目根目录的 `.book-baseline` 文件（单行字节数），跨会话可读。
 
-> ⚠️ **`知识结构.md`（本仓＝`工作区/知识结构.md`，机器确定性派生）属「可剔除」那一档**：skill 侧不附这份文件，等价物三处——`file-contracts.md`（逐章锚定知识点）、`invariants.md`（`cards[].testable`／`prereq` 检查档）、`cross-audit-prompt.md`（拓扑两节＋归属章）；代价只是不附章级索引，无判据丢失。
+> ⚠️ **`知识结构.md`（本仓＝`工作区/知识结构.md`，机器确定性派生）属「可剔除」那一档**：skill 侧不附这份文件，等价物三处——`file-contracts.md`（逐章锚定知识点）、`patterns/structure/teaching-handbook.md`（`cards[].testable`／`prereq` 检查档，原住 invariants.md 的 H2）、`cross-audit-prompt.md`（拓扑两节＋归属章）；代价只是不附章级索引，无判据丢失。
 
 > ⚠️ **⑥ 有意不做机器判据**（2026-11-02 维护者裁决，票 `pre-gold-build/20`；依据 `GLOSSARY.md`「机器检查契约原则」的现行口径「**篇幅只判兜底下限**…其余软目标（探查索引、摘要、回复长度）机器仍不查字数/篇幅」）：`runQualityChecks` 里**没有任何字节数判据**，这一项**不是机器硬门**，也不挂豁免——它就是本表的**人工读数项**，以「与上次 baseline 相比 ±10%」为参考刻度，超没超由人判断。⛔ 别把它读成「机器会按 ±10% 拦交付」；机器真拦篇幅的只有逐章 `targetWords` 兜底下限那一条（见下面「字数兜底」）。
 

@@ -60,9 +60,6 @@ import { isPlainObject } from '../plain-object.js'
 import { auditName } from '../domain-rules.js'
 import { afkOn } from './afk.js'
 import { AFK_STOP_SHAPE, stopAfk } from './afk-stop.js'
-// AFK 下「撞满不是停」的那一步：预算的唯一出处与落账都在 `afk-escape.js`
-// （九个停点共用一张表；⛔ 本文件不另写一份「还能调几次」）。
-import { AFK_ESCAPE, afkEscapeReading, afkEscapeStopReason, spendAfkEscape } from './afk-escape.js'
 
 /** 每章审计轮数的**默认硬上限**（票面：默认 3，可配置）。 */
 export const DEFAULT_AUDIT_ROUND_LIMIT = 3
@@ -324,6 +321,10 @@ export function formatChapterDiff(previousText, currentText) {
  * 3. 本轮报告没再提的老条目**不丢**：`fixed`／`accepted-risk` 原样留着（销账面），
  *    `open` 原样留着（未处置），并记 `absentRounds`。
  *
+ * 另存一格机器原样搬运的字段：本轮报告里的 `matrix`（范例章审计的文档矩阵）**逐字**进账本——
+ * 它是 `工作区/audit-NN.md` 的渲染源之一（见 {@link renderAuditReport}），不算第四条规则，
+ * 只是「报告是账本的视图」缺的那一步落盘。
+ *
  * @param {object|null} previous 上一轮账（首轮传 `null`）
  * @param {object|null} report 本轮审计报告（`{issues:[...]}`）
  * @param {{round: number, chapter: number, at: number, limit: number}} input
@@ -355,6 +356,9 @@ export function mergeAuditLedger(previous, report, { round, chapter, at, limit }
     if (seenKeys.has(entryKey)) continue
     seenKeys.add(entryKey)
     const status = statusOf(raw)
+    // 检查期冻结后的新发现把 `appendix: true` 落在报告 issue 上（`checking-liveness/02`）：
+    // 合账必须原样保留这一格（含 `previous` 继承／回归），否则账本重写会把「不阻断」洗回阻断。
+    const appendix = raw.appendix === true || prev?.appendix === true
     nextIssues.push({
       key: entryKey,
       scope: 'chapter',
@@ -362,6 +366,7 @@ export function mergeAuditLedger(previous, report, { round, chapter, at, limit }
       text: raw.text,
       level: raw.level,
       status,
+      ...(appendix ? { appendix: true } : {}),
       reason: typeof raw.reason === 'string' && raw.reason !== '' ? raw.reason : (prev?.reason ?? null),
       confirmedBy: typeof raw.confirmedBy === 'string' && raw.confirmedBy !== ''
         ? raw.confirmedBy
@@ -412,6 +417,13 @@ export function mergeAuditLedger(previous, report, { round, chapter, at, limit }
     updatedAt: at,
     // 到上限仍 open ⇒ `blocked`（`stopped` 是兼容别名）；这里先继承上一轮，结算处按本轮裁决重写。
     blocked: previous?.blocked === true,
+    // ── 范例章审计的**文档矩阵**原样存住（2026-12-19 那次真机交工打回的形状）──────────
+    // 病：`工作区/audit-NN.md` 是账本的**渲染件**，而 `checkGoldAudit()` 要读的 `matrix` 从来没进过
+    // 账本 ⇒ 机器每渲染一次就把闸要的那个字段抹掉一次（这一章再交一次必被「缺文档矩阵」打回）。
+    // 这里把它**原样**存住：⛔ 不逐项搬运（`{file, quote}` 之外的键也是审计员交的东西，机器不裁）。
+    // ⚠️ 只认**本轮报告**里那一份：这一轮报告没给 `matrix` ⇒ 账本里就没有它，⛔ 不拿上一轮的顶替
+    //    （顶替会让「这一轮没交矩阵」悄悄过闸，`checkGoldAudit` 的强度就变了）。
+    ...(Array.isArray(report?.matrix) ? { matrix: report.matrix } : {}),
     rounds,
     issues: nextIssues,
   }
@@ -814,6 +826,9 @@ export function mergeAuditBookLedger(previous, report, { round, chapter = null, 
     if (seenKeys.has(entryKey)) continue
     seenKeys.add(entryKey)
     const status = statusOf(raw)
+    // 检查期冻结后的新发现（`appendix:true`）在书级 lane 里同样只记附录、不拦交付：
+    // 合账必须保留这一格（含上一轮继承），否则书级交付闸会把它当未清条目。
+    const appendix = raw.appendix === true || prev?.appendix === true
     nextIssues.push({
       key: entryKey,
       scope: 'book',
@@ -821,6 +836,7 @@ export function mergeAuditBookLedger(previous, report, { round, chapter = null, 
       text: raw.text,
       level: raw.level,
       status,
+      ...(appendix ? { appendix: true } : {}),
       reason: typeof raw.reason === 'string' && raw.reason !== '' ? raw.reason : (prev?.reason ?? null),
       confirmedBy: typeof raw.confirmedBy === 'string' && raw.confirmedBy !== ''
         ? raw.confirmedBy
@@ -832,7 +848,7 @@ export function mergeAuditBookLedger(previous, report, { round, chapter = null, 
       absentRounds: [],
       previousStatus: prev?.status ?? null,
       regressedFromFixed: prev?.status === 'fixed' && status === 'open',
-      history: [...(Array.isArray(prev?.history) ? prev.history : []), { round, status, at }],
+      history: [...(Array.isArray(prev?.history) ? prev.history : []), { round, status, at, chapter }],
     })
   }
   for (const prev of prevIssues) {
@@ -918,14 +934,22 @@ function chapterSnapshotName(round) {
  *
  * @returns {{round: number, before: {mtimeMs: number, size: number}|null}}
  */
-export function snapshotAuditRound(project, n) {
+export function snapshotAuditRound(project, n, { round: reservedRound = null, reportPath = null } = {}) {
   const { auditPath, chapterPath } = chapterArtifacts(project, n)
   const stem = auditName(n).replace(/\.md$/u, '')
   const dir = workFile(project, stem)
-  const round = auditRoundNumber(project, n)
-  const hasPriorReport = existsSync(auditPath)
-  const before = hasPriorReport ? auditStatOf(auditPath) : null
-  if (hasPriorReport) {
+  // 轮号可由调用方预留（检查期发现双审：同一份正文两路并发，必须各占一个互不相同的普通轮号）；
+  // 没给就沿既有算法。
+  const round = Number.isSafeInteger(reservedRound) && reservedRound > 0
+    ? reservedRound
+    : auditRoundNumber(project, n)
+  // 发现双审的另一路写各自的报告文件（`reportPath`），「旧报告有没有变」这一格比它、不比共享的
+  // `audit-NN.md`——否则两路并发时后路的 mtime 会被前路结算的渲染件误判。
+  const statPath = typeof reportPath === 'string' && reportPath !== '' ? reportPath : auditPath
+  const hasPriorReport = existsSync(statPath)
+  const before = hasPriorReport ? auditStatOf(statPath) : null
+  const priorAudit = existsSync(auditPath)
+  if (priorAudit) {
     mkdirSync(dir, { recursive: true })
     copyFileSync(auditPath, join(dir, `round-${snapshotCount(project, n, 'round') + 1}.md`))
   }
@@ -933,7 +957,8 @@ export function snapshotAuditRound(project, n) {
     mkdirSync(dir, { recursive: true })
     copyFileSync(chapterPath, join(dir, chapterSnapshotName(round)))
   }
-  return { round, before }
+  // `reportPath` 回带：结算钩子按它读本轮报告（发现双审的另一路不写共享的 `audit-NN.md`）。
+  return { round, before, ...(typeof reportPath === 'string' && reportPath !== '' ? { reportPath } : {}) }
 }
 
 /** 报告文件的 `mtimeMs + size`；读不到返回 `null`（结算钩子只在这两值都读得到时说话）。 */
@@ -982,12 +1007,16 @@ function readTextOrNull(path) {
  * @returns {{round: number, limit: number, previousFindingsText: string, diffText: string,
  *   previousReport: object|null, previousChapter: boolean}}
  */
-export function readAuditRoundInput(project, n, meta = null) {
+export function readAuditRoundInput(project, n, meta = null, { round: reservedRound = null } = {}) {
   const bookMeta = meta ?? readMeta(project)
   // ⚠️ 两个「轮次」不是同一个数：
   //   · `snapshotRound`＝**这一生**的第几轮（快照文件名 `round-K.md`／`body-K.md` 的 K，派单前留档用它）；
   //   · `round`＝**本循环**的第几轮（额度、派单守卫、交办件上那句「本章审计轮次」都用它）。
-  const snapshotRound = auditRoundNumber(project, n)
+  // `reservedRound` 是「下一轮至少到几」的地板（检查期发现双审：另一路已占走的轮号 +1）。
+  const snapshotRound = Math.max(
+    auditRoundNumber(project, n),
+    Number.isSafeInteger(reservedRound) && reservedRound > 0 ? reservedRound : 0,
+  )
   const cycle = auditCycleReading(project, n, bookMeta)
   const round = cycle.nextCycleRound
   const limit = cycle.limit
@@ -1047,6 +1076,10 @@ export function auditLedgerUnresolvedProblem(project, n) {
  * 只渲染**章级**条目：书级条目住在 `工作区/audit-book/ledger.json`，⛔ 不混进章头。
  * 形状仍是旧读侧认得的那一份 `{passed, issues:[{key,level,status,text,...}]}`——旧读侧零改。
  *
+ * ⚠️ **账本里那一格 `matrix` 要原样带出来**：`checkGoldAudit()` 读的就是
+ * 渲染件里的 `matrix`——少了它，机器每渲染一次就把范例章审计闸要的字段抹掉一次。这里逐字抄账本
+ * 那一份（⛔ 不重排、不裁键、不补默认值）；账本里没有 ⇒ 渲染件里也没有（闸照旧红，强度不变）。
+ *
  * @param {object} ledger 章级跨轮账
  * @param {{passed?: boolean}} [options]
  * @returns {string} 严格 JSON 文本
@@ -1061,6 +1094,9 @@ export function renderAuditReport(ledger, { passed = false } = {}) {
       status: entry.status,
       scope: 'chapter',
       text: entry.text,
+      // 冻结后新发现标记必须随账本渲染回报告：否则读回的报告里它又变回「阻断级 open」
+      // （`audit-semantics` 只认 `appendix: true` 才排除它）。
+      ...(entry.appendix === true ? { appendix: true } : {}),
       ...(typeof entry.reason === 'string' && entry.reason !== '' ? { reason: entry.reason } : {}),
       ...(typeof entry.confirmedBy === 'string' && entry.confirmedBy !== '' ? { confirmedBy: entry.confirmedBy } : {}),
     }))
@@ -1068,6 +1104,7 @@ export function renderAuditReport(ledger, { passed = false } = {}) {
     passed: passed === true,
     renderedFrom: `${AUDIT_LEDGER_FILE_NAME}（机器渲染：报告是账本的视图，审计员原始 JSON 见 report-<轮>.md）`,
     round: Number.isSafeInteger(ledger?.currentRound) ? ledger.currentRound : null,
+    ...(Array.isArray(ledger?.matrix) ? { matrix: ledger.matrix } : {}),
     issues,
   }, null, 2)}\n`
 }
@@ -1080,17 +1117,110 @@ export function renderAuditReport(ledger, { passed = false } = {}) {
  * @param {number} n
  * @param {{round: number, passed: boolean}} input
  */
-function overwriteReportFromLedger(project, n, { round, passed }) {
+function overwriteReportFromLedger(project, n, { round, passed, reportPath = null }) {
   try {
     const { auditPath } = chapterArtifacts(project, n)
     const dir = workFile(project, auditName(n).replace(/\.md$/u, ''))
-    if (existsSync(auditPath)) {
-      mkdirSync(dir, { recursive: true })
-      copyFileSync(auditPath, join(dir, `report-${round}.md`))
+    const sourcePath = typeof reportPath === 'string' && reportPath !== '' ? reportPath : auditPath
+    mkdirSync(dir, { recursive: true })
+    if (existsSync(sourcePath)) {
+      copyFileSync(sourcePath, join(dir, `report-${round}.md`))
     }
     const ledger = readAuditLedger(project, n)
     if (ledger !== null) writeFileSync(auditPath, renderAuditReport(ledger, { passed }), 'utf8')
   } catch { /* 派生件：写不进去不拖垮结算 */ }
+}
+
+/**
+ * 把当前跨轮账重新渲染成 `工作区/audit-NN.md`（账本是报告的唯一事实源）。
+ * 到界收下回写 accepted-risk 后必须走这一条，否则报告里仍留着旧 `open`，审计读数会再计一次。
+ */
+export function publishAuditReportFromLedger(project, n, { passed = false } = {}) {
+  try {
+    const ledger = readAuditLedger(project, n)
+    if (ledger === null) return false
+    const { auditPath } = chapterArtifacts(project, n)
+    writeFileSync(auditPath, renderAuditReport(ledger, { passed }), 'utf8')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function nextLedgerHistoryRound(ledger, issue) {
+  const historyRounds = (Array.isArray(issue?.history) ? issue.history : [])
+    .map((row) => Number(row?.round))
+    .filter((round) => Number.isSafeInteger(round) && round > 0)
+  if (historyRounds.length > 0) return Math.max(...historyRounds) + 1
+  return Number.isSafeInteger(ledger?.currentRound) && ledger.currentRound > 0 ? ledger.currentRound + 1 : 1
+}
+
+/**
+ * 到界收下：把章审计跨轮账里对应 key 落成 `accepted-risk`，再重新渲染报告。
+ * 章账的写与报告渲染仍归本模块（账本所有者），`checking-readings` 只调这一处。
+ */
+export function acceptChapterAuditRisk(project, n, keys, { reason, confirmedBy = 'user', at = Date.now() } = {}) {
+  const keySet = new Set((Array.isArray(keys) ? keys : []).filter((key) => typeof key === 'string' && key !== ''))
+  if (keySet.size === 0) return { changed: false, ledger: null }
+  const reading = readAuditLedgerReading(project, n)
+  if (reading.status !== 'ok' || reading.ledger === null) return { changed: false, ledger: null }
+  const ledger = reading.ledger
+  let changed = false
+  for (const issue of Array.isArray(ledger.issues) ? ledger.issues : []) {
+    if (!isPlainObject(issue) || !keySet.has(issue.key)) continue
+    issue.status = 'accepted-risk'
+    issue.reason = reason
+    issue.confirmedBy = confirmedBy
+    const history = Array.isArray(issue.history) ? issue.history.slice() : []
+    history.push({ round: nextLedgerHistoryRound(ledger, issue), status: 'accepted-risk', at })
+    issue.history = history
+    changed = true
+  }
+  if (!changed) return { changed: false, ledger: null }
+  if (!writeAuditLedger(project, n, ledger)) return { changed: false, ledger: null }
+  const lastRound = Array.isArray(ledger.rounds) && ledger.rounds.length > 0
+    ? ledger.rounds[ledger.rounds.length - 1]
+    : null
+  publishAuditReportFromLedger(project, n, { passed: lastRound?.passed === true })
+  return { changed: true, ledger }
+}
+
+/**
+ * 到界收下：把书级账里对应 key 落成 `accepted-risk`（书级没有渲染报告，账本就是视图）。
+ */
+export function acceptBookAuditRisk(project, items, { reason, confirmedBy = 'user', at = Date.now() } = {}) {
+  const chapterByKey = new Map()
+  for (const item of Array.isArray(items) ? items : []) {
+    if (typeof item === 'string') {
+      if (item !== '') chapterByKey.set(item, null)
+      continue
+    }
+    if (typeof item?.key !== 'string' || item.key === '') continue
+    chapterByKey.set(item.key, Number.isSafeInteger(item.chapter) ? item.chapter : null)
+  }
+  if (chapterByKey.size === 0) return { changed: false, ledger: null }
+  const ledger = readAuditBookLedger(project)
+  if (ledger === null) return { changed: false, ledger: null }
+  let changed = false
+  for (const issue of Array.isArray(ledger.issues) ? ledger.issues : []) {
+    if (!isPlainObject(issue) || !chapterByKey.has(issue.key)) continue
+    issue.status = 'accepted-risk'
+    issue.reason = reason
+    issue.confirmedBy = confirmedBy
+    const history = Array.isArray(issue.history) ? issue.history.slice() : []
+    const chapter = chapterByKey.get(issue.key)
+    history.push({
+      round: nextLedgerHistoryRound(ledger, issue),
+      status: 'accepted-risk',
+      at,
+      ...(chapter === null ? {} : { chapter }),
+    })
+    issue.history = history
+    changed = true
+  }
+  if (!changed) return { changed: false, ledger: null }
+  if (!writeAuditBookLedger(project, ledger)) return { changed: false, ledger: null }
+  return { changed: true, ledger }
 }
 
 /**
@@ -1185,56 +1315,6 @@ export function bookAuditOpenIssues(project) {
 }
 
 /**
- * AFK 下「本循环轮次撞满」的机器出路：**把本书的 `auditRoundsMax` 调高一格**。
- *
- * 病（真机 2026-12-14，真书 `book-mxle087e`）：AFK 开着，却在第 10 站自己停了——
- * 「章级审计已到 7 轮上限」。而人当时唯一做的动作就是「把上限调高一个数」，那是机器自己能做的
- * （写点 `book-set-knobs` 早就收了这一格）⇒「撞满就停」这条把一件机器能做的事做成了停点。
- *
- * 三条边界（缺一条就会变成无限自转或偷偷放宽语义）：
- *   ① **不超实现上界** {@link AUDIT_ROUND_LIMIT_CEILING}：到顶了就不再调，如实交回给停的文案；
- *   ② **有界**：调几次由 `afk-escape.js` 的 `AFK_ESCAPE.AUDIT_ROUNDS_RAISE` 预算管，用完就停；
- *   ③ **落账**：走 `spendAfkEscape()`（`textbook/hint` ＋ `data.afkEscape`），谁代做的、第几次、还剩几次都在。
- *
- * ⚠️ 本函数**不放宽**「到上限不是通过」：`passed` 一个字节不动，只是把「还能不能再审一轮」
- * 这一格还给这一章（与 `book-set-knobs` 调高之后立刻解除 blocked 同一条口径）。
- *
- * @param {string} project
- * @param {number} n 章号
- * @param {{limit: number, cycleRound: number}} input 撞满那一刻的读数
- * @returns {{raised: boolean, created?: boolean, before?: number, value?: number,
- *   used?: number, budget?: number, remaining?: number, why?: string}}
- */
-function autoRaiseAuditRoundLimit(project, n, { limit, cycleRound }) {
-  if (limit >= AUDIT_ROUND_LIMIT_CEILING) {
-    return { raised: false, why: `本书的上限已经到实现上界 ${AUDIT_ROUND_LIMIT_CEILING} 轮，机器不能再调高` }
-  }
-  const next = limit + 1
-  const spend = spendAfkEscape(project, AFK_ESCAPE.AUDIT_ROUNDS_RAISE, {
-    scope: String(n),
-    what: `把本书的审计轮数上限从 ${limit} 调到 ${next}（第 ${n} 章本循环第 ${cycleRound} 轮仍未通过）`,
-    detail: `本循环用满 ${limit} 轮仍未通过`,
-  })
-  if (spend.allowed !== true) {
-    return {
-      raised: false,
-      used: spend.used,
-      budget: spend.budget,
-      why: `这一类自动兜底已经用过 ${spend.used} 次（上限 ${spend.budget} 次）`,
-    }
-  }
-  updateMeta(project, (state) => { state.auditRoundsMax = next })
-  return {
-    raised: true,
-    before: limit,
-    value: next,
-    used: spend.used,
-    budget: spend.budget,
-    remaining: spend.remaining,
-  }
-}
-
-/**
  * 本书此刻**已封顶**的章（本循环额度用满、仍未通过）——封顶打包停那份清单的**唯一来源**。
  *
  * 判据不加第二份：逐章问 {@link chapterBlockedNow}（与写队列／交付数同一个），轮次读
@@ -1266,22 +1346,24 @@ export function cappedChapterRows(project, meta = null) {
  * ⛔ 不另拼一份清单——这一条正是「逐章停」留下的第二个拼装点要删掉的东西）。
  *
  * 三件事按顺序说清：① 哪些章同时封顶（**全部**，不只触发的那一章）；② 机器先花了哪种预算、
- * 现在为什么停（那半句的唯一出处是 `afk-escape.js` 的 `afkEscapeStopReason`）；③ 恢复后
+ * 为什么停（2026-12-29 裁决撤掉自动加轮，撞满不再有预算可花，直接交回人）；③ 恢复后
  * 计数**不重置**、要接着审只有「调高本书的 `auditRoundsMax` 或人工处置」。
  *
  * @param {{chapters?: {n: number, cycleRound: number|null, limit: number|null}[],
- *   used?: number, budget?: number, why?: string}} [input]
+ *   why?: string}} [input]
  * @returns {{reason: string, nextStep: string}}
  */
-export function auditCapStopText({ chapters = [], used = 0, budget = 0, why = '' } = {}) {
+export function auditCapStopText({ chapters = [], why = '' } = {}) {
   const list = (Array.isArray(chapters) ? chapters : []).map((row) => (
     `第 ${row.n} 章（本循环 ${row.cycleRound ?? '?'}/${row.limit ?? '?'} 轮）`
   )).join('、')
   const count = Array.isArray(chapters) ? chapters.length : 0
+  const whyText = String(why ?? '').trim().replace(/[。．！!？?]+$/u, '')
   return {
     reason: `章级审计撞满上限：本书**同时**封顶 ${count} 章——`
-      + `${list === '' ? '（清单读不出来）' : list}。这一次是**打包停站**（⛔ 不逐章各停一次）。`
-      + afkEscapeStopReason({ kind: AFK_ESCAPE.AUDIT_ROUNDS_RAISE, used, budget, why })
+      + `${list === '' ? '（清单读不出来）' : list}。这一次是**打包停站**（⛔ 不逐章各停一次）：`
+      + '自动跑不会替你调高本书的审计轮数上限，这一站停下交回给你'
+      + (whyText === '' ? '' : `（${whyText}）`)
       + '；恢复自动跑**不重置计数**：这几章的下一次结算照旧接着数。',
     nextStep: '要接着审这几章：把本书的 `auditRoundsMax` 调高，或人工逐章处置——'
       + '重开自动跑不会重置计数',
@@ -1306,9 +1388,9 @@ export function auditCapStopText({ chapters = [], used = 0, budget = 0, why = ''
  *   `evaluate`＝调用方在**合并后的账本**上算一次裁决（返回 `auditVerdict()` 的形状）；
  *   `rounds[].passed`、`row.open` 与结算行都读这一次的结果。
  * @returns {{ledger: object|null, row: object|null, verdict: object|null, blocked: boolean,
- *   stopped: boolean, problems: string[], autoRaised: object|null}|{error: Error}}
+ *   stopped: boolean, problems: string[]}|{error: Error}}
  */
-export function settleAuditRound(project, n, { round, report, at = Date.now(), evaluate = null }) {
+export function settleAuditRound(project, n, { round, report, reportPath = null, at = Date.now(), evaluate = null }) {
   try {
     const meta = readMeta(project)
     if (meta === null) return { error: new Error('项目不存在') }
@@ -1374,25 +1456,19 @@ export function settleAuditRound(project, n, { round, report, at = Date.now(), e
       currentRoundRow.cycleRound = cycleRound
     }
     const limitVerdict = auditRoundLimitVerdict({ round: cycleRound, limit, passed, unresolved })
-    // ── **自动跑开着时，「撞满」不是停点** ──────────────────────────
-    // 机器先自己把本书的轮数上限调高一格（有界、落账，见 `autoRaiseAuditRoundLimit`）；
-    // 调不动了（预算用完／到实现上界）才走下面的 `stopAfk`，并把「机器试过几次、现在需要你做什么」说清。
-    // ⚠️ AFK 关着时这一段**一个字节都不动**（`afkOn` 守卫）——人的档位不许被机器越权。
-    let autoRaised = null
-    let stop = limitVerdict.stop
-    if (stop && afkOn(meta)) {
-      autoRaised = autoRaiseAuditRoundLimit(project, n, { limit, cycleRound })
-      if (autoRaised.raised === true) stop = false
-    }
+    // ── 撞满就是停：AFK 开着也不自动调高上限（2026-12-29 裁决 6 ／ checking-liveness/05）──
+    // 机器不再花任何预算「自动加轮」；AFK 开着时照既有打包停站路径停下交回人（见下面的 `stopAfk`）。
+    const stop = limitVerdict.stop
     merged.blocked = stop
     writeAuditLedger(project, n, merged)
     // 报告是账本的渲染：先把审计员原始 JSON 备份到 `audit-NN/report-<轮>.md`，再用账本覆写
     // `audit-NN.md`（旧读侧零改：它读到的仍是同一形状的 {passed, issues[]}）。
-    overwriteReportFromLedger(project, n, { round, passed })
+    overwriteReportFromLedger(project, n, { round, passed, reportPath })
     const row = {
       rounds: round,
-      // 自动调高之后 `max` 记**新额度**（读侧拿它当「本书现在的尺子」，见 `auditRoundLedgerProblems`）。
-      max: autoRaised?.raised === true ? autoRaised.value : limit,
+      // 本书当时的额度（读侧拿它当「本书现在的尺子」，见 `auditRoundLedgerProblems`）；
+      // 撞满时机器不再自动改它，要接着审由人/动作面调高 `auditRoundsMax`。
+      max: limit,
       passed,
       open: verdict.open,
       // ── 循环视图（既有字段语义一个字不改，只多这两格）──────────────
@@ -1404,18 +1480,6 @@ export function settleAuditRound(project, n, { round, report, at = Date.now(), e
       // `stopped` 是兼容别名（旧读侧／旧判据按它读）；语义与 `blocked` 同一条：到上限仍 open。
       stopped: stop,
       stopReason: stop ? limitVerdict.reason : null,
-      // 机器代做的那一笔也进章账（结构化，复盘时不靠读 hint 的中文）。
-      ...(autoRaised?.raised === true ? {
-        autoRaised: {
-          at,
-          by: 'machine',
-          knob: 'auditRoundsMax',
-          before: autoRaised.before,
-          value: autoRaised.value,
-          attempt: autoRaised.used,
-          remaining: autoRaised.remaining,
-        },
-      } : {}),
       unresolved: unresolved.map((entry) => ({ key: entry.key, level: entry.level, text: entry.text })),
       at,
     }
@@ -1424,15 +1488,11 @@ export function settleAuditRound(project, n, { round, report, at = Date.now(), e
       state[AUDIT_ROUNDS_META_KEY] = { ...current, [String(n)]: row }
     })
     // 只在「停」或「跨轮判据有话说」时落一条人读账；正常轮次的读数已由结算那一条 hint 给了。
-    if (row.blocked || autoRaised?.raised === true || problems.length > 0) {
+    if (row.blocked || problems.length > 0) {
       appendEvent(project, 'textbook/hint', {
         text: `第 ${n} 章审计第 ${round} 轮（本循环第 ${cycleRound}/${limit} 轮）：${row.passed ? '通过' : '未通过'}——${readingsLine(verdict.readings)}；`
           + `跨轮账 ${unresolved.length} 条未处置。`
           + (problems.length > 0 ? `跨轮判据：${problems.join('；')}。` : '')
-          + (autoRaised?.raised === true
-            ? `🤖 自动跑没有停：机器代你把本书的审计轮数上限从 ${autoRaised.before} 调到了 ${autoRaised.value}`
-              + `（这一类自动兜底第 ${autoRaised.used} 次，还剩 ${autoRaised.remaining} 次）。`
-            : '')
           + (row.blocked ? `⏹ ${row.stopReason}。` : ''),
         auditRounds: row,
       })
@@ -1440,16 +1500,12 @@ export function settleAuditRound(project, n, { round, report, at = Date.now(), e
     if (row.blocked && afkOn(readMeta(project))) {
       // ── 契约 6：封顶**打包停一次**────────────────────────────────
       // 这一次停站把**全部**已封顶的章列出来（不只触发的那一章），⛔ 不再一章一章各停一次。
-      // 清单与文案只在 `auditCapStopText()` 一处拼（⛔ `afk-stop.js` 不另拼一份）；AFK 那笔预算
-      // 已经**先花过**了（上面 `autoRaiseAuditRoundLimit`，调不动才走到这里）——`afk-escape.js`
-      // 的预算与「先调高、调不动才停」的顺序一个字不动。
-      const tried = afkEscapeReading(meta, AFK_ESCAPE.AUDIT_ROUNDS_RAISE, String(n))
+      // 清单与文案只在 `auditCapStopText()` 一处拼（⛔ `afk-stop.js` 不另拼一份）；
+      // 撞满不再自动加轮，直接停下交回人（2026-12-29 裁决 6 ／ checking-liveness/05）。
       const capped = cappedChapterRows(project)
       const stopText = auditCapStopText({
         chapters: capped,
-        used: tried.used,
-        budget: tried.budget,
-        why: `${row.stopReason}${autoRaised?.raised === false && autoRaised.why ? `（${autoRaised.why}）` : ''}`,
+        why: row.stopReason,
       })
       stopAfk(project, {
         station: 10,
@@ -1460,7 +1516,7 @@ export function settleAuditRound(project, n, { round, report, at = Date.now(), e
         shape: AFK_STOP_SHAPE.AWAIT,
       })
     }
-    return { ledger: merged, row, verdict, blocked: row.blocked, stopped: row.blocked, problems, autoRaised }
+    return { ledger: merged, row, verdict, blocked: row.blocked, stopped: row.blocked, problems }
   } catch (error) {
     return { error: error instanceof Error ? error : new Error(String(error)) }
   }

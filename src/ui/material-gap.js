@@ -34,8 +34,10 @@
  *    （服务端闸门是收的）；自己写一道 `picked.size > MAX_UPLOAD_BYTES` 的后果是：
  *    300MB 的 `.pptx` 走补传这条路**一句预检都没有**，而上传卡那条路有。
  */
+import { TOKENS } from "./tokens.js";
 import { createElement, useState } from "react";
 import { S } from "./styles.js";
+import { Icon } from "./icons.js";
 import { judgeMaterialUploadSize, materialFormatAccept } from "../domain-rules.js";
 import { convertedState, convertedIcon } from "./view-rules.js";
 
@@ -43,7 +45,10 @@ import { convertedState, convertedIcon } from "./view-rules.js";
  *  ⚠️ 这一行**不再印角色**——没转成的源**永远没有角色**（它没有分片，
  *  角色那一路判定也覆盖不到它，射程＝`converted === 'ok'`），所以也⛔ 不许补一个空值充数。 */
 function gapLine(source) {
-	return `${convertedIcon(source)} ${source.file} —— 这一份没转成，这本书暂时缺它。`;
+	return [
+		createElement(Icon, { key: "icon", name: convertedIcon(source), style: { marginRight: TOKENS.space[4] } }),
+		`${source.file} —— 这一份没转成，这本书暂时缺它。`,
+	];
 }
 
 /**
@@ -120,20 +125,21 @@ export function MaterialGapList(props) {
 		"div",
 		{
 			style: {
-				marginTop: "10px",
-				padding: "8px 10px",
-				borderRadius: "10px",
-				border: "1px solid var(--dsw-alias-state-error-primary)",
+				marginTop: TOKENS.space[10],
+				padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+				borderRadius: TOKENS.radius[10],
+				border: "1px solid var(--wb-color-error)",
 			},
 		},
 		createElement(
 			"div",
-			{ style: { fontSize: "13px", fontWeight: 600 } },
-			"⚠️ 材料还没齐，下面每一份都要你表个态",
+			{ style: { fontSize: TOKENS.type.body, fontWeight: TOKENS.weight.semibold, display: "flex", alignItems: "center", gap: TOKENS.space[4] } },
+			createElement(Icon, { name: "warning" }),
+			"材料还没齐，下面每一份都要你表个态",
 		),
 		createElement(
 			"p",
-			{ style: { margin: "4px 0 6px", fontSize: "12px", opacity: 0.8 } },
+			{ style: { margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[6]}px`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 			"书停在这一步等你——处理完每一份，才会往下走。",
 		),
 		...gaps.map((source) =>
@@ -142,16 +148,16 @@ export function MaterialGapList(props) {
 				{
 					key: source.file,
 					style: {
-						padding: "6px 0",
-						borderTop: "1px solid var(--dsw-alias-border-l2)",
-						fontSize: "13px",
+						padding: `${TOKENS.space[6]}px 0`,
+						borderTop: "1px solid var(--wb-color-border-hairline)",
+						fontSize: TOKENS.type.body,
 					},
 				},
 				createElement("div", null, gapLine(source)),
 				// 补传：一个真文件选择器（不是「重试」那种把同一份原件再跑一遍的假补传）。
 				createElement(
 					"label",
-					{ style: { ...S.label, display: "inline-block", marginRight: "10px" } },
+					{ style: { ...S.label, display: "inline-block", marginRight: TOKENS.space[10] } },
 					"补传这一份：",
 					createElement("input", {
 						type: "file",
@@ -160,29 +166,33 @@ export function MaterialGapList(props) {
 						// 而服务端闸门是收的 ⇒ 对那份红源彻底无路可走（当时的硬要求）。
 						accept: materialFormatAccept(),
 						disabled: busy || working !== null,
-						style: S.disabled({ ...S.input, display: "inline-block", width: "auto", margin: "2px 0" }, busy || working !== null),
+						style: { ...S.input, display: "inline-block", width: "auto", margin: `${TOKENS.space[2]}px 0` },
 						onChange: pick(source),
+						"aria-invalid": undefined,
+						"data-wb": "input",
 					}),
 				),
 				confirming === source.file
 					? createElement(
 							"span",
-							{ style: { fontSize: "12px" } },
+							{ style: { fontSize: TOKENS.type.meta } },
 							"删了原件就找不回来了。",
 							createElement(
 								"button",
 								{
-									style: S.disabled({ ...S.ghostBtn(true), padding: "2px 8px", fontSize: "12px", margin: "0 6px" }, busy || working !== null),
+									style: { ...S.ghostBtn(true), padding: `${TOKENS.space[2]}px ${TOKENS.space[8]}px`, fontSize: TOKENS.type.meta, margin: `0 ${TOKENS.space[6]}px` },
 									disabled: busy || working !== null,
 									onClick: () => void run(source.file, () => onRemoveSource(source.file)),
+									"data-wb": "btn-secondary",
 								},
 								"确认删掉这份",
 							),
 							createElement(
 								"button",
 								{
-									style: { ...S.smallLink, marginLeft: "4px" },
+									style: { ...S.smallLink, marginLeft: TOKENS.space[4] },
 									onClick: () => setConfirming(null),
+									"data-wb": "link",
 								},
 								"算了",
 							),
@@ -190,9 +200,10 @@ export function MaterialGapList(props) {
 					: createElement(
 							"button",
 							{
-								style: S.disabled({ ...S.smallLink }, busy || working !== null),
+								style: { ...S.smallLink },
 								disabled: busy || working !== null,
 								onClick: () => setConfirming(source.file),
+								"data-wb": "link",
 							},
 							"删掉这份",
 						),
@@ -205,8 +216,9 @@ export function MaterialGapList(props) {
 			? null
 			: createElement(
 					"p",
-					{ style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.85 } },
-					`ℹ️ ${notice}`,
+					{ style: { margin: `${TOKENS.space[4]}px 0 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong, display: "flex", alignItems: "center", gap: TOKENS.space[4] } },
+					createElement(Icon, { name: "info" }),
+					notice,
 				),
 	);
 }

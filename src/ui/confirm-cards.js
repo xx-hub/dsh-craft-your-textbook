@@ -4,7 +4,10 @@
  * 两个人审确认点：源探查结果确认（awaiting-explore）与章节安排确认（awaiting-outline）。
  */
 
+import { TOKENS } from "./tokens.js";
 import { createElement, useEffect, useRef, useState } from "react";
+import { Icon } from "./icons.js";
+import { CARD_META_STYLE, CARD_META_QUIET_STYLE } from "./event-cards.js";
 import { defineCardView } from "./card-view.js";
 // 卡头那一行（问句＋事实句）复用当时立的共用小件；站 2 的里程碑
 // 标题（`🔍 材料读完了！`）夹在两者之间，走它的可选中间行（`lead`）。问句字面量留在**本文件**
@@ -12,6 +15,14 @@ import { defineCardView } from "./card-view.js";
 import { CardHead, CARD_HEAD_QUESTION_STYLE } from "./card-head.js";
 // 每站卡上那**一行**（自动跑代拍过的站才有）——取与翻的唯一出口。
 import { afkLineOf } from "./afk-surface.js";
+// 选材轴界面文案与站 2 选材组（ADR-0070 决策 2／8）：组名／选项／确认／中态／结果摘要的唯一出口。
+import {
+	SELECTION_AXIS_OUTSIDE_LABEL,
+	SelectionAxisPanel,
+	selectionAxisModeOf,
+	selectionAxisSelectedCluster,
+	selectionAxisSelectedMembers,
+} from "./selection-axis-surface.js";
 // 按 `spec.md` D16）：站 7 卡上那块**只读**摘要（每章块名 ＋ 组合覆盖 N/N）。
 // 取件与坏形状兜底住 `ui/composition-summary.js`（⛔ 本卡不自己验组合、不自己翻译卡 id）。
 import { compositionSummaryOf } from "./composition-summary.js";
@@ -113,10 +124,10 @@ import { effectiveReaderSlices } from "../reader-slices.js";
 // 渲染成默认正文色。登记面加一档而这里没配色的活口由 `test-knowledge-difficulty.mjs`
 // 的对账判据咬住（每档必须真有一色）。
 const DIFF_TONES = {
-	基础: "var(--dsw-alias-state-success-primary)",
-	重点: "var(--dsw-alias-state-warn-label)",
-	难点: "var(--dsw-alias-state-error-primary)",
-	进阶: "var(--dsw-alias-state-business-primary)",
+	基础: TOKENS.color.success,
+	重点: TOKENS.color.warn,
+	难点: TOKENS.color.error,
+	进阶: TOKENS.color.accent,
 };
 export const DIFF_COLORS = Object.fromEntries(
 	KNOWLEDGE_POINT_DIFFICULTY.map((d) => [d, DIFF_TONES[d]]),
@@ -206,7 +217,7 @@ export function chaptersWaivedPoints(meta, chapterNo) {
  * **原生 `<details>/<summary>`**——spec §1 不许新增可点区域，同批同类折叠（站 1／9／10）都是这一档；
  * 文案是**静态**的（收起/展开由浏览器管，`<summary>` 不换词）。
  */
-export const OUTLINE_COVERAGE_FOLD_SUMMARY = "必须覆盖 ↔ 已认领（点开核对）";
+export const OUTLINE_COVERAGE_FOLD_SUMMARY = "必须覆盖 · 已认领（点开核对）";
 
 /**
  * 覆盖清单展开后那一块的**内滚封顶**（px）——「清单再长也不把下面的键推走」。
@@ -222,7 +233,7 @@ export const OUTLINE_COVERAGE_VIEW_MAX_HEIGHT = 240;
 // 判据只能手抄第二份原文——这里提成唯一出口，判据 import 它（照 `EXPLORE_CONFIRM_REWRITE_LABEL` 同形）。
 // ⚠️ 它**不在**当时那 30 个符号里（那颗是「确认重做」不是「让 AI 重做」），
 // 所以定义仍住卡这一侧。
-export const EXPLORE_CONFIRM_REWRITE_CONFIRM_LABEL = "🔁 就这样重做";
+export const EXPLORE_CONFIRM_REWRITE_CONFIRM_LABEL = "就这样重做";
 
 // 「拍板通过、继续往下走」那颗推进键与站 7 的确认键——**定义**住在
 // `../domain-rules.js` 的「拍板键文案」区：那边是唯一真源。
@@ -333,6 +344,9 @@ export const exploreConfirmCardView = defineCardView({
 		// `test-card-views-coverage.mjs` 的契约×消费对账点名。
 		"graphDropped",
 		"onGraphVerdict",
+		// 选材轴（ADR-0070 决策 2／3）：站 2 选「整本」／「文海拾贝」的写入口（壳转成
+		// `graph-opinion {selection}`）。缺了＝选材开关点了不发请求，与 `onGraphVerdict` 同一条理由。
+		"onSelectionChange",
 		// 盘上那份**人的裁决产物**的原文（`工作区/knowledge-map-exclusions.json`，
 		// 随 `/textbook/events` 下发）。它是「已经划掉了哪几条」的**史实**（壳手上那份 `graphDropped`
 		// 只是本会话的快照，刷新就没了）⇒ 下面那一栏与两条读数都从它现算。
@@ -409,6 +423,8 @@ export function ExploreConfirmCard(props) {
 		onGraphVerdict,
 		// 盘上那份人的裁决的原文。
 		knowledgeMapExclusions,
+		// 站 2 选材开关的写入口（ADR-0070 决策 2）。
+		onSelectionChange,
 		// **预画的下沿**（问卷／分组面 → 图）。原样转给图那块。
 		predrawnLowerBoundary,
 		// 回卷是否已收下（决定通用推进键走哪条出口）＋「答问卷」入口。
@@ -598,7 +614,12 @@ export function ExploreConfirmCard(props) {
 		// 字号/间距/颜色归共用件，⛔ 不在这里另写一份。
 		createElement(CardHead, {
 			question: createElement("strong", { style: CARD_HEAD_QUESTION_STYLE }, EXPLORE_CARD_QUESTION),
-			lead: createElement("strong", { style: { fontSize: "13px" } }, "🔍 材料读完了！"),
+	lead: createElement(
+		"strong",
+		{ style: { fontSize: TOKENS.type.body, display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+		createElement(Icon, { name: "search" }),
+		"材料读完了！",
+	),
 			facts: summaryLine,
 			// 这一站是自动跑的那一行（⛔ 非自动跑的书不长它）。
 			trace: afkLineOf(meta, 2),
@@ -648,6 +669,10 @@ export function ExploreConfirmCard(props) {
 					// 承接下来、先画到图上的那条下沿。
 					predrawn: Array.isArray(predrawnLowerBoundary) ? predrawnLowerBoundary : [],
 					onVerdict: onGraphVerdict,
+					// 选材轴（ADR-0070 决策 2／8）：选材组读 meta 的 selection／selectionRecord／
+					// exploreConfirmed；写入口经壳走 graph-opinion。
+					meta,
+					onSelectionChange,
 					busy,
 				})
 			: null,
@@ -657,22 +682,20 @@ export function ExploreConfirmCard(props) {
 					"div",
 					{
 						style: {
-							margin: "4px 0 8px",
-							padding: "8px 10px",
-							background: "var(--dsw-alias-bg-layer-1)",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-border-l2)",
+							...S.subCard,
+							margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 4px", fontSize: "12px", opacity: 0.8 } },
+						{ style: { margin: `0 0 ${TOKENS.space[4]}px`, ...CARD_META_STYLE } },
 						"AI 判断的重点/难点：",
 					),
 					focus.map((item, index) =>
 						createElement(
 							"div",
-							{ key: index, style: { fontSize: "12px", margin: "2px 0" } },
+							{ key: index, style: { ...CARD_META_STYLE, margin: `${TOKENS.space[2]}px 0` } },
 							`· ${item}`,
 						),
 					),
@@ -684,11 +707,11 @@ export function ExploreConfirmCard(props) {
 		reportBlocks.length > 0
 			? createElement(
 					"div",
-					{ style: { ...S.card, marginBottom: "10px" } },
+					{ style: { ...S.subCard, marginBottom: TOKENS.space[10] } },
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.8 } },
-						"📋 读材料报告（AI 通读后的完整记录）：",
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
+			"读材料报告（AI 通读后的完整记录）：",
 					),
 					createElement(
 						"button",
@@ -696,23 +719,25 @@ export function ExploreConfirmCard(props) {
 							style: S.smallLink,
 							onClick: () => setShowReport(!showReport),
 							"aria-expanded": showReport,
+							"data-wb": "link",
 						},
 						showReport ? "▾ 收起全文" : "▸ 展开全文",
 					),
 					showReport
-						? createElement("div", { style: { marginTop: "6px" } }, ...reportBlocks)
+						? createElement("div", { style: { marginTop: TOKENS.space[6] } }, ...reportBlocks)
 						: null,
 				)
 			: null,
 		sections.length > 0
 			? createElement(
 					"div",
-					{ style: { margin: "4px 0 8px" } },
+					{ style: { margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px` } },
 					createElement(
 						"button",
 						{
 							style: S.smallLink,
 							onClick: () => setShowSections(!showSections),
+							"data-wb": "link",
 						},
 						// 量词「份」只管材料，「本」留给「书」——这两句数的是材料。
 						showSections
@@ -724,11 +749,9 @@ export function ExploreConfirmCard(props) {
 								"div",
 								{
 									style: {
-										marginTop: "6px",
-										padding: "8px 10px",
-										background: "var(--dsw-alias-bg-layer-1)",
-										borderRadius: "8px",
-										border: "1px solid var(--dsw-alias-border-l2)",
+										...S.subCard,
+										marginTop: TOKENS.space[6],
+										padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 									},
 								},
 								sections.map((material, index) => {
@@ -740,12 +763,12 @@ export function ExploreConfirmCard(props) {
 										"div",
 										{
 											key: index,
-											style: { fontSize: "12px", margin: "2px 0" },
+											style: { ...CARD_META_STYLE, margin: `${TOKENS.space[2]}px 0` },
 										},
 										`资料${material?.num ?? index + 1}：`,
 										createElement(
 											"span",
-											{ style: { opacity: 0.8 } },
+											{ style: { opacity: TOKENS.opacity.strong } },
 											titles.join(" / ") || "（未读到小节标题）",
 										),
 										// **角色 ＋ 依据**落在这**同一行**里
@@ -755,14 +778,14 @@ export function ExploreConfirmCard(props) {
 										role !== null
 											? createElement(
 													"div",
-													{ style: { opacity: 0.75, marginTop: "1px" } },
+													{ style: { opacity: TOKENS.opacity.muted, marginTop: TOKENS.space[2] } },
 													`角色：${role}${basis === null ? "" : `（依据：${basis}）`}`,
 												)
 											: null,
 										standing !== null
 											? createElement(
 													"div",
-													{ style: { opacity: 0.75, marginTop: "1px" } },
+													{ style: { opacity: TOKENS.opacity.muted, marginTop: TOKENS.space[2] } },
 													`分量声明：${standing}`,
 												)
 											: null,
@@ -790,7 +813,7 @@ export function ExploreConfirmCard(props) {
 				{
 					"data-reader-stance": advanceExit,
 					"data-reader-stance-kind": advanceKind,
-					style: { margin: "6px 0 4px", fontSize: "12px", fontWeight: 600, opacity: 0.9 },
+					style: { margin: `${TOKENS.space[6]}px 0 ${TOKENS.space[4]}px`, ...CARD_META_STYLE, fontWeight: TOKENS.weight.semibold },
 				},
 				questionnaireReturned
 					? `按回卷成文${recordedAnswerer === null ? "" : `（${recordedAnswerer}填的）`}`
@@ -802,16 +825,17 @@ export function ExploreConfirmCard(props) {
 							"button",
 							{
 								"data-open-reader-questionnaire": "1",
-								style: S.disabled(S.smallLink, busy),
+								style: S.smallLink,
 								disabled: busy,
 								onClick: onOpenReaderQuestionnaire,
+								"data-wb": "link",
 							},
 							EXPLORE_READER_STANCE_GOTO_LABEL,
 						),
 			),
 			createElement(
 				"p",
-				{ style: { margin: "0 0 8px", fontSize: "12px", opacity: 0.75 } },
+				{ style: { margin: `0 0 ${TOKENS.space[8]}px`, ...CARD_META_QUIET_STYLE } },
 				// 末句「AI 会照着改」对演示书是假话（同探针 `acts` 段①：
 				// 报告 mtime 变了、sha 前后一致，用户那句只落 `meta.exploreRedoNote`）⇒ 两取值。
 				exploreConfirmNote(meta),
@@ -821,21 +845,21 @@ export function ExploreConfirmCard(props) {
 					"div",
 					{
 						style: {
-							marginTop: "10px",
-							borderTop: "1px dashed var(--dsw-alias-border-l2)",
-							paddingTop: "8px",
+							marginTop: TOKENS.space[10],
+							borderTop: `1px dashed ${TOKENS.color.border.hairline}`,
+							paddingTop: TOKENS.space[8],
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 						// （承诺账 D「说不清」第 7 条）：「10 秒」估的是用户自己的操作成本、
 						// 不是系统耗时，代码里断不了真假——收掉这个数字（点选或写一句本身已经够短）。
 						"哪里不满意？（点选或写一句）",
 					),
 					createElement(
 						"div",
-						{ style: { margin: "6px 0" } },
+						{ style: { margin: `${TOKENS.space[6]}px 0` } },
 						RE_EXPLORE_REASONS.map((reason) =>
 							createElement(
 								"label",
@@ -844,6 +868,7 @@ export function ExploreConfirmCard(props) {
 									type: "checkbox",
 									checked: reasons.includes(reason),
 									onChange: () => toggleReason(reason),
+									"data-wb": "check",
 								}),
 								` ${reason}`,
 							),
@@ -854,19 +879,22 @@ export function ExploreConfirmCard(props) {
 						placeholder: "想多说一句？在这里写（可选）",
 						value: rejectNote,
 						onChange: (e) => setRejectNote(e.target.value),
+						"aria-invalid": undefined,
+						"data-wb": "input",
 					}),
 					createElement(
 						"div",
-						{ style: { marginTop: "8px", display: "flex", gap: "8px" } },
+						{ style: { marginTop: TOKENS.space[8], display: "flex", gap: TOKENS.space[8] } },
 						createElement(
 							"button",
 							{
-								style: S.disabled(S.bigBtn(false), busy),
+								style: S.bigBtn(false),
 								// 驳回那一支**不**带出口读数——它不是一次放行；那一次
 								// 表态（含收卷人）若已发生，仍留在结论件与 `meta.answerer` 的既有位置上
 								// （「驳回也留」那条纪律管的是结论件本身，⛔ 不把驳回冒充成一条放行出口）。
 								onClick: () => onConfirm(false, { reasons, note: rejectNote }),
 								disabled: busy,
+								"data-wb": "btn-primary",
 							},
 							EXPLORE_CONFIRM_REWRITE_CONFIRM_LABEL,
 						),
@@ -875,6 +903,7 @@ export function ExploreConfirmCard(props) {
 							{
 								style: { ...S.smallLink, textDecoration: "none" },
 								onClick: cancelReject,
+								"data-wb": "link",
 							},
 							"取消",
 						),
@@ -893,7 +922,7 @@ export function ExploreConfirmCard(props) {
 					{ style: {
 						...S.stickyActions,
 						display: "flex",
-						gap: "8px",
+						gap: TOKENS.space[8],
 						flexWrap: "wrap",
 						// **靠右**——这张卡内容区的可点键都在左半列
 						// （`图｜清单` 分段控件、`▸ 展开全文`、`去答问卷`），这一行靠右就不与它们同列。
@@ -902,7 +931,7 @@ export function ExploreConfirmCard(props) {
 					createElement(
 						"button",
 						{
-							style: S.disabled(S.bigBtn(true), busy),
+							style: S.bigBtn(true),
 							// 拍板这一跳带上**这一次表态的出口读数**（`feedback.exit`）——
 							// 壳经共享件的 `exploreConfirmPayload()` 把它落成 `values`，服务端再写进既有结论件
 							// 的 `values`（⛔ 不新产物、⛔ 不新 meta 键）。
@@ -913,30 +942,33 @@ export function ExploreConfirmCard(props) {
 							disabled: busy,
 							// 关键键的语义钩子（当时的事故键，文案重名）。
 							"data-explore-confirm": "1",
+							"data-wb": "btn-primary",
 						},
 						EXPLORE_CONFIRM_ACCEPT_LABEL,
 					),
 					createElement(
 						"button",
 						{
-							style: S.disabled({
+							style: {
 								...S.bigBtn(true),
 								background: "transparent",
-								color: "var(--dsw-alias-state-error-primary)",
-							}, busy),
+								color: TOKENS.color.error,
+							},
 							onClick: () => setRejecting(true),
 							disabled: busy,
+							"data-wb": "btn-secondary",
 						},
 						EXPLORE_CONFIRM_REWRITE_LABEL,
 					),
 					createElement(
 						"button",
 						{
-							style: S.disabled({ ...S.smallLink, textDecoration: "none" }, busy),
+							style: { ...S.smallLink, textDecoration: "none" },
 							onClick: onViewReport,
 							disabled: busy,
+							"data-wb": "link",
 						},
-						"👀 看完整报告",
+				"看完整报告",
 					),
 				),
 		// ── 卡尾那一栏「缺口」（**独立一块**，⛔ 不住上面问卷那一块里）──────
@@ -1035,6 +1067,8 @@ export function ExplorePointsBlock(props) {
 		// 预画的下沿（问卷／分组面画上来的那几条卡键）。
 		predrawn,
 		onVerdict,
+		meta,
+		onSelectionChange,
 		busy,
 	} = props;
 	const cards = graph === null || graph === undefined ? [] : graph.cards;
@@ -1070,6 +1104,27 @@ export function ExplorePointsBlock(props) {
 	const rows = Array.isArray(kps) ? kps : [];
 	const methodRows = Array.isArray(methods) ? methods : [];
 	const dropped = Array.isArray(droppedKeys) ? droppedKeys : [];
+	// 选材轴（ADR-0070 决策 2／8）：结果回来后按 `工作区/选材.json`（服务端已校验后投影在
+	// `meta.selectionRecord`）做图层——高亮选中簇、簇外标「不造进书里」。只渲染，不写人的剔除件。
+	const selectionMode = selectionAxisModeOf(meta);
+	const selectionRecord = selectionMode === "excerpt" && meta?.selectionRecord !== null && meta?.selectionRecord !== undefined
+		? meta.selectionRecord
+		: null;
+	const selectedCluster = selectionAxisSelectedCluster(selectionRecord);
+	const selectedMemberTitles = new Set(
+		selectionAxisSelectedMembers(selectionRecord)
+			.map((title) => normalizeKnowledgePointTitle(title))
+			.filter((key) => key !== ""),
+	);
+	const selectionActive = selectedCluster !== null && Boolean(selectedMemberTitles.size);
+	const selectionLayer = selectionActive
+		? {
+				memberKeys: cards
+					.filter((card) => selectedMemberTitles.has(normalizeKnowledgePointTitle(typeof card?.name === "string" ? card.name : "")))
+					.map((card) => card.key),
+				outsideLabel: SELECTION_AXIS_OUTSIDE_LABEL,
+			}
+		: null;
 	// 卡名 → 卡键（归一化后相等才算；第一张赢，与闸门「首个原样 title」同一读法）。
 	const cardKeyOfTitle = new Map();
 	for (const card of cards) {
@@ -1104,7 +1159,7 @@ export function ExplorePointsBlock(props) {
 			"button",
 			{
 				type: "button",
-				style: S.disabled(S.smallLink, busy === true),
+				style: S.smallLink,
 				disabled: busy === true,
 				"data-kg-point-key": cardKey,
 				onClick: () => {
@@ -1116,6 +1171,7 @@ export function ExplorePointsBlock(props) {
 					Promise.resolve(onVerdict(cardKey, verdict, EXCLUSION_REASON_NOT_NEEDED))
 						.catch(() => { /* 通路自己把错误写进工作台错误条（壳那一层）；这里不改任何状态 */ });
 				},
+				"data-wb": "link",
 			},
 			restoring ? KG_DIALOG_KEYS.restore : KG_DIALOG_KEYS.drop,
 		);
@@ -1131,28 +1187,42 @@ export function ExplorePointsBlock(props) {
 		.filter((item) => item?.reason === EXCLUSION_REASON_ALREADY_KNOWN);
 
 	const segStyle = (active) => ({
-		border: active ? "none" : "1px solid var(--dsw-alias-border-l2)",
-		borderRadius: "6px",
-		padding: "4px 14px",
-		fontSize: "12px",
-		fontWeight: active ? 600 : 400,
+		border: active
+			? `1px solid ${TOKENS.color.accent}`
+			: `1px solid ${TOKENS.color.border.control}`,
+		borderRadius: TOKENS.radius[8],
+		padding: `${TOKENS.space[4]}px ${TOKENS.space[12]}px`,
+		fontSize: TOKENS.type.meta,
+		fontWeight: active ? TOKENS.weight.semibold : TOKENS.weight.regular,
 		cursor: "pointer",
-		background: active ? "var(--dsw-alias-state-business-primary)" : "transparent",
-		color: active ? "var(--dsw-alias-label-primary-foreground)" : "inherit",
+		background: active ? TOKENS.color.accentSoft : "transparent",
+		color: TOKENS.color.text.primary,
 	});
-	const rowStyle = (droppedRow) => ({
-		fontSize: "12px",
-		margin: "2px 0",
-		padding: "3px 6px",
-		borderRadius: "6px",
+	const rowStyle = (droppedRow, pickState = null) => ({
+		fontSize: TOKENS.type.meta,
+		margin: `${TOKENS.space[2]}px 0`,
+		padding: `${TOKENS.space[2]}px ${TOKENS.space[6]}px`,
+		borderRadius: TOKENS.radius[8],
 		display: "flex",
-		gap: "8px",
+		gap: TOKENS.space[8],
 		alignItems: "baseline",
 		justifyContent: "space-between",
 		// 「已否」那一档的形状：灰 ＋ 虚线 ＋ 删除线（与图上的 `KG_CARD_TONES.dropped` 同一副样子）。
-		background: droppedRow ? "var(--dsw-alias-bg-skeleton)" : "transparent",
-		border: droppedRow ? "1px dashed var(--dsw-alias-border-l2)" : "1px solid transparent",
-		opacity: droppedRow ? 0.65 : 1,
+		background: droppedRow
+			? TOKENS.color.surface.skeleton
+			: pickState === "selected"
+				? TOKENS.color.accentSoft
+				: "transparent",
+		border: droppedRow
+			? `1px dashed ${TOKENS.color.border.hairline}`
+			: pickState === "selected"
+				? `1px solid ${TOKENS.color.accent}`
+				: "1px solid transparent",
+		...(droppedRow
+			? { opacity: TOKENS.opacity.muted }
+			: pickState === "outside"
+				? { opacity: TOKENS.opacity.subtle }
+				: { opacity: TOKENS.opacity.full }),
 		textDecoration: droppedRow ? "line-through" : "none",
 	});
 
@@ -1160,12 +1230,10 @@ export function ExplorePointsBlock(props) {
 		"div",
 		{
 			style: {
-				margin: "4px 0 8px",
-				padding: "8px 10px",
-				background: "var(--dsw-alias-bg-layer-1)",
-				borderRadius: "8px",
-				border: "1px solid var(--dsw-alias-border-l2)",
-				fontSize: "12px",
+				...S.subCard,
+				margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px`,
+				padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+				fontSize: TOKENS.type.meta,
 			},
 			"data-kg-merged": "1",
 			"data-kg-view": shown,
@@ -1174,19 +1242,25 @@ export function ExplorePointsBlock(props) {
 			"data-kg-exclusions-dropped": String(Array.isArray(live) ? live.length : 0),
 			"data-kg-exclusions-stale": String(Array.isArray(stale) ? stale.length : 0),
 		},
+		createElement(SelectionAxisPanel, {
+			key: "selection-axis",
+			meta,
+			knowledgePointCount: rows.length,
+			onSelectionChange,
+		}),
 		createElement(
 			"div",
-			{ style: { fontWeight: 600, margin: "0 0 4px" }, "data-kg-heading": "1" },
+			{ style: { fontWeight: TOKENS.weight.semibold, margin: `0 0 ${TOKENS.space[4]}px` }, "data-kg-heading": "1" },
 			// 那一块**只报一个数**——`还剩 K 个`（＝覆盖闸门读的
 			// 同一份集合）＋`共 N 个`（这份合并件上有几条知识点）＋`已划掉 M 条`（那份件里还算数的条目）。
 			// ⚠️ 合一之前这里是两处**不同源**的读数（清单那颗折叠键报 `kps.length`、
 			// 这一栏报 `keptCount`）⇒ 现在只有这一处。
-			`🧭 本书必须覆盖的知识点（还剩 ${keptCount} 个，共 ${rows.length} 个，已划掉 ${Array.isArray(live) ? live.length : 0} 条）——每条都要有章节认领：`,
+			`本书必须覆盖的知识点（还剩 ${keptCount} 个，共 ${rows.length} 个，已划掉 ${Array.isArray(live) ? live.length : 0} 条）——每条都要有章节认领：`,
 		),
 		// 两颗分段键：一颗控件、两段。⛔ 今天那两颗**并列的折叠键不再存在**。
 		createElement(
 			"div",
-			{ style: { display: "flex", gap: "4px", margin: "4px 0 6px" }, role: "group", "data-kg-view-switch": "1" },
+			{ style: { display: "flex", gap: TOKENS.space[4], margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[6]}px` }, role: "group", "data-kg-view-switch": "1" },
 			// 窄到放不下时**只提供清单这一段**——摆一颗「图」段而点了
 			// 也只会被自动切回清单，那是给了一颗点了不翻的键。
 			...EXPLORE_POINTS_VIEWS.filter((one) => one.id === "list" || (hasGraph && !narrow)).map((one) =>
@@ -1199,6 +1273,8 @@ export function ExplorePointsBlock(props) {
 						"data-kg-view-option": one.id,
 						"aria-pressed": shown === one.id,
 						onClick: () => setView(one.id),
+						"data-selected": shown === one.id ? "1" : undefined,
+						"data-wb": "seg",
 					},
 					one.label,
 				),
@@ -1206,7 +1282,7 @@ export function ExplorePointsBlock(props) {
 		),
 		createElement(
 			"div",
-			{ style: { margin: "2px 0", opacity: 0.85 }, "data-kg-exclusions-note": "1" },
+			{ style: { margin: `${TOKENS.space[2]}px 0`, opacity: TOKENS.opacity.strong }, "data-kg-exclusions-note": "1" },
 			Array.isArray(live) && live.length === 0
 				? "· 还没有人划掉任何一条。"
 				: `· 人已划掉 ${Array.isArray(live) ? live.length : 0} 条，它们不在这 ${keptCount} 条里：${(Array.isArray(live) ? live : []).map((item) => item.title).join("、")}`,
@@ -1222,10 +1298,10 @@ export function ExplorePointsBlock(props) {
 			? null
 			: createElement(
 					"div",
-					{ style: { margin: "2px 0", opacity: 0.85 }, "data-kg-exclusions-source-note": "1" },
+					{ style: { margin: `${TOKENS.space[2]}px 0`, opacity: TOKENS.opacity.strong }, "data-kg-exclusions-source-note": "1" },
 					...bodyOf(
 						`· 这 ${alreadyKnownLive.length} 条（理由＝「${EXCLUSION_REASON_ALREADY_KNOWN}」）是**照你回卷件上的勾选**记的`
-						+ "——⛔ 不是「你在这张图上点过」。图上你自己划的那批也落在同一份记录里，这一行不替它们分归属"
+						+ "——不是「你在这张图上点过」。图上你自己划的那批也落在同一份记录里，这一行不替它们分归属"
 						+ "（记录里有意不存「哪条从哪来」这一格）。",
 						BODY_KIND_MARKDOWN,
 					),
@@ -1234,7 +1310,7 @@ export function ExplorePointsBlock(props) {
 		Array.isArray(live) && live.length > 0
 			? createElement(
 					"div",
-					{ style: { margin: "2px 0", opacity: 0.85 }, "data-kg-exclusions-title-note": "1" },
+					{ style: { margin: `${TOKENS.space[2]}px 0`, opacity: TOKENS.opacity.strong }, "data-kg-exclusions-title-note": "1" },
 					...bodyOf(
 						"· 已知窄处：**同一个知识点名字下的几条会一起去掉**"
 						+ "（检查只认名字，不认单条；想逐条剔，得先给覆盖检查加第二个键）。",
@@ -1248,7 +1324,7 @@ export function ExplorePointsBlock(props) {
 			? createElement(
 					"div",
 					{
-						style: { margin: "2px 0", opacity: 0.85 },
+						style: { margin: `${TOKENS.space[2]}px 0`, opacity: TOKENS.opacity.strong },
 						"data-kg-exclusions-rollback-note": "1",
 						title: `机器件：${DECISION_DIR_REL}/NN.json（回退搬走的那一族）；${KNOWLEDGE_MAP_EXCLUSIONS_REL}（不随回退走）`,
 					},
@@ -1261,27 +1337,27 @@ export function ExplorePointsBlock(props) {
 			: null,
 		createElement(
 			"div",
-			{ style: { margin: "2px 0" }, "data-kg-reading": "edge-scan" },
+			{ style: { margin: `${TOKENS.space[2]}px 0` }, "data-kg-reading": "edge-scan" },
 			`· ${readings.text}`,
 		),
 		createElement(
 			"div",
-			{ style: { margin: "2px 0" }, "data-kg-reading": "magnitude" },
+			{ style: { margin: `${TOKENS.space[2]}px 0` }, "data-kg-reading": "magnitude" },
 			`· ${magnitude}`,
 		),
 		staleNote === null
 			? null
 			: createElement(
 					"div",
-					{ style: { margin: "2px 0" }, "data-kg-reading": "exclusion-stale" },
+					{ style: { margin: `${TOKENS.space[2]}px 0` }, "data-kg-reading": "exclusion-stale" },
 					`· ${staleNote}`,
 				),
 		// 形状坏了＝硬闸（§A）：这里只说清「会被拦下」，真正拦的那一处是 outline 交工。
 		Array.isArray(problems) && problems.length > 0
 			? createElement(
 					"div",
-					{ style: { margin: "2px 0", color: "var(--dsw-alias-state-error-primary)" }, "data-kg-exclusions-problems": "1" },
-					`⚠️ 那份人写的裁决记录读不出（${problems[0]}）——交工时会被机器拦下，先修好它或删掉它。`,
+					{ style: { margin: `${TOKENS.space[2]}px 0`, color: TOKENS.color.error }, "data-kg-exclusions-problems": "1" },
+			`那份人写的裁决记录读不出（${problems[0]}）——交工时会被机器拦下，先修好它或删掉它。`,
 				)
 			: null,
 		createElement(
@@ -1294,7 +1370,7 @@ export function ExplorePointsBlock(props) {
 				// 变成 `auto`，内容宽一点点就出一条横滚条。宽度已按这只盒子的 `clientWidth` 量
 				// （图本体与「窄到放不下就切清单」量的是同一只），这里再把横滚这一条**显式**关掉。
 				style: {
-					marginTop: "4px",
+					marginTop: TOKENS.space[4],
 					maxHeight: `${EXPLORE_POINTS_VIEW_MAX_HEIGHT}px`,
 					overflowY: "auto",
 					overflowX: "hidden",
@@ -1302,17 +1378,20 @@ export function ExplorePointsBlock(props) {
 				"data-kg-view-body": "1",
 			},
 			shown === "graph"
-				? createElement(KnowledgeGraphView, { key: "kg", cards, edges, dropped, predrawn, onVerdict, busy })
+				? createElement(KnowledgeGraphView, { key: "kg", cards, edges, dropped, predrawn, onVerdict, busy, selectionLayer })
 				: createElement(
 						"div",
 						{ "data-kg-list": "1" },
 						rows.length === 0
-							? createElement("div", { style: { opacity: 0.7 } }, "（这本书还没有知识点）")
+							? createElement("div", { style: { opacity: TOKENS.opacity.muted } }, "（这本书还没有知识点）")
 							: rows.map((point, index) => {
 									const title = typeof point?.title === "string" ? point.title : "";
 									const titleKey = normalizeKnowledgePointTitle(title);
 									const cardKey = cardKeyOfTitle.get(titleKey);
 									const droppedRow = isDropped(cardKey, titleKey);
+									const pickState = selectionActive
+										? (selectedMemberTitles.has(titleKey) ? "selected" : "outside")
+										: null;
 									const rowState = cardKey === undefined || graphModel === null
 										? null
 										: graphModel.stateOf(cardKey);
@@ -1320,9 +1399,10 @@ export function ExplorePointsBlock(props) {
 										"div",
 										{
 											key: `kp-${index}`,
-											style: rowStyle(droppedRow),
+											style: rowStyle(droppedRow, pickState),
 											"data-kg-point-row": titleKey === "" ? String(index) : titleKey,
 											"data-kg-point-dropped": droppedRow ? "1" : "0",
+											...(pickState === null ? {} : { "data-kg-point-pick": pickState }),
 										},
 										createElement(
 											"span",
@@ -1342,7 +1422,14 @@ export function ExplorePointsBlock(props) {
 													)
 												: null,
 											point?.source !== undefined && point.source !== "" && point.source !== null
-												? createElement("span", { style: { opacity: 0.5 } }, ` ${point.source}`)
+												? createElement("span", { style: { color: TOKENS.color.text.muted } }, ` ${point.source}`)
+												: null,
+											pickState === "outside"
+												? createElement(
+														"span",
+														{ style: { marginLeft: TOKENS.space[4], fontSize: TOKENS.type.caption, opacity: TOKENS.opacity.muted }, "data-kg-point-pick-label": "1" },
+														SELECTION_AXIS_OUTSIDE_LABEL,
+													)
 												: null,
 										),
 										// 每行一颗键：没划掉的给「划掉」，已否的给「放回来」——两处同一条 `graph-opinion`。
@@ -1360,23 +1447,23 @@ export function ExplorePointsBlock(props) {
 									"div",
 									{
 										style: {
-											marginTop: "8px",
-											paddingTop: "6px",
-											borderTop: "1px solid var(--dsw-alias-border-l2)",
+											marginTop: TOKENS.space[8],
+											paddingTop: TOKENS.space[6],
+											borderTop: `1px solid ${TOKENS.color.border.hairline}`,
 										},
 									},
 									createElement(
 										"div",
-										{ style: { opacity: 0.8, marginBottom: "2px" } },
-										`🛠 教法（${methodRows.length} 条）：`,
+										{ style: { opacity: TOKENS.opacity.strong, marginBottom: TOKENS.space[2] } },
+			`教法（${methodRows.length} 条）：`,
 									),
 									methodRows.map((method, index) =>
 										createElement(
 											"div",
-											{ key: `method-${index}`, style: { fontSize: "12px", margin: "2px 0" } },
+											{ key: `method-${index}`, style: { ...CARD_META_STYLE, margin: `${TOKENS.space[2]}px 0` } },
 											`· ${method?.title ?? ""}`,
 											method?.source !== undefined && method.source !== "" && method.source !== null
-												? createElement("span", { style: { opacity: 0.5 } }, ` ${method.source}`)
+												? createElement("span", { style: { opacity: TOKENS.opacity.subtle } }, ` ${method.source}`)
 												: null,
 										),
 									),
@@ -1547,12 +1634,12 @@ export function OutlineConfirmCard(props) {
 		// ── 块序第 3 块：标题＋说明段（常显；说明段本身是存量句，两取值见 `outlineCardLead`）──────
 		createElement(
 			"strong",
-			{ style: { fontSize: "13px" } },
-			"📐 章节安排出来了！",
+			{ style: { fontSize: TOKENS.type.body } },
+			"章节安排出来了！",
 		),
 		createElement(
 			"p",
-			{ style: { margin: "6px 0" } },
+			{ style: { margin: `${TOKENS.space[6]}px 0` } },
 			// ADR-0026（grilling Q1 选 B）：不印「全书大约 X 汉字」，也不印逐章字数。
 			// 如实告知它为什么不在这里——等最佳范例章写完、实测之后再定（谈判桌上只报那一次）。
 			// 「AI 计划…／AI 先把…写出来给你过目」两句对演示书的前半是假话
@@ -1563,11 +1650,9 @@ export function OutlineConfirmCard(props) {
 			"div",
 			{
 				style: {
-					margin: "4px 0 8px",
-					padding: "8px 10px",
-					background: "var(--dsw-alias-bg-layer-1)",
-					borderRadius: "8px",
-					border: "1px solid var(--dsw-alias-border-l2)",
+					...S.subCard,
+					margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px`,
+					padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 				},
 			},
 			chapters.map((chapter, index) => {
@@ -1607,14 +1692,14 @@ export function OutlineConfirmCard(props) {
 					: coverageNode.waived.filter((one) => typeof one.id === "string" && one.id !== "");
 				return createElement(
 					"div",
-					{ key: index, style: { fontSize: "12px", margin: "4px 0" } },
+					{ key: index, style: { fontSize: TOKENS.type.meta, margin: `${TOKENS.space[4]}px 0` } },
 					`${index + 1}. ${chapter.title ?? ""}`,
 					chapter.outline !== undefined &&
 						chapter.outline !== "" &&
 						chapter.outline !== null
 						? createElement(
 								"span",
-								{ style: { opacity: 0.6 } },
+								{ style: { color: TOKENS.color.text.muted } },
 								`　${chapter.outline}`,
 							)
 						: null,
@@ -1625,7 +1710,7 @@ export function OutlineConfirmCard(props) {
 					chapter.source !== null
 						? createElement(
 								"div",
-								{ style: { opacity: 0.6, margin: "1px 0 0" } },
+								{ style: { color: TOKENS.color.text.muted, margin: `${TOKENS.space[2]}px 0 0` } },
 								`源：${chapter.source}`,
 							)
 						: null,
@@ -1643,7 +1728,7 @@ export function OutlineConfirmCard(props) {
 					pointsArr.length > 0 || waivedCount > 0 || extraLabels.length > 0 || waiverLabels.length > 0
 						? createElement(
 								"div",
-								{ style: { opacity: 0.6, margin: "1px 0 0" }, "data-outline-points-cap": "1" },
+								{ style: { color: TOKENS.color.text.muted, margin: `${TOKENS.space[2]}px 0 0` }, "data-outline-points-cap": "1" },
 								(pointsArr.length > 0
 									? `覆盖知识点 ${pointsArr.length} 个${points !== "" ? `：${points}` : ""}；`
 									: ""),
@@ -1663,13 +1748,15 @@ export function OutlineConfirmCard(props) {
 										"button",
 										{
 											key: `revoke-${one.id}`,
-											style: S.disabled(S.smallLink, busy === true),
+											style: S.smallLink,
 											onClick: () => { void postAction({ action: "waive-revoke", id: one.id }); },
 											disabled: busy === true,
 											// 一句话说清这一下会怎样（与章节卡「翻案」那颗小键同一档）。
 											title: "收回这条豁免：这一章重新被这条检查拦着交工（不回滚已经写好的正文）",
+											"data-wb": "link",
 										},
-										"↩ 收回",
+										createElement(Icon, { name: "undo", style: { marginRight: TOKENS.space[4] } }),
+										"收回",
 									)),
 								],
 							)
@@ -1687,26 +1774,24 @@ export function OutlineConfirmCard(props) {
 					"div",
 					{
 						style: {
-							margin: "0 0 8px",
-							padding: "8px 10px",
-							background: "var(--dsw-alias-bg-layer-1)",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-border-l2)",
-							fontSize: "12px",
+							...S.subCard,
+							margin: `0 0 ${TOKENS.space[8]}px`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+							fontSize: TOKENS.type.meta,
 						},
 						"data-chapter-form-summary": "1",
 					},
 					createElement(
 						"div",
-						{ style: { fontWeight: 600, margin: "0 0 4px" } },
-						"🧩 章节形态（只读）",
+						{ style: { fontWeight: TOKENS.weight.semibold, margin: `0 0 ${TOKENS.space[4]}px` } },
+			"章节形态（只读）",
 					),
 					...composition.chapters.map((one) =>
 						createElement(
 							"div",
 							{
 								key: one.title,
-								style: { margin: "2px 0" },
+								style: { margin: `${TOKENS.space[2]}px 0` },
 								"data-chapter-form-chapter": one.title,
 							},
 							`${one.title}：${one.blocks.join(" · ")}`,
@@ -1715,7 +1800,7 @@ export function OutlineConfirmCard(props) {
 					createElement(
 						"div",
 						{
-							style: { opacity: 0.75, margin: "4px 0 0" },
+							style: { opacity: TOKENS.opacity.muted, margin: `${TOKENS.space[4]}px 0 0` },
 							"data-chapter-form-coverage": "1",
 						},
 						`组合覆盖 ${composition.coverage.covered}/${composition.coverage.total}`,
@@ -1734,7 +1819,7 @@ export function OutlineConfirmCard(props) {
 			? null
 			: createElement(
 					"details",
-					{ style: { margin: "0 0 8px" }, "data-outline-coverage": "1" },
+					{ style: { margin: `0 0 ${TOKENS.space[8]}px` }, "data-outline-coverage": "1" },
 					createElement(
 						"summary",
 						{ style: { ...S.smallLink, cursor: "pointer" } },
@@ -1744,24 +1829,22 @@ export function OutlineConfirmCard(props) {
 						"div",
 						{
 							style: {
-								marginTop: "6px",
-								padding: "8px 10px",
-								background: "var(--dsw-alias-bg-layer-1)",
-								borderRadius: "8px",
-								border: "1px solid var(--dsw-alias-border-l2)",
-								fontSize: "12px",
+								...S.subCard,
+								marginTop: TOKENS.space[6],
+								padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+								fontSize: TOKENS.type.meta,
 							},
 						},
 						createElement(
 							"div",
-							{ style: { fontWeight: 600, margin: "0 0 4px" } },
-							`🧭 本书必须覆盖的知识点（${coverage.claims.length} 个）——每条都要有章节认领：`,
+							{ style: { fontWeight: TOKENS.weight.semibold, margin: `0 0 ${TOKENS.space[4]}px` } },
+			`本书必须覆盖的知识点（${coverage.claims.length} 个）——每条都要有章节认领：`,
 						),
 						exclusionSplit.live.length === 0
 							? null
 							: createElement(
 									"div",
-									{ style: { margin: "0 0 4px", opacity: 0.8 }, "data-kg-exclusions-note": "1" },
+									{ style: { margin: `0 0 ${TOKENS.space[4]}px`, opacity: TOKENS.opacity.strong }, "data-kg-exclusions-note": "1" },
 									`· 人已划掉 ${exclusionSplit.live.length} 条，它们不在这 ${coverage.claims.length} 条里：${exclusionSplit.live.map((item) => item.title).join("、")}`,
 								),
 						// 内滚只封**清单那一块**（抬头与折叠口不进滚动盒）：清单再长也不把
@@ -1782,13 +1865,19 @@ export function OutlineConfirmCard(props) {
 									{
 										key: title,
 										style: {
-											margin: "2px 0",
-											color: claimedBy.length > 0 ? undefined : "var(--dsw-alias-state-error-primary)",
+											margin: `${TOKENS.space[2]}px 0`,
+											...(claimedBy.length > 0 ? {} : { color: TOKENS.color.error }),
 										},
 									},
 									claimedBy.length > 0
-										? `✓ ${title} —— 已认领：${claimedBy.map((n) => `第${n}章`).join("、")}`
-										: `✗ ${title} —— 还没有章节认领`,
+										? [
+												createElement(Icon, { key: "mark", name: "check", style: { marginRight: TOKENS.space[4] } }),
+												`${title} —— 已认领：${claimedBy.map((n) => `第${n}章`).join("、")}`,
+											]
+										: [
+												createElement(Icon, { key: "mark", name: "error", style: { marginRight: TOKENS.space[4] } }),
+												`${title} —— 还没有章节认领`,
+											],
 								),
 							),
 							coverage.foreign.length > 0
@@ -1797,11 +1886,11 @@ export function OutlineConfirmCard(props) {
 										{
 											key: "foreign",
 											style: {
-												margin: "4px 0 0",
-												color: "var(--dsw-alias-state-error-primary)",
+												margin: `${TOKENS.space[4]}px 0 0`,
+												color: TOKENS.color.error,
 											},
 										},
-										`⚠️ 骨架里有知识地图没有的条目（交工会被机器拒）：${coverage.foreign
+										`骨架里有知识地图没有的条目（交工会被机器拒）：${coverage.foreign
 											.map((f) => `第${f.chapter}章「${f.title}」`)
 											.join("、")}`,
 									)
@@ -1813,34 +1902,38 @@ export function OutlineConfirmCard(props) {
 			"div",
 			{
 				style: {
-					margin: "4px 0 10px",
+					margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[10]}px`,
 					display: "flex",
 					alignItems: "center",
-					gap: "6px",
+					gap: TOKENS.space[6],
 					flexWrap: "wrap",
 				},
 			},
 			createElement(
 				"span",
-				{ style: { fontSize: "12px" } },
+				{ style: CARD_META_STYLE },
 				// （判定一 #3）：「样例章」与同一张卡下面按钮上的「最佳范例章」是同一件事两种叫法，
 				// 统一取界面词表定的「最佳范例章」（GLOSSARY.md「范例章」词条：对外统一为最佳范例章）。
-				`📐 AI 建议用第 ${safePick} 章当最佳范例章：${goldReason !== "" ? goldReason : "（未给理由）"}`,
+			`AI 建议用第 ${safePick} 章当最佳范例章：${goldReason !== "" ? goldReason : "（未给理由）"}`,
 			),
 			chapters.length > 1
 				? createElement(
 						"select",
 						{
-							style: S.disabled({
-								fontSize: "12px",
-								padding: "2px 4px",
-								borderRadius: "6px",
-								border: "1px solid var(--dsw-alias-border-l2)",
-								background: "var(--dsw-alias-bg-layer-1)",
-							}, busy),
+							style: {
+								fontSize: TOKENS.type.meta,
+								color: TOKENS.color.text.primary,
+								padding: `${TOKENS.space[2]}px ${TOKENS.space[4]}px`,
+								borderRadius: TOKENS.radius[8],
+								border: `1px solid ${TOKENS.color.border.control}`,
+								// 卡内原生控件取比卡更亮的 `surface.canvas`（与 `S.input` 同一口径）。
+								background: TOKENS.color.surface.canvas,
+							},
 							value: safePick,
 							onChange: (e) => setGoldPick(Number(e.target.value)),
 							disabled: busy,
+							"aria-invalid": undefined,
+							"data-wb": "input",
 						},
 						chapters.map((chapter, index) =>
 							createElement(
@@ -1854,7 +1947,7 @@ export function OutlineConfirmCard(props) {
 			chapters.length > 1
 				? createElement(
 						"span",
-						{ style: { fontSize: "12px", opacity: 0.6 } },
+						{ style: CARD_META_QUIET_STYLE },
 						"（可改选）",
 					)
 				: null,
@@ -1864,14 +1957,14 @@ export function OutlineConfirmCard(props) {
 					"div",
 					{
 						style: {
-							marginTop: "10px",
-							borderTop: "1px dashed var(--dsw-alias-border-l2)",
-							paddingTop: "8px",
+							marginTop: TOKENS.space[10],
+							borderTop: `1px dashed ${TOKENS.color.border.hairline}`,
+							paddingTop: TOKENS.space[8],
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 						"改哪里？写一句（比如：第3章拆成两章 / 每章字数太多）",
 					),
 					createElement("textarea", {
@@ -1881,21 +1974,24 @@ export function OutlineConfirmCard(props) {
 						placeholder: outlineRejectPlaceholder(meta),
 						value: note,
 						onChange: (e) => setNote(e.target.value),
+						"aria-invalid": undefined,
+						"data-wb": "input",
 					}),
 					createElement(
 						"div",
-						{ style: { marginTop: "8px", display: "flex", gap: "8px" } },
+						{ style: { marginTop: TOKENS.space[8], display: "flex", gap: TOKENS.space[8] } },
 						createElement(
 							"button",
 							{
-								style: S.disabled(S.bigBtn(false), busy),
+								style: S.bigBtn(false),
 								onClick: () => onConfirm(false, note.trim()),
 								disabled: busy,
+								"data-wb": "btn-primary",
 							},
 							// 这颗键的面文**有意没换**——键本身就是那个动作的
 							// 名字，改它＝改产品面（改键名／改键的行为／容忍这句话三选一）；票面明令
 							// 「停下来说清楚，别硬改」，读数与三个候选处置见收口记录 `## Comments`。
-							"🔁 就这样重新安排",
+			"就这样重新安排",
 						),
 						createElement(
 							"button",
@@ -1909,6 +2005,7 @@ export function OutlineConfirmCard(props) {
 									setRejecting(false);
 									setNote("");
 								},
+								"data-wb": "link",
 							},
 							"取消",
 						),
@@ -1916,28 +2013,30 @@ export function OutlineConfirmCard(props) {
 				)
 			: createElement(
 					"div",
-					{ style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+					{ style: { display: "flex", gap: TOKENS.space[8], flexWrap: "wrap" } },
 					createElement(
 						"button",
 						{
-							style: S.disabled(S.bigBtn(true), busy),
+							style: S.bigBtn(true),
 							onClick: () => onConfirm(true, note, safePick),
 							disabled: busy,
 							// 关键键的语义钩子（章节安排确认，六闸门之一）。
 							"data-outline-confirm": "1",
+							"data-wb": "btn-primary",
 						},
 						OUTLINE_CONFIRM_ACCEPT_LABEL,
 					),
 					createElement(
 						"button",
 						{
-							style: S.disabled({
+							style: {
 								...S.bigBtn(true),
 								background: "transparent",
-								color: "var(--dsw-alias-state-error-primary)",
-							}, busy),
+								color: TOKENS.color.error,
+							},
 							onClick: () => setRejecting(true),
 							disabled: busy,
+							"data-wb": "btn-secondary",
 						},
 						// （判定一 #7）：与另一张确认卡的「🔁 让 AI 重做」是同一动作，统一成这一句
 						// （引擎播报里告诉用户点哪个按钮的话也同步改了）。

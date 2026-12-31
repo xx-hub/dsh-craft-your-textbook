@@ -38,6 +38,7 @@ import {
   // 演示书建档时注进它自带的那几条协作信号（一条示例留言 ＋ 三条示例风格线）。
   seedDemoCollabSignals,
 } from '../engine.js'
+import { ownUnavailableProjects, selectableProjects } from '../../project-list-view.js'
 // 路线默认出口只有一处（ADR-0066）：缺 `meta.route` 时落到 `DEFAULT_ROUTE`（人读）。
 import { routeOf } from '../route-default.js'
 import { familyOf, reject, accept } from '../action-runner.js'
@@ -251,7 +252,11 @@ export const actPatternsOps = familyOf('patterns-ops', async ({ ctx: ctx, action
 
       // 建书：会话唯一书守卫（一个会话至多一本，和 book-create 同一套约束），
       // 防止界面入口在同会话连开两本演示书。
-      if (listProjects(sessionId).length > 0) {
+      // 与 `book-create` 同一套「一会话一本书」：本会话自己的失效桩也算已有一本
+      // （归属切分复用 `project-list-view.js`）。
+      const held = listProjects(sessionId, { includeUnavailable: true })
+      if (selectableProjects({ projects: held }).length > 0
+        || ownUnavailableProjects({ projects: held }, sessionId).length > 0) {
         return reject(409, '这个会话已经有一本书了：先完成它、删除它，或者新建一个会话再开演示书')
       }
       const id = `demo-${Date.now().toString(36)}`
@@ -259,7 +264,7 @@ export const actPatternsOps = familyOf('patterns-ops', async ({ ctx: ctx, action
       const workspace = sessionWorkspace(ctx, sessionId) ?? projectsRoot()
       const dir = freeBookDir(workspace, sanitizeFolderName('演示书（示例流程）') || id)
       mkdirSync(dir, { recursive: true })
-      registerProject(id, dir)
+      registerProject(id, dir, sessionId)
       const meta = {
         id, name: '演示书（示例流程）', goal: '学会基础运算，能独立做对配套练习',
         route: 'blueprint', science: false, demo: true, session: sessionId,

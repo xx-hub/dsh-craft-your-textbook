@@ -33,10 +33,10 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { S } from "./ui/styles.js";
+import { TOKENS, tokensCss } from "./ui/tokens.js";
 // 屏级问句那一行的字号/颜色：与 8 个决策站的卡头共用同一份冻结常量，
 // ⛔ 不在壳里再写一份字号。⚠️ 问句的字面量住在 `src/ui/surface.js`（`src/ui/**` 才在判定线① 的
 // 用词扫描面里），这里只负责把它摆到屏上。
-import { CARD_HEAD_QUESTION_STYLE } from "./ui/card-head.js";
 // 屏级路由：「渲哪一屏」的**唯一判定面**——纯函数、零副作用、
 // 不碰 React，壳只消费它的返回值（搬移前那五处就地判据到此为止，见 `src/ui/surface.js` 文件头）。
 // 那颗读面重试的动作名也从这里取（⛔ 不在壳里手抄 `"read-retry"`——抄一份就会漂）。
@@ -51,6 +51,12 @@ import {
 // 拥有 projects/events/work/process 四条核心读通道、订阅拥有的 2 秒轮询、readiness 与
 // 请求顺序。它无 React 依赖；WorkbenchView 只用 useSyncExternalStore 观察它。
 import { createBookProjection } from "./workbench-projection.js";
+// `/textbook/projects` 回包的本会话视图判据（可用书 / 本会话自己的失效桩两格）：
+// 页签门控与投影共用这一份，⛔ 不在壳里另抄一份过滤（普查 F5）。
+import {
+	selectableProjects,
+	ownUnavailableProjects,
+} from "./project-list-view.js";
 // 工作台动作接缝（ADR-0017）：动作名与「能发 / 只读展示」这一
 // 暴露事实**取自契约面动作目录**，调用点不再自己维护第二份清单。它无 React 依赖，也不碰
 // payload / 用户确认 / 宿主形状——那些仍在下面各调用点原样发出。
@@ -61,6 +67,13 @@ import { uiCallable, uiReadOnly } from "./workbench-actions.js";
 import { classifyLayer, INSTALLED_PACKAGE, INSTALLED_VERSION, layerBadge, startUpdateCheck, updateNoticeText, useUpdateNotice } from "./ui/update-notice.js";
 // 书级 UI 隔离壳（内部件，不进导出表面）：以 bookKey 为 key，切书/切会话时书级子树整体重挂。
 import { BookSessionScope } from "./ui/book-session-scope.js";
+// 新壳：状态条 ＋ 三个入口 ＋ 主区。主区内容按模块归属拆在独立模块里。
+import { ShellView } from "./ui/shell-view.js";
+import { deriveBookStatusBar } from "./ui/shell-status-bar.js";
+import { copyText } from "./copy.js";
+import { SettingsPanel } from "./ui/settings-panel.js";
+import { startNewBookOnHost } from "./ui/new-book-route.js";
+import { latestRollbackSnapshotOf } from "./ui/book-map.js";
 // 领域规则与纯函数（rules）：本文件直接用的 + 为保持产物表面而再导出的；
 // 双端共享领域件（素材角色、六阶段、范例章号）以 src/domain-rules.js 为源。
 import {
@@ -76,7 +89,7 @@ import {
 	// F22 那条旧规则已不成立（2026-09-22 裁决）：渲染处不再拿它门控阶段片，只为保住导出表面而再导出。
 	mainProgressVisible,
 	shouldForceBackToNow,
-	chapterBadge,
+	chapterReviewState,
 	deriveDoneSet,
 	splitParagraphs,
 	paragraphHint,
@@ -100,14 +113,13 @@ import {
 // 展示派生（事件→文件、阶段→产物、stage→界面文案）集中放卡片域 view-rules.js，
 // 壳只留薄绑定；领域源仍是 domain-rules。
 import {
-	focusCardKey,
 	// 这一张主卡要不要被**带进焦点区可视带**（拍板/认可那两张，见上面那条 effect）。
 	autoScrollCardKey,
 	workEntryAction,
 	artifactName,
 	// 壳在渲染体上方现算的那八格派生收进
 	// `deriveBookViewFacts` 一处，壳只消费它的返回值（取词出口与判据一个字没改）。
-	// `humanTurn` 由它给出但**不进袋**——只喂阶段片 / 状态条 / 活性行三个渲染点。
+	// `humanTurn` 由它给出；03/04 新壳后随 `factBag` 给「现在」，不进 `cardBook` 卡袋。
 	deriveBookViewFacts,
 	// 「从账本倒找最近一条某类型的事件」那份模板（倒找的实现只此一份）。⚠️ 壳里 `onPickStep`
 	// 记进度序号那处**仍读 latest ref**（见那里），只是不再自己抄模板。
@@ -118,11 +130,12 @@ import {
 	//   搬走之前它们**只**被那段 inline createElement 用，所以这里随之删掉。
 	// 清仓那一轮：「🧩 自定义模式」那颗键的 `title` 一族的两个取值
 	// （演示书上没有 AI 分析，那一下回的是占位卡）——出口在 view-rules，壳只取句。
-	patternPastePlaceholder,
+	// 旧顶栏「风格线」键的悬停提示（过渡期仍在「现在」里留着，能力不丢；04 替换时同口径）。
 	// 演示书的判据只此一份（`meta?.demo === true`）——MinerU 那张卡
 	// 在演示书上**不摆**（演示支不转换，见 `demo-exemptions.js` 的 `phase1-no-real-conversion`），
 	// 壳里⛔ 不另写一份 `meta?.demo === true`。
-	isDemoBook,
+	indexActiveChapterDispatches,
+	pausedNow,
 } from "./ui/view-rules.js";
 // 候选 06：「阶段 / 步」视图模型。WorkbenchView 用 useMemo([meta, processSegs]) 建**一次**
 // projector，交给全览条 / 阶段页 / 阶段片接线 / 焦点解析共用——同一份 process/meta 只推导一次。
@@ -156,7 +169,7 @@ import {
 	exploreReportBlocks,
 } from "./ui/md-render.js";
 // 阶段页（点阶段片落到的那一页）：按每一步的天性定制布局，见该文件顶部说明。
-import { PhasePage, OpenArtifactButton } from "./ui/phase-page.js";
+import { OpenArtifactButton } from "./ui/phase-page.js";
 // 流程卡片群。
 import {
 	// ⚠️ `cardText` / `cardIcon` 随账本回放域搬进 `src/ui/replay-list.js`，`collapseConversionRuns` / `replayRowSummary` / `replayRowDetail`
@@ -184,13 +197,12 @@ import {
 import {
 	cardText,
 	cardIcon,
-	ReplayList,
 } from "./ui/replay-list.js";
 // 卡片 props 契约的装配器（中性 module：零 import，不认识任何一张卡）。
 import { createCardView } from "./ui/card-view.js";
 // 焦点区主卡路由表：一行 = 一个 slot，同时带
 // 「由哪个键选中／组件／契约」。壳从这里派生 slot 表与主卡选择，⛔ 不再写第二份字面量。
-import { rowFor, slotsFromTable } from "./ui/card-routing.js";
+import { slotsFromTable } from "./ui/card-routing.js";
 // 书级袋子的**值**：这一袋有哪些键由 `src/ui/card-book.js` 的
 // `CARD_BOOK_GROUPS` **只声明一处**，值由本模块（`deriveCardBook({snapshot,shellState,wiring})`）
 // **只算一处**——少给一个键、或给了声明面之外的键，那一层当场抛并点名
@@ -276,7 +288,6 @@ import {
 	ReaderQuestionnairePanel,
 } from "./ui/panels.js";
 // 顶上那条常驻（`src/ui/afk-surface.js` 是它的唯一出处，⛔ 壳里不拼那份文案）。
-import { AfkRibbon } from "./ui/afk-surface.js";
 // 硬依赖（ADR-0010 决策 7）：右侧 Sidebar 的预览服务。解不到就不加载本插件——
 // 绝不让「打开一份文件看看」退化成点了没反应的按钮（不写 ctx.get 兜底）。
 //
@@ -292,11 +303,17 @@ import { AfkRibbon } from "./ui/afk-surface.js";
 // cordis 对 `ctx.uiConversation` 的属性访问会直接报 `cannot get property … without inject`
 // （不是给 undefined）；而声明了服务、宿主组合里却没有它时，本插件根本不会被 apply。
 export const inject = ["slots", "sessions", "uiSession", "uiConversation", "sidebarRight"];
+// ⚠️ 取证结论（ADR-0073 Amendment）：宿主主题注册面是 ui-theme 插件提供的 `ctx.theme`
+// （dsh 0.3.0-rc.2 的 `ThemeRuntime`：register／overrideTokens／getTheme；该插件在
+// `apply` 里 `ctx.provide('theme', theme)`）。cordis 的 `inject` 声明的是**硬依赖**：
+// 宿主组合里没有 theme 服务时整枚插件根本不会 apply（同 uiConversation 上面那条注释）。
+// 因此 ⛔ 不把 `theme` 加进这个 inject；破卷品牌主题只在 `.wb-root` 子树里生效
+//（`src/ui/tokens.js` 的 `tokensCss()`），可选全局主题留给宿主自己安装/选择的路径。
 
 // ── 导出表面（与拆分前 lib/client.js 完全一致，冒烟测试穿过这些名字）────────
 
 export {
-	chapterBadge,
+	chapterReviewState,
 	deriveDoneSet,
 	mainProgressVisible,
 	shouldForceBackToNow,
@@ -470,6 +487,17 @@ const QUESTION_ANSWER_INFLIGHT = new Set();
  */
 const LAST_PENDING_QUESTIONS = new Map();
 
+// 全仓唯一一个 className 面（spec D3 允许的 `.wb-root` 作用域锚点）。
+// `dangerouslySetInnerHTML` 有意：样式表文本不进文本节点（否则按文案扫屏的判据会读到 CSS）。
+const WB_ROOT_PROPS = Object.freeze({
+	"data-wb-root": true,
+	className: "wb-root",
+});
+const WB_TOKENS_STYLE = createElement("style", {
+	"data-wb-tokens": "true",
+	dangerouslySetInnerHTML: { __html: tokensCss() },
+});
+
 // 导出仅为可测：冒烟测试用 renderToStaticMarkup 渲不动它（带 useSession/轮询
 // effect），切会话归零那条断言需要**真渲染**这个组件——test-session-switch-reset.mjs
 // 用 react-test-renderer + 桩 props 驱动它。组件本身仍是内部实现、不拆。
@@ -479,6 +507,12 @@ export function WorkbenchView(props) {
 		(s) => s.byId[props.sessionId]?.projectionValues?.agentPreset ?? null,
 	);
 	const session = props.sessionId;
+	// 宿主槽位注入的「再建一本」入口；直接挂 WorkbenchView 的测试/旧宿主没有它时
+	// 落到手动路径（不删当前书）。
+	const hostStartNewBook =
+		typeof props.startNewBook === "function"
+			? props.startNewBook
+			: () => startNewBookOnHost(undefined);
 	// 会话工作区根（客户端会话记录里的 cwd）：右栏预览的地址以它为基准折成相对路径。
 	const cwd = props.useSessions((s) => s.byId[props.sessionId]?.cwd ?? null);
 	// 「多久没动静」的判定：三路输入——主 AI 在不在跑、账本新鲜度、
@@ -597,24 +631,43 @@ export function WorkbenchView(props) {
 	// 事，而壳按 bookKey 重挂 ⇒ 记在壳里的话接管那一帧一换 key 就被清掉（永远不出现，或永远出现）。
 	// 带 `session` 的防串台与 `identityLost` 同一条口径（切会话那一帧不读上一个会话的信号）。
 	const [takeoverNotice, setTakeoverNotice] = useState(null);
+	// 跨入口接口：全书入口的可选定位片段；初始 null，换书归零。
+	// `shellActions.onGoWhole(part)` 写它并切到「全书」；点顶部「全书」入口会清它（默认首页）。
+	const [wholePart, setWholePart] = useState(null);
+	// 缺配置的「去设置」：宿主没有工作台设置 API；06 起打开设置面板（不再把 MinerU 卡挂进「现在」）。
+	const [settingsOpen, setSettingsOpen] = useState(false);
 	// 「已经等了多久」：`elapsedMs` 由**壳里这一个**计时器给（下面的 effect），
 	// `resolveSurface` 是纯函数、只消费它（⛔ 它自己不读时钟，见 `src/ui/surface.js` 文件头）。
-	const [elapsedMs, setElapsedMs] = useState(0);
+	// 读数的归属（`scope`）与 `elapsedMs` 一起存：切会话/换书那一帧、新 scope 的计时器
+	// 还没起跑之前，旧 scope 的秒数直接不显示（`elapsedMs` 按当前 scope 派生为 0）。
+	const [loadingElapsed, setLoadingElapsed] = useState({ scope: null, ms: 0 });
 	const loadingStartedAtRef = useRef(0);
-	const projection = useMemo(
-		() =>
-			createBookProjection({
-				sessionId: session,
-				onIdentityLost: (lost) =>
-					setIdentityLost(lost === null ? null : { session, ...lost }),
-				// 接管**真发生**才送：投影侧只送「刚失效那一本的重新发现、另一本 core 真读回来」那一帧
-				// （见 `src/workbench-projection.js` 文件头当时那一节）。初始发现、用户自己点的
-				// `refresh()`／`selectProject(...)` 都不送。
-				onIdentityTakeover: (taken) =>
-					setTakeoverNotice(taken === null ? null : { session, ...taken }),
-			}),
-		[session],
-	);
+	const loadingScopeRef = useRef(null);
+	// 信号绑定到**当前 projection 实例**，不只是 session 字符串：A→B→A 回来时是新的
+	// instance，上一轮 A 的 `identityLost` / `takeoverNotice` 即使还留在 state 里也不显示、
+	// 更不会重放（普查 F3）。旧实例迟到的回调也因令牌不匹配被丢弃。
+	const projectionInstanceRef = useRef(null);
+	const projectionBinding = useMemo(() => {
+		const instance = {};
+		const projection = createBookProjection({
+			sessionId: session,
+			onIdentityLost: (lost) => {
+				if (projectionInstanceRef.current !== instance) return;
+				setIdentityLost(lost === null ? null : { instance, session, ...lost });
+			},
+			// 接管**真发生**才送：投影侧只送「刚失效那一本的重新发现、另一本 core 真读回来」那一帧
+			// （见 `src/workbench-projection.js` 文件头当时那一节）。初始发现、用户自己点的
+			// `refresh()`／`selectProject(...)` 都不送。
+			onIdentityTakeover: (taken) => {
+				if (projectionInstanceRef.current !== instance) return;
+				setTakeoverNotice(taken === null ? null : { instance, session, ...taken });
+			},
+		});
+		return { instance, projection };
+	}, [session]);
+	const projection = projectionBinding.projection;
+	const projectionInstance = projectionBinding.instance;
+	projectionInstanceRef.current = projectionInstance;
 	const subscribeBook = useCallback(
 		(onStoreChange) => projection.subscribe(onStoreChange),
 		[projection],
@@ -651,12 +704,34 @@ export function WorkbenchView(props) {
 	// 它的读法照 ADR-0021 决策 11/16：**不从空数组猜**——`data === null` 才是「还没到」。
 	const processSegs =
 		book.process.data === null ? NO_SEGMENTS : book.process.data.segments;
+	// 章级「AI 正在…」的唯一来源：后端未结算派发记录（`seg.dispatches`）＋宿主会话摘要
+	// （同 childId 仍 running 且 updatedAt 在门槛内）＋ 书未暂停。章卡与步清单吃同一份。
+	// 判不出（缺 updatedAt／会话摘要缺席／老服务端没 dispatched）→ 这张表为空 ⇒ 只说保守话。
+	const chapterActive = useMemo(
+		() =>
+			indexActiveChapterDispatches(processSegs, sessionSummaries, {
+				paused: pausedNow(meta),
+				now: Date.now(),
+			}),
+		[processSegs, sessionSummaries, meta?.pause],
+	);
 	// 身份只有这一处：显示与动作请求体都读它（决策 7/8），Workbench 不再自持 activeId/ref。
 	const projectId = book.projectId;
 	const bookKey = book.bookKey;
+	useEffect(() => {
+		setWholePart(null);
+	}, [bookKey]);
+	// 加载计时的归属：切会话/换书都算新的一段，不许沿用上一段的等待秒数（普查 F3）。
+	const loadingScopeKey = `${session}\u0000${bookKey}`;
+	const elapsedMs =
+		loadingElapsed.scope === loadingScopeKey ? loadingElapsed.ms : 0;
 	// 身份失效信号只在**本会话**那一份上生效（回调带 `session`，切会话那一帧不串台）。
 	const identityLostNow =
-		identityLost !== null && identityLost.session === session ? identityLost : null;
+		identityLost !== null &&
+		identityLost.instance === projectionInstance &&
+		identityLost.session === session
+			? identityLost
+			: null;
 	// 接管告知同一条口径：只认本会话那一次接管，并**只在这一本还活着时**显示
 	// （`to === projectId`）。两件事都由投影那条通路给（同一个 instance ⇒ 同一个 session）：
 	//   · `to !== projectId` ⇒ 接管之后又换过书（用户自己点的，或又失效一次）⇒ 这条说的已经是旧事；
@@ -664,6 +739,7 @@ export function WorkbenchView(props) {
 	//     再叠一条「现在打开的是另一本」会自相矛盾。
 	const takeoverNoticeNow =
 		takeoverNotice !== null &&
+		takeoverNotice.instance === projectionInstance &&
 		takeoverNotice.session === session &&
 		takeoverNotice.to === projectId &&
 		identityLostNow === null
@@ -754,7 +830,7 @@ export function WorkbenchView(props) {
 	// ⚠️ **绝不 `useMemo` 这一段**：`deriveStallJudgment` 的 `now` 默认 `Date.now()`；
 	// 记忆化会把时间基准冻在第一次渲染的那一刻，活性行于是永远停在同一句「N 分钟没动静了」。
 	// 搬移前它就是裸调用，这里必须照旧裸调用。
-	// ⚠️ `humanTurn` **不进下面的 `cardBook` 袋**：它只喂阶段片 / 状态条 / 活性行三个渲染点
+	// ⚠️ `humanTurn` **不进下面的 `cardBook` 袋**：它只随 `factBag` 递给「现在」
 	// （阶段片那份只是加「⚡」前缀，不是工作台状态词）。
 	const { lastEvent, checks, aiReport, progressDetail, pendingStageLabel, humanTurn, needsConfig, stall } =
 		deriveBookViewFacts({
@@ -887,17 +963,25 @@ export function WorkbenchView(props) {
 	// ⚠️ `elapsedMs` 是**上一帧的读数**（先算出 kind 才能起表），差一帧无害：门槛那一格由
 	// 下一秒的 tick 补上。离开 loading 立刻归零（下一段加载重新起表）。
 	useEffect(() => {
+		if (loadingScopeRef.current !== loadingScopeKey) {
+			loadingScopeRef.current = loadingScopeKey;
+			loadingStartedAtRef.current = 0;
+		}
 		if (surface.kind !== "loading") {
 			loadingStartedAtRef.current = 0;
-			setElapsedMs(0);
+			setLoadingElapsed({ scope: loadingScopeKey, ms: 0 });
 			return undefined;
 		}
 		if (loadingStartedAtRef.current === 0) loadingStartedAtRef.current = Date.now();
-		const tick = () => setElapsedMs(Date.now() - loadingStartedAtRef.current);
+		const tick = () =>
+			setLoadingElapsed({
+				scope: loadingScopeKey,
+				ms: Date.now() - loadingStartedAtRef.current,
+			});
 		tick();
 		const handle = setInterval(tick, 1000);
 		return () => clearInterval(handle);
-	}, [surface.kind]);
+	}, [surface.kind, loadingScopeKey]);
 	// 有书那三档（`now` / `phase-page` / `browsing`）＝三区布局；其余各档走单滚动内容那一个壳。
 	const hasBookSurface =
 		surface.kind === "now" ||
@@ -1210,6 +1294,10 @@ export function WorkbenchView(props) {
 	// 屏级判定）：只有 `no-book`（书单读到了、确实为空）才问建议——`unreadable` 那一档压根没挂壳。
 	useEffect(() => {
 		if (surface.kind !== "no-book") return undefined;
+		// 纵深守卫：本会话已有身份失效信号（本会话自己的失效桩）时绝不问建议。
+		// 屏级判定已经先落 `identity-lost`；这里再挡一层，保证「空书单 + 信号」的
+		// 任何中间帧都发不出这条会触发 LLM 的 wizard-suggest（普查 F1）。
+		if (identityLostNow !== null) return undefined;
 		const bookUi = bookUiRef.current;
 		// 非造书会话（门控早退那一支）压根没挂壳，向导屏不在树上，没什么可问的。
 		if (bookUi === null) return undefined;
@@ -1241,7 +1329,7 @@ export function WorkbenchView(props) {
 		return () => {
 			alive = false;
 		};
-	}, [surface.kind, bookKey]);
+	}, [surface.kind, bookKey, identityLostNow]);
 
 	// ── 业务动作（ADR-0021 决策 9：仍归 WorkbenchView，壳只提供书级 state 的入口）──
 	// 下面每个动作在**进入时**捕获一次壳句柄 `bookUi`，之后所有写入都走它。壳按 bookKey
@@ -1608,22 +1696,30 @@ export function WorkbenchView(props) {
 			mode: decision.mode ?? null,
 			reasons: decision.reasons ?? [],
 			note: decision.note ?? "",
-			// **站 4（第 1 关）**的「通过」多带一格
-			// 「这本书主要怎么学」（`GatePanel` 那一支给的值）——它随裁决在服务端写进
-			// `meta.route`，**拍板即锁定**。其余两关与「驳回」都不带它（值照旧不动）。
-			// 只有 `human` / `blueprint` 两个生产取值成立；别的一律不交（⛔ 不在这条路上编第三个写法）。
+			// **站 4（第 1 关）**的「通过」与「驳回重出」都可能带一格
+			// 「这本书主要怎么学」（`GatePanel` 那一支给的值）：通过时服务端写进 `meta.route`
+			// 并**拍板即锁定**；驳回重出时只作 `routeRequest`、按新用途重出，**不锁值**。
+			// 其余两关与未改选时不带；只有 `human` / `blueprint` 两个生产取值成立，
+			// 别的一律不交（⛔ 不在这条路上编第三个写法）。
 			...(decision.route === "human" || decision.route === "blueprint"
 				? { route: decision.route }
+				: {}),
+			// **站 5（第 2 关）**的「通过」与「驳回重出」都可能带一格体式（`GatePanel` 那一支给的值）：
+			// 字符串＝选它；`null`＝「不选体式」（服务端让决策件不长 `form` 键）；驳回时落
+			// `formRequest` 并让这一关按新体裁重出。缺省（其余关卡／预选／未改选驳回）不转发。
+			...(decision.form === null || typeof decision.form === "string"
+				? { form: decision.form }
 				: {}),
 		});
 	};
 
 	const rollback = () => {
-		if (snapshots.length === 0) {
+		const snapshotSeq = latestRollbackSnapshotOf(snapshots);
+		if (snapshotSeq === null) {
 			bookUiRef.current?.setError("还没有可回退的快照");
 			return;
 		}
-		void postAction({ action: "rollback", snapshot: snapshots[0].seq });
+		void postAction({ action: "rollback", snapshot: snapshotSeq });
 	};
 
 	// ② **拍板之前还能改**的那个旋钮（并发上限）。
@@ -1726,6 +1822,21 @@ export function WorkbenchView(props) {
 					? prev
 					: [...prev, key],
 		);
+		return true;
+	};
+
+	/**
+	 * 站 2 选材开关的写入口（ADR-0070 决策 2／3）：经同一条第三条「意见」通路
+	 * `graph-opinion` 的选材载荷 `{selection}` 递出去（选回整本＝丢弃选材件）。
+	 * 返回值：通路认了 `true`，否则 `false`（卡上据此明说失败，⛔ 不静默退回整本）。
+	 *
+	 * ⚠️ `action` 字面量留在调用点（与 `graphOpinion` 同一条：契约目录静态闸按调用点读它）。
+	 */
+	const selectionChange = async (selection) => {
+		const guard = projection.capture();
+		const json = await postAction({ action: "graph-opinion", selection });
+		if (json === null) return false;
+		if (!isBookCurrent(guard)) return false;
 		return true;
 	};
 
@@ -1864,8 +1975,8 @@ export function WorkbenchView(props) {
 	// ⚠️ 它必须是依赖、不许省：省了就等于清单比章卡慢一拍，两屏各说各的——正是当时记过的那个病。
 	const runningSubagentCount = subagentRuns.runningCount;
 	const stageStepProjector = useMemo(
-		() => createStageStepProjector({ meta, segments: processSegs, runningSubagentCount: runningSubagentCount }),
-		[meta, processSegs, runningSubagentCount],
+		() => createStageStepProjector({ meta, segments: processSegs, chapterActive }),
+		[meta, processSegs, chapterActive],
 	);
 	const stageStepOverview = stageStepProjector.project({ kind: "overview" });
 
@@ -1884,14 +1995,15 @@ export function WorkbenchView(props) {
 		return createElement(
 			"p",
 			{ style: S.error },
-			`⚠️ ${text}`,
+			text,
 			ui.error !== null
 				? createElement(
 						"button",
 						{
 							type: "button",
-							style: { ...S.smallLink, marginLeft: "8px" },
+							style: { ...S.smallLink, marginLeft: TOKENS.space[8] },
 							onClick: () => ui.setError(null),
+							"data-wb": "link",
 						},
 						"知道了",
 					)
@@ -2067,6 +2179,7 @@ export function WorkbenchView(props) {
 								title: exit.why,
 								style: S.bigBtn(true),
 								onClick: () => runSurfaceExit(exit),
+								"data-wb": "btn-primary",
 							},
 							exit.label,
 						),
@@ -2075,137 +2188,68 @@ export function WorkbenchView(props) {
 
 	if (bareSurface) {
 		return createElement(
-			Fragment,
-			null,
+			"div",
+			WB_ROOT_PROPS,
+			WB_TOKENS_STYLE,
 			createElement(
 				"p",
-				{ style: { ...S.hint, padding: "16px" } },
+				{ style: { ...S.hint, padding: TOKENS.space[16] } },
 				surface.copy,
 			),
 			createElement(
 				"div",
-				{ style: { padding: "0 16px 16px" } },
+				{ style: { padding: `0 ${TOKENS.space[16]}px ${TOKENS.space[16]}px` } },
 				surfaceExits(surface.exits),
 			),
 		);
 	}
 
-	// 顶栏介入工具条（布局 A：地图栏与焦点区之上；只在有活动书时出现——无书时是向导/加载态）。
-	const topBar = hasBookSurface
-		? createElement(TopBar, {
-				meta,
-				openStylePanel,
-				openIntervene,
-				pause,
-				resume,
-			})
-		: null;
+	// 旧顶栏（书名＋阶段＋暂停）退出用户面；书级状态条在新壳里（`shell-status-bar.js`），
+	// 风格线／留言入口先在「现在」的过渡内容里留着（04 换）。这里保留一个空位，避免改动根节点形状。
+	const topBar = null;
 
 	// 非项目态（向导/加载/无书）：单滚动内容。整块挂在壳**之内**——向导表单、建议态、
 	// 动作级 busy/error 全归壳所有，所以无书会话 A→B 时它们跟着 bookKey 一起归零
 	//（用户故事 5：不会把 A 的书名、目标或路线误用到 B）。
 	// 写成函数延迟构造（壳以 render prop 调用它）：书级 state 从 `ui` 取。
-	const simpleSurface = (ui) => {
-		// MinerU Token 卡的**同一份接线**两个位置共用（无书屏在卡片之后；其余单屏保持原位）。
-		const mineruCard = (options = {}) =>
-			createElement(MineruTokenCard, {
-				mineruSet,
-				mineruToken,
-				mineruSource,
-				mineruMasked,
-				busy: ui.busy,
-				onTokenChange: (e) => setMineruToken(e.target.value),
-				onSave: saveMineruToken,
-				resetOpen: mineruResetOpen,
-				onToggleReset: () => setMineruResetOpen((v) => !v),
-				...options,
-			});
+	const emptySurface = (ui) => {
+		const noBook = surface.kind === "no-book";
+		const createBag = {
+			onCreate: createBook,
+			onCreateDemo: () => {
+				void postAction({ action: "demo-run" }).then((json) => {
+					// 演示书与建档同一口径：回包指定了 project 就立刻接管那本新书。
+					if (json?.project) void projection.selectProject(json.project);
+				});
+			},
+			onSuggest: (hintText) => requestSuggest(hintText),
+			// 跨入口接口：04 的 NowPane 空态按 surface.exits 画键时直接调它（读面重试既有入口）。
+			onExit: runSurfaceExit,
+			busy: ui.busy,
+			suggestions: ui.suggestions,
+			suggestLoading: ui.suggestLoading,
+		};
 		return createElement(
-			"div",
-			{ style: S.container },
-			createElement("p", { style: S.title }, "造书工作台"),
-			createElement(
-				"p",
-				{ style: S.hint },
-				// 第一屏判读（2026-09-20）：原文是「本会话独立使用，一个会话只造一本书。主 AI 统筹
-				// 推进流水线（亲自做或派小助手分头干），轮到你要拍板/确认时亮起 ⚡；每个拍板点都
-				// 自动存档，随时能改。」——陌生人打开第一屏先读到的是系统实现（主 AI/流水线/派小助手
-				// 分头干），不是"要我干什么"。压成两句话。
-				// （承诺账 B「随时前置」）：定过的决定都存着，但**改**有两条硬前置——
-				// 运行中或有待办时后端一律 409（「我正在做；要改历史请先等交工（或先 ⏸ 暂停）」）。
-				// ⚠️ 此后演示书那颗键**看得见**（原先它整颗不出），但点下去
-				// **不会重做任何东西**——拿回的是那句告知（`actions/deep-modify.js` 的
-				// `DEMO_DEEP_MODIFY_NOTICE`）。⇒ 下面这句提示里的「等 AI 停手就能改」**只对真书成立**；
-				// 演示书上那句话还剩一处候选遗留（要不要也改，见git 历史里那一轮的 `## Answer`，这一轮⛔ 没动它）。
-				// 文案把出路直接说给用户。
-				"一个会话造一本书。轮到你来定的时候，界面会亮 ⚡ 提醒你；定过的都存着，等 AI 停手（或你先点 ⏸ 暂停）就能改。",
-			),
-			// ⚠️ **无书那一屏**的 MinerU 卡改由下面那个分支摆在
-			// 建书卡之后（spec §2.1 的第 12 块，默认折成一行）——这里只留其余单屏的原位。
-			// 按 spec §2.19–2.21）：其余单屏（加载中／读失败／身份失效）
-			// 的 MinerU 卡也**默认折**（今天整张常显）。已设置那一支折成一行脱敏读数＋「重新设置」，
-			// 未设置那一支折成一行提示＋`<details>` 里的原表单；展开后的行为一个字不改。
-			surface.kind === "no-book" ? null : mineruCard({ collapsed: true }),
-			visibleError(ui) !== null
-				? errorLine(ui)
-				: null,
-			updateNotice === null
-				? null
-				: createElement("p", { style: S.update }, `🆕 ${updateNotice}`),
-			// 单屏那几档（立，当时补异常态出口）：无书 ⇒ 向导卡；
-			// 其余按 `kind` 摆：有句子就印句子，有出口就摆按钮（读失败/身份失效/加载超时那几档）。
-			// ⚠️ 读失败那一屏**不摆向导**（`kind` 不是 `no-book`）——把人引向再建一本正是 06 要治的病。
-			surface.kind === "no-book"
-				? createElement(
-						Fragment,
-						null,
-						createElement(WizardCard, {
-							onCreate: createBook,
-							onCreateDemo: () => {
-								void postAction({ action: "demo-run" }).then((json) => {
-									// 演示书与建档同一口径：回包指定了 project 就立刻接管那本新书。
-									if (json?.project) void projection.selectProject(json.project);
-								});
-							},
-							busy: ui.busy,
-							suggestions: ui.suggestions,
-							suggestLoading: ui.suggestLoading,
-							onSuggest: (hintText) => requestSuggest(hintText),
-						}),
-						// MinerU 卡默认折成一行（**未设置那一支**；
-						// 展开仍是今天的完整表单、行为不变），摆在建书卡之后、推广块之前。
-						// 已设置那一支保留完整卡（它要印来源与「重新设置」），
-						// 所以折叠只对未设置生效——阶段一那一处才需要「已设置也折一行」。
-						mineruCard({ collapsed: mineruSet !== true }),
-						// 推广块默认折、最底那一块（内容与今天逐字相同，只是默认态与位置）。
-						createElement(PromoFoldBlock),
-					)
-				: createElement(
-						Fragment,
-						null,
-						// 按 spec §2.19–2.21）：屏级问句 → 事实句（`copy`，
-						// 加载中那一档带已等秒数）→ 加载中那句说明。问句的字面量住在
-						// `src/ui/surface.js`（`src/ui/**` 才在判定线① 的用词扫描面里），这里只摆位置。
-						// ⛔ bare 支不经过这一段（那条早退只画一句话＋出口，没有问句、没有壳）。
-						surface.question === null
-							? null
-							: createElement(
-									"p",
-									{ style: { margin: "0 0 4px" } },
-									createElement(
-										"strong",
-										{ style: CARD_HEAD_QUESTION_STYLE },
-										surface.question,
-									),
-								),
-						surface.copy === null
-							? null
-							: createElement("p", { style: S.hint }, surface.copy),
-						surface.note === null
-							? null
-							: createElement("p", { style: S.hint }, surface.note),
-						surfaceExits(surface.exits),
-					),
+			Fragment,
+			null,
+			// 无书壳不摆状态条/三入口，但**动作级**错误仍要看得见（建档、演示书失败等）。
+			// ⛔ 不在这里印 `loadError`（首屏读失败的原句是机器原文）：那条已由 surface 的人话 ＋ 重试承担。
+			ui.error !== null ? errorLine(ui) : null,
+			createElement(ShellView, {
+				entry: "now",
+				showChrome: false,
+				scrollRef: focusScrollRef,
+				nowProps: {
+					meta: null,
+					gate: null,
+					events,
+					book,
+					postAction,
+					surface,
+					create: createBag,
+					cardView: null,
+				},
+			}),
 		);
 	};
 	// 有书时的主体：焦点区（独立滚动）+ 下对话台（固定底部）。
@@ -2241,6 +2285,8 @@ export function WorkbenchView(props) {
 						// 局部名与搬走前逐字同名，便于对照：值全部来自壳（`ui`），
 						// 壳按 bookKey 重挂 → 换一本/切一个会话时这一整块连同它们一起归零。
 						const {
+							entry,
+							setEntry,
 							viewPhase,
 							browsing,
 							showHistory,
@@ -2373,6 +2419,8 @@ export function WorkbenchView(props) {
 							contextPercent,
 							// 此刻真在跑的小助手有几个（与顶栏「🔎 N 个小助手在跑」同一份读数）。
 							runningSubagentCount,
+							// 章级活跃派发（章号 → 'writing'|'auditing'）；章卡右侧提醒与主按钮的唯一依据。
+							chapterActive,
 							// 「没在回看任何一步」是**显式的 null**，不是「键不存在」——卡内高亮判据写的正是
 							// `browsingKey !== null && browsingKey === row.key`，那个 `!== null` 指的就是这一格。
 							browsingKey: browsing,
@@ -2464,6 +2512,8 @@ export function WorkbenchView(props) {
 							// 知识点图上那份划痕唯一的入口（第三条「意见」通路
 							// `graph-opinion`）。⛔ 不走 `confirmExplore` 那条闸门线。
 							onGraphVerdict: graphOpinion,
+							// 站 2 选「整本」／「文海拾贝」的写入口（同一条 `graph-opinion` 通路的选材载荷）。
+							onSelectionChange: selectionChange,
 							// · `onOpenReaderQuestionnaire`：打开当时那个发卷／收卷面板——卡上「答问卷」那条
 							//   出口只做**入口**，⛔ 不重做那套通道。
 							onOpenReaderQuestionnaire: () => setReaderQuestionnaireOpen(true),
@@ -2560,124 +2610,91 @@ export function WorkbenchView(props) {
 // **两个 mount 点仍保留、位置一动不动**（阶段片 → 浏览态页 → 三个展开面板 → 阶段页态页）：
 // 面板夹在两页面点之间是 CONTEXT「阶段片」修订③ 与 ADR-0012 末条写下的**位置契约**，
 // 合并渲染点＝可观察行为变化。位置由 `test-wording-invariants.mjs` 那组源码级断言钉着。
-						// 这里返回 **两支**（滚动容器 ＋ 常驻小条），
-						// 用一个不产生 DOM 节点的 `Fragment` 包住——小条因此落在滚动容器**外面**，
-						// 与下面那条广告同列、排在它之前。为什么不并成一个 div：多那一层就是一次布局层级变化
-						// （那组断言按**直接子节点**排位），`Fragment` 让 DOM 形状一个节点都不多。
-						return createElement(
-						Fragment,
-						null,
-						createElement(
-						"div",
-						{
-							// 焦点区滚动容器要能**量**自己（`getBoundingClientRect` / `clientHeight`
-							// / `scrollTop`），当时的「把那张闸门卡带进可视带」据此写 scrollTop。
-							ref: focusScrollRef,
-							style: {
-								position: "relative",
-								flex: 1,
-								minHeight: 0,
-								overflowY: "auto",
-								// 谁该滚（commit fc8755d6）：**工作台内部滚、宿主页签容器不滚**。
-								// 焦点区是工作台唯一的滚动面；到底之后不再把余量交给外层——没有这条时，
-								// 滚动链会把「内层滚到底」变成「整个工作台平移」（外层那条挂在宿主页签容器
-								// 上，见 measure() 的注释）。断言见 test-layout-anchors.mjs。
-								overscrollBehavior: "contain",
-								// ⚠️ 这一段下边距曾按吸底条自身的高度给过（`stickyBox.paddingBottom + 12`），
-								// 随那条一起删掉了（裁决 B：屏上同一颗推进键渲染了两次）。
-								padding: "12px 16px",
-							},
+					// ── 新壳：书级状态条 ＋ 三个入口 ＋ 主区 ─────────────
+					// 主区内容拆到独立模块：`shell-now.js`（04 换）／`shell-whole-book.js` 与
+					// `shell-record.js`（05 换）；状态条在 `shell-status-bar.js`。旧六阶段片、全览条、
+					// 阶段页导航、「步」与底部「过程记录」入口不再由本壳渲染。
+					const shellStatus = deriveBookStatusBar({
+						meta,
+						gate,
+						pendingStage: pendingStageView,
+						pendingGate: pendingGateView,
+						chapterActive,
+						stall,
+						events,
+						mineruSet,
+					});
+					// 设置面板只承载 MinerU Token；只要面板开着就说明它不管 AI 接口、
+					// 并指到宿主设置（不给工作台内配 AI 的暗示）。
+					const settingsHintText = copyText("settings.fact.configAI");
+					const openSettings = () => {
+						setMineruResetOpen(true);
+						setSettingsOpen(true);
+					};
+					const shellActions = {
+						postAction,
+						pause,
+						resume,
+						onOpenSettings: openSettings,
+						openInSidebar,
+						previewBook,
+						readArtifact,
+						downloadHref: artifactReader.downloadHref,
+						onDecide: decide,
+						onRollback: rollback,
+						onGoWhole: (part) => {
+							setWholePart(typeof part === "string" && part !== "" ? part : null);
+							bookUiRef.current?.setEntry?.("whole");
 						},
-						// 全览条：全书几步、还剩几步、现在在第几阶段 + 展开清单（收起时不渲染清单内容）。
-						// 只在「现在」那一屏出现——回看某一步时，用户手里已经有那一步了，
-						// 再顶一条全览是把"手里的东西"往下挤（展开体会往下顶，别顶两份）。
-						// 候选 06：只传 `projector`——抬头 / currentPhaseText / 分组清单全部来自模型的
-						// overview projection，组件不再自己推导（旧的 segments/meta/currentPhase props 已迁）。
-						screen.kind === "now"
-							? createElement(ProgressOverview, cardView.progressOverview)
-							: null,
-						// 自动跟随横幅（F5 方案 A）：等拍板强制回「现在」（6 秒自清）；浏览历史时 AI 有新进展（点击清浏览回现在）。
-						awaitBanner
-							? createElement(AutoFollowAwaitNote, {
-									onClose: () => setAwaitBanner(false),
-								})
-							: null,
-						progressBanner && screen.kind === "browsing"
-							? createElement(AutoFollowProgressNote, {
-									onJump: () => {
-										setBrowsing(null);
-										setProgressBanner(false);
-									},
-									onDismiss: () => setProgressBanner(false),
-								})
-							: null,
-						// 不打断提示条（F17）：写完整本里提交风格线/留言/意见成功后，焦点区顶部滑入、6 秒自清。
-						// 条上那句字按**提交那一刻**的处境取两档——过目态那一档说「打断了」，
-						// 铺章途中那一档仍是原来那句「不打断正在写的这一章」，一个字不变。
-						// `noteToast` 这个槽位装的就是**该显示的那句话**（`false` = 不显示）：壳里只判真假
-						// 与 6 秒自清，两处都只读真假，所以不用改壳。
-						noteToast
-							? createElement(InterruptNote, {
-									onClose: () => setNoteToast(false),
-									text: typeof noteToast === "string" ? noteToast : undefined,
-								})
-							: null,
-						// 业务头（原 workbenchContent 头部迁入焦点区顶）：书名/取消书、MinerU、错误。
-						createElement(
-							"div",
-							{
-								style: {
-									display: "flex",
-									gap: "10px",
-									alignItems: "center",
-									marginBottom: "10px",
-								},
-							},
-							createElement(
-								"strong",
-								{ style: { fontSize: "13px" } },
-								`📖 ${meta.name ?? projectId}`,
-							),
-							// 「取消这本书」不在主视野里（2026-09-20 用户拍板：破坏性操作别抢眼）；
-							// 2026-09-21 左栏删掉后它搬到焦点区底部的常驻小条（FocusFooter）。
-							createElement(
-								"button",
-								{
-									style: S.smallLink,
-									onClick: () => {
-										setPatternOpen(true);
-										loadPatterns();
-									},
-									// 这一句对演示书是假话（演示支回的是占位卡，
-									// 不是 AI 分析出来的）⇒ 两取值，出口在 `view-rules`。
-									title: patternPastePlaceholder(meta),
-								},
-								"🧩 自定义模式",
-							),
-							// 读者情况问卷的常驻入口（同一排小键）。
-							// ⚠️ 它**不按书的状态门控**：这是入口不是闸门；没有知识地图的书点下去会拿到一句
-							// 说清的 409（「还没有知识地图」），⛔ 不假装发得出去。
-							createElement(
-								"button",
-								{
-									style: S.smallLink,
-									onClick: () => setReaderQuestionnaireOpen(true),
-									title: "给收卷人一份问卷（.md，电子填）：下载下来把该勾的勾上，填完再全选复制粘回工作台",
-								},
-								"🧑‍🎓 读者情况问卷",
-							),
-						),
-						// MinerU Token 卡：**未配置**时是那张「还差一步」的引导（展开填）；
-						// 此后**已配置**时也留一行折叠提示——那一行要说出
-						// 「来源：设置 / 环境变量」（D③=A：用户得知道现在用的是哪一路）。折成
-						// `<details>` 的一行，不再把首屏让给配置；无书向导那一处仍是完整卡片。
-						// 当时·P4：转换一落终态（`conversionSettled`）也让这张卡退场——转换成功
-						// 本身就是「服务端读得到 token」的证明（`resolveMineruToken` 那条路）。
-						// 演示书**不摆**（它压根不转换，见
-						// `src/demo-exemptions.js` 的 `phase1-no-real-conversion`）。
-						// ⛔ 不改转换逻辑、⛔ 不动豁免登记：这里只是「摆不摆、怎么摆」。
-						!isDemoBook(meta) && !conversionSettled
-							? createElement(MineruTokenCard, {
+						onGoRecord: () => {
+							bookUiRef.current?.setEntry?.("record");
+						},
+						onAfkToggle: (next) => {
+							void postAction({ action: "book-set-afk", on: next === true });
+						},
+						onRequestDelete: () => setDeletingId(projectId),
+						onConfirmDelete: () => deleteBook(projectId),
+						onCancelDelete: () => setDeletingId(null),
+						onNewBook: hostStartNewBook,
+					};
+					return createElement(ShellView, {
+						entry,
+						onSelectEntry: (next) => {
+							setWholePart(null);
+							setEntry(next);
+						},
+						status: shellStatus,
+						statusBusy: busy,
+						onToggleAfk: (next) => {
+							void postAction({ action: "book-set-afk", on: next === true });
+						},
+						onPause: pause,
+						onResume: resume,
+						onRecover: (kind) => {
+							if (kind === "settings") {
+								openSettings();
+								return;
+							}
+							void postAction({ action: "resume" });
+						},
+						// 错误条／升级提示／接管告知都放在主区外的常驻告知位：切到全书／过程记录时
+						// 动作失败照样看得见（不随「现在」的内容一起被换走）。
+						notice: createElement(
+							Fragment,
+							null,
+							takeoverNoticeNow !== null
+								? createElement(IdentityTakeoverNote, {
+										text: identityTakeoverNotice(takeoverNoticeNow.name),
+										onClose: () => setTakeoverNotice(null),
+									})
+								: null,
+							visibleError(ui) !== null ? errorLine(ui) : null,
+							updateNotice === null
+								? null
+								: createElement("p", { style: S.update }, updateNotice),
+							settingsOpen
+								? createElement(SettingsPanel, {
+										hintText: settingsHintText,
 									mineruSet,
 									mineruToken,
 									mineruSource,
@@ -2687,330 +2704,73 @@ export function WorkbenchView(props) {
 									onSave: saveMineruToken,
 									resetOpen: mineruResetOpen,
 									onToggleReset: () => setMineruResetOpen((v) => !v),
-									collapsed: true,
-								})
-							: null,
-						visibleError(ui) !== null
-							? errorLine(ui)
-							: null,
-						updateNotice === null
-							? null
-							: createElement("p", { style: S.update }, `🆕 ${updateNotice}`),
-						// 阶段片（焦点区顶部那排六格）＝**常驻导航面**：有书就渲染，浏览某一步 / 停在阶段页
-						// 时照常在。2026-09-22 （spec 不变量 13 / ADR-0012 决策 2）：旧规则 F22
-						// 「浏览历史时主进度条隐藏」**撤销**——那正是"回看时找不到回到现在"的成因；
-						// 回看态下「当前阶段」那一格脸上直接写「回到现在」（见 `ui/event-cards.js` PhaseBar）。
-						// 六格全可点，点一格＝去那一阶段的页面；点「当前阶段」那一格＝回到现在。
-						// 2026-09-24 的裁决（commit 61ba75b1；用户上报：「在清单里点击后，状态条去到最下面了？」）：
-						// **顺序就是位置**——焦点区是**同一个滚动容器**，里面兄弟节点的 DOM 序就是 top 序。所以这一块
-						// 要排在它下面**所有内容**（两个阶段页渲染点、三个展开面板）之前；排在后面时，长阶段页会把它
-						// 顶出可视范围（真机实测：阶段片 top 988 / 可视带底 762.5 / 折线以下 225px，「回到现在」要滚到
-						// 底才找得到）。这里只钉「谁在谁前面」那一半——`smoke-test.mjs` 2d-3d 是**顺序级**断言；真几何
-						// 那一半由票里的 Chromium 探针复量（node 侧没有排版引擎，断 `getBoundingClientRect()` 只会量到
-						// 0＝假绿，见 `test-layout-anchors.mjs` 头顶那句）。
-						createElement(PhaseBar, {
-							phase: meta.phase ?? 1,
-							gate,
-							status: meta.status,
-							humanTurn,
-							// 被看的那一步所属的阶段（描边标记），与"当前阶段"那一格是**两件事**、不许混：
-							// 浏览态取 `viewPhaseOfBrowsing`（点的是全览条里的一步），阶段页态取 `viewPhase`
-							// （点的是阶段片一格）；在"现在"两侧都为空 → 不描任何格（2026-09-22 当时裁决 4）。
-							viewed:
-								screen.kind === "browsing"
-									? viewPhaseOfBrowsing
-									: screen.kind === "phase-page"
-										? viewPhase
-										: null,
-							// 候选 06：阶段片 hover 的「这一步有几份文件」取 overview projection 的
-						// `artifactEntryCountByPhase`（按分段条目累计，与阶段页按路径去重的
-						// `uniqueFileCount` 是**有意不同的两个事实**——不静默统一，见 spec）。
-						// ⚠️ **阶段 1 那一格不吃这一份**：它没有分段，按分段累计恒为 0，于是那一格
-						// 此前恒说「还没有文件」而同屏卡上列着材料。
-						// 它数的是材料，读数由 `materialCount` 单独给（同一份 projection 里）。
-						artifactCountOf: (n) => stageStepOverview.artifactEntryCountByPhase[n] ?? 0,
-						materialCount: stageStepOverview.materialCount ?? 0,
-							onSelect: phaseBarSelect,
-						}),
-						// 右栏挤压时的一句提示（P27 ＋ P37）：**纯提示**，不可点、不发动作、
-						// 不换屏——收起右栏是宿主顶栏那颗按钮的事，这一轮只指路，布局一个字不动。
-						// 条件＝主区窄于阈值 **且** 主区右边**没有顶到视口右边**（判据在
-						// `narrowMainHintShown`，纯函数）。⚠️ 2026-10-06：
-						// 第二个条件**不是**「右栏开着」的判别者——收起态主区被 `W + 32` 封顶又水平居中，
-						// 右边也留着 144px（见 `chapters-map.js` 里 `SIDEBAR_OPEN_RIGHT_GAP` 的注释）；
-						// 真正的判别者是宽度那一支。
-						// 落点：**阶段片之后**。阶段片是常驻导航面（「回到现在」长在它当前那一格上），
-						// 前面只许站定高小件（smoke-test 2d-3d 的 SMALL_CHROME 白名单），不把它加进去。
-						createElement(NarrowMainHint, {
-							mainWidth: mainBox.w,
-							mainRightGap: mainBox.rightGap,
-						}),
-						// 阶段页（全览条点一步落到这里；「回到现在」由那排常驻的阶段片承担——当时已裁，
-						// 入口不随看点深浅消失，spec 不变量 13）。**排在阶段片之后**：理由与实测数字见上面
-						// 阶段片那一块（顺序即位置）——两路互斥，但两路都吃同一条顺序。
-						// 2026-09-21（用户第 5 条：「这个界面是不是不再必要了，可以直接复用现在的回看页面」）：
-						// **不再渲染另一套单卡**，改成复用阶段页那一页、并把焦点定在选中的
-						// 那一步——步清单点一步与顶栏点一格从此落到同一种卡。
-						screen.kind === "browsing"
-							? createElement(PhasePage, {
-									// ⚠️ `key` 写在**袋外面**、与它并列：React 建元素时就把 `key` 摘走，
-									// 组件 `props` 上永远没有它——它压根不是这张卡的 props。
-									// 换个身份（`seg-${browsing}`）是为了让那棵子树整棵重挂，当时的隔离边界靠它。
-									...cardView.phasePageBrowse.with({
-										phase: viewPhaseOfBrowsing,
-										focusedStep: browsing,
-									}),
-									key: `seg-${browsing}`,
-								})
-							: null,
-						// 顶栏 🎨 风格线 / 📮 留言 展开面板（Task 17 常驻入口；点开即见清单，再点或 ✕ 收起）。
-						// 它们也算「内容」：一律排在阶段片之后——开一个面板不该把常驻导航面顶下去
-						// （顺手把这条顺序收拢；面板的高度不受控，尤其模式库那张）。
-						showStylePanel
-							? createElement(StylePanel, {
-									notes: styleNotes,
-									// 面板里那两句要认得出演示书（两取值）。
-									meta,
-									onClose: () => setShowStylePanel(false),
-								})
-							: null,
-						showIntervenePanel
-							? createElement(IntervenePanel, {
-									items: pendingIvs,
-									onClose: () => setShowIntervenePanel(false),
-								})
-							: null,
-						// 🧩 自定义模式库面板（2026-08-21）：粘贴描述 → AI 分析成「模式卡」加入本书。
-						patternOpen
-							? createElement(PatternPanel, {
-									patterns: patternList,
-									busy: patternBusy,
-									result: patternResult,
-									// 面板里那段说明要认得出演示书（两取值）。
-									meta,
-									onAnalyze: analyzePattern,
-									onClose: () => setPatternOpen(false),
-								})
-							: null,
-						// 读者情况问卷面板（给出 → 手粘回卷）。
-						// 三态（发卷／回卷／已收卷）；回执的第一来源是**盘上事实**
-						// ——`returned`（`/textbook/events` 下发的回卷件原文）＋ `meta.answerer`／`meta.answererAt`，
-						// 所以刷新/切书回来仍是同一份回执；`receipt` 只兜「本会话刚收下、快照还没到」那一帧。
-						// ⚠️ 顺序与上面几个面板同一档：排在阶段片之后（开面板不把常驻导航面顶下去）。
-						readerQuestionnaireOpen
-							? createElement(ReaderQuestionnairePanel, {
-									issued: readerQuestionnaireIssued,
-									returned:
-										book.core.data !== null
-										&& typeof book.core.data.readerQuestionnaireReturn === "string"
-										&& book.core.data.readerQuestionnaireReturn.trim() !== "",
-									answerer: meta?.answerer ?? null,
-									answererAt: meta?.answererAt ?? null,
-									receipt: readerQuestionnaireReceipt,
-									busy: readerQuestionnaireBusy,
-									// 下载地址的拼装归 `ui/artifact-read.js`（通用下载路由），本面板只给一个 rel。
-									downloadHref: artifactReader.downloadHref,
-									onIssue: issueReaderQuestionnaire,
-									onSubmit: submitReaderQuestionnaire,
-									// 「去看知识点图接着划」：只做导航（收起面板＋滚到图上那块），⛔ 不发动作。
-									onGoToGraph: goToReaderKnowledgeGraph,
-									onClose: () => setReaderQuestionnaireOpen(false),
-								})
-							: null,
-						// 阶段页：这一步走到哪、这一阶段有哪几步、每一步产出了哪些文件。
-						// 产物一律由卡片里写着「打开」的按钮交给右栏（导航本身不开文件）。
-						screen.kind === "phase-page"
-							? createElement(
-									PhasePage,
-									// ⚠️ 这一处**不传 `key`**：它是「阶段页态」那一屏，身份由 `viewPhase` 决定，
-									// 与浏览态那处不是同一棵子树（浏览态那处带 `key`，切步即整棵重挂）。
-									cardView.phasePagePhase.with({ phase: viewPhase, events }),
-								)
-							: null,
-						// 状态条：spec 不变量 10——回看时不摆"现在"的内容（状态条 / 活性行 /「现在」主卡
-						// 一律收起）。2026-09-22 旧门控只看 `viewPhase`，于是**浏览态**
-						// （`browsing` 非空，全览条点一步进来）下状态条还在渲染——补上这一半。
-						// 接管了另一本时，**状态条那一格**多一行告知
-						// （ADR-0021 决策 13 修订：告知、不拦；可关）。它排在状态条之后、活性行之前
-						// ——同属「现在」这一屏的 chrome，回看态照旧一律收起。
-						// 顶上那条**常驻**（⛔ 不是弹窗、⛔ 不遮内容）——它占状态条**上方**
-						// 那一段，并与状态条同进退（`screen.kind === "now"`：回看态一律收起）。
-						// ⚠️ 只在服务端投影真给了 `meta.afk` 那一格时才出现（`AfkRibbon` 自己判空）；
-						// 站号与站名由服务端算（当时的 `stationOf`），这里只传 `null` ——
-						// 屏上那一句就退成「🤖 全程自动」，⛔ 不编一个「第 0 站」。
-						screen.kind === "now"
-							? createElement(AfkRibbon, {
-									afk: meta?.afk ?? null,
-									station: null,
-									stationName: null,
-									offReason: "",
-									running: meta?.status === "running" || meta?.status === "active",
-									onStop: () => { void postAction({ action: "book-set-afk", on: false, reason: "暂停并接手" }); },
-									onResume: () => { void postAction({ action: "book-set-afk", on: true }); },
-								})
-							: null,
-						screen.kind === "now"
-							? createElement(StatusStrip, {
-									meta,
-									gate,
-									pendingStage: pendingStageView,
-									progressDetail,
-									metaLabel: pendingStageLabel,
-									// 批 1：把「轮到谁」的唯一真值交给状态条，避免横幅与阶段片各说一套。
-									humanTurn,
-								})
-							: null,
-						screen.kind === "now" && takeoverNoticeNow !== null
-							? createElement(IdentityTakeoverNote, {
-									// 文案**只**从这里出去（`surface.js` 的 `identityTakeoverNotice`）：
-									// ⛔ 不在壳里拼第二份、也⛔ 不把投影送来的机器 id 印上屏。
-									text: identityTakeoverNotice(takeoverNoticeNow.name),
-									onClose: () => setTakeoverNotice(null),
-								})
-							: null,
-						// 主 AI 活性行（F17）：常驻一行——「🤖 我正在做」/ 好一会儿没动静了 [🔁 从断点继续] /
-						// 「⚡ 轮到你」。此后它是这一屏**唯一**的停顿出口（状态卡那张
-						// 黄色警告框已撤），判定与措辞都归 `src/ui/rules.js` + `src/ui/panels.js`。
-						// 阶段页与分段回看都是"回看/前瞻"，不摆"现在"的活性（它和这一步的历史无关）——
-						// 用户原话「回看时不要再展示当前步骤的内容」。spec 不变量 10 把状态条、活性行与
-						// 「现在」主卡并列为"浏览态一律收起"的三样（2026-09-22 当时复核：这里的门控
-						// 本来就带 `browsing === null`，与状态条那处不一致的写法一并统一）。
-						screen.kind === "now"
-							? createElement(ActivityLine, {
-							meta,
-							// 「轮到谁」以 humanTurn 为准（当时屏判读实测：status=running 但拍板正等用户时，
-							// 活性行原来说「我正在做·卡住了」，与同屏状态条的「轮到你」打架）。
-							humanTurn,
-							// 横幅详情行为空**且这一步已经交办出去**时（`stageScopedProgressDetail`
-							// 返回 `""`，宿主重启后恢复链只补 `stage-start`、没补 `progress` 的那一段窗口），
-							// 这一行不许说没有内容支撑的「🤖 我正在做」——与状态条**同改**、读**同一份判据**。
-							// ⚠️ `pendingStageView` 与 `progressDetail` **两个都要传**：判据是两个前提合取，
-							// 少传一个范围就会宽一格（跑动中但**尚未交办**那一格，那半句是实话，必须留着）。
-							// 取数仍然只算一次（`client-entry.js:1235`），这里只是把同一格递给第二处。
-							progressDetail,
-							pendingStage: pendingStageView,
-							// 这一屏唯一的出口：判定结果是共用那一份（三路输入、一个门槛），
-							// 措辞与时长格式化都归它（见 `src/ui/rules.js`）。
-							stall,
-							// 唯一那颗按钮发「从断点继续」（写状态、清暂停、必要时重新交办；
-							// 没有活的主 AI 时退回推状态机）。原来发的是「催一句」——写着「接着干」、
-							// 做的只是催一下，而且没有活着的主 AI 时直接报错。
-							onResume: () => {
-								void postAction({ action: "resume" });
-							},
-							// 小助手状态：宿主推送的会话摘要聚合（{count, runningCount}），不再自己轮询数。
-							subagents: subagentRuns,
-						})
-							: null,
-						// 「现在」那张主卡只属于现场：在看某一阶段的页面时，页面自己交代
-						// "这一步的书夹产物在哪"，别再叠一张能操作的卡进去
-						// （2026-09-21 用户裁决：回看页只读，能改结果的动作只出现在「现在」）。
-						//
-						// 这一格外面那层 `div` **只为挂一个 ref**（量它自己的盒子，好把拍板/认可
-						// 那张卡带进焦点区可视带——见上面那条 effect）。它没有样式，布局与从前逐像素相同。
-						(() => {
-						if (screen.kind !== "now") return null;
-						const card = (() => {
-							// 焦点区主卡路由（键 → 表上那一行 → 那一行的组件与 slot）。
-							// `focusCardKey`（view-rules.js）仍只回答「哪一个键」；「键对应哪张卡」只住
-							// `card-routing.js`。⛔ 这里不写兜底分支：`focusCardKey` 是全函数，
-							// `rowFor` 未命中时落表上 `arm: "default"` 的 `status` 那一行。
-							const row = rowFor(focusCardKey(meta, gate));
-							return createElement(row.component, cardView[row.slot]);
-						})();
-						// 这一层是**纯测量壳**：没有样式、不参与排版之外的任何事（①）。
-						// ⚠️ 这里**刻意没有**「这一格空了就摆兜底句」的分支：`focusCardKey` 是全函数
-						// （十个返回值每一个都有卡——表上 `routedBy` 非 null 的 10 行；取样：
-						// `node --input-type=module -e "import {focusCardKey} from './src/ui/view-rules.js'; import {focusCardKeysOf} from './scripts/source-scan-base.mjs'; console.log(new Set(focusCardKeysOf(focusCardKey)).size)"`），
-						// 那种分支今天走不到，只会造出一条「形状断言冒充行为断言」的假绿。兜底句只挂在
-						// 真正能把整块渲染成空的那一窗（见上面 ③）。
-						return createElement("div", { ref: nowCardRef }, card);
-					})(),
-					// 「之前的过程」是现场的账本回放（与"我正在看哪一步"无关），阶段页上不摆它。
-						screen.kind !== "phase-page"
-							? createElement(
-							"div",
-							{ style: { margin: "8px 0", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" } },
-							createElement(
-								"button",
-								{
-									style: S.smallLink,
-									onClick: () => setShowHistory(!showHistory),
-								},
-								showHistory
-									? "▾ 收起之前的过程"
-									: "▸ 之前的过程（点开可回放抽查）",
-							),
-							// 层徽记的落点：这条小条的**右端**。
-							// 位置是按「不让它抢现场」定的，不是按「哪有空位」——原先摆在阶段片下面
-							// 第一行时，一句四十来字的话在窄栏里折成三五行，那不是提示是噪声。
-							// 现在上屏的只有短签，长解释进 `title`（见 layerBadge 的注释）。
-							// 另两条边界写在判据那边：它排在阶段片之后（`smoke-test.mjs` 2d-3d 的
-							// SMALL_CHROME 白名单只管阶段片之前的直接子节点），且只在有书的
-							// 「现在」那一屏有这一条小条——没建书时没有要提醒的现场。
-							badge === null
-								? null
-								: createElement("span", { style: S.smallLink, title: badge.hint }, badge.label),
-						)
-							: null,
-					screen.kind !== "phase-page" && showHistory
-						? createElement(ReplayList, cardView.replay)
-						: null,
-						// 「📄 第一步 · 材料准备」那张抽屉已并入阶段页（点阶段片第 1 格 ＝ 那一步的页面，
-						// 摆材料清单与转换状态）；现场的上传卡仍在（当前阶段那格＝回到现在）。
-						// 抽屉的唯一入口正是阶段片第 1 格，入口改道后它成了不可达的死代码，故删除。
-						// ⚠️ 底部常驻小条**不在这里**：它是这条滚动容器的**兄弟**（在下面与广告之间），
-						// 理由见那一处的注释。
-						// （走查 P3）曾在这里渲染焦点区**吸底决策条**（滚到哪一段都在，就近再给一次那颗推进键）。
-						// **已按当时的裁决整条删掉**（2026-10-04 用户选 B）：真机走查拍到的那一屏里，卡内那颗推进键与
-						// 条上那颗**同名键渲染了两次**，下面那次孤零零地右对齐挂在卡片外面（用户原话：「满意的那行位置不对」）。
-						// 落点①要求那颗副本**从 DOM 里删掉**（隐藏或 `visibility` 都不算——那份仍在 DOM 里，键盘 Tab 还能
-						// 走到它），所以连条带键一起删，不留空壳：那层 sticky 底栏留着就是另一种噪音。
-						// ⚠️ 随之**重新变成未修**的是当时那个病本身（那颗键仍在容器内 `top 2926`，要滚过约 2.9 个视口
-						// 高度）。**2026-10-06 那一票裁了方向一：读材料报告默认折叠**（保留「👀 看完整报告」），
-						// 已落在 `confirm-cards.js` 那张卡自己身上 ⇒ 推进键回首屏，**这里照旧不补任何东西**
-						// （不重建吸底条、不把 `explore` 加进自动滚名单）。见git 历史里那一轮的 `## Comments`。
+									onClose: () => setSettingsOpen(false),
+									})
+								: null,
+							noteToast
+								? createElement(InterruptNote, {
+										onClose: () => setNoteToast(false),
+										text: typeof noteToast === "string" ? noteToast : undefined,
+									})
+								: null,
+							// 右栏挤压提示仍在壳的常驻告知位（不进「现在」卡）；只挂这一处。
+							createElement(NarrowMainHint, {
+								mainWidth: mainBox.w,
+								mainRightGap: mainBox.rightGap,
+							}),
 						),
-						// ⚠️ **底部常驻小条现在住在这里**（广告上面、焦点区滚动容器外面）——当时。
-						// 它原来挂在滚动容器**里面**的最后一个子节点：确认态让它**换行**（标签变长 ＋ 多一颗
-						// 「算了」）⇒ 它比滚动视口底边长得更靠下，下半截被 `overflowY: "auto"` **裁掉**，
-						// 而 `getBoundingClientRect()` 照旧报未裁的矩形 ⇒ 两颗键的中心点落进**下面那条广告
-						// `<a>`** 的地界（广告是滚动容器的兄弟、紧贴它底边）。2026-10-11 活体两帧 ＋
-						// 2026-10-25 画廊复现：真鼠标点「算了」中心 → 新标签打开 `socratopia.app`，书没被删。
-						// 修法不是「给广告让出空间」（那治不了根：换行量随视口／路径长度／文案变），而是**不让
-						// 那颗键住在任何**滚动容器**里**（判据 `smoke-test.mjs` 的 17e 认的就是 `overflowY`／
-						// `overflow` 为 auto／scroll 的祖先；`overflow: hidden` 不在面上，理由写在那条判据旁）
-						// ——它跟广告一样常驻在焦点区**下方**，两者互不重叠；滚动容器只留「内容」。
-						// `FocusFooter` 组件本身一个字没改（它只是不再被塞进滚动流）。
-						// ⚠️ 别把它改成 `position: sticky; bottom: 0` 塞回滚动容器：sticky 仍在该容器的裁切／
-						// 覆盖区域里，而且它是**另一层吸底**——同一形状的
-						// 吸底决策条整条删掉（同屏重复键、层级噪音），别借这一票复活它。
-						// ⚠️ 外面这层 `div` 只补回滚动容器原来那圈内边距（`padding: "12px 16px"`）的**横向**那一半
-						// ＋ 底部那 12px：小条以前长在容器**里面**，左右缩进与底距都是那圈 padding 给的；搬到外面
-						// 之后不补，它的 `borderTop` 会拉满整列、两侧各少 16px（2026-10-25 双轴 review 抓到）。
-						// ⛔ 别把这层写成带 `overflow` 的盒子：那等于给它自己造一个裁切祖先，这一轮的病原地复发。
-						createElement(
-						"div",
-						{ style: { padding: "0 16px 12px" } },
-						createElement(FocusFooter, {
-							status: meta.status ?? null,
-							bookDir,
+						scrollRef: focusScrollRef,
+						nowProps: {
+							meta,
+							gate,
+							events,
+							book,
+							postAction,
+							factBag: {
+								lastEvent,
+								checks,
+								aiReport,
+								progressDetail,
+								pendingStageLabel,
+								humanTurn,
+								needsConfig,
+								stall,
+								mineruSet,
+							},
+							cardView,
+							cardBook,
+							actions: shellActions,
+							// 06：旧横幅/旧常驻面板不再进「现在」；这里只留滚到当前卡的 ref。
+							legacy: { cardRef: nowCardRef },
+						},
+						wholeProps: {
+							meta,
+							gate,
+							events,
+							book,
+							postAction,
+							actions: shellActions,
+							cardView,
+							graphDropped,
+							onGraphVerdict: graphOpinion,
+							part: wholePart,
 							deleting: deletingId === projectId,
 							busy,
-							// ADR-0015）：过程记录是**全局**产物，
-							// 入口只在这条小条上。走既有的 openInSidebar（→ 右栏预览、只读），
-							// 不新造第二套打开逻辑——它连同其余产物共用同一份 productOpenMode 判据。
-							onOpenProcessLog: () => openInSidebar("过程记录.md"),
-							onDelete: () => {
-								if (deletingId === projectId) deleteBook(projectId);
-								else setDeletingId(projectId);
-							},
-							// 确认态要有退路——「算了」把 deletingId 收回 null、回到第一态。
-							// 两条路都不发动作；`book-delete` 仍然只有第二下（确认那颗）发，且只发一次。
+							bookDir,
+							onRequestDelete: () => setDeletingId(projectId),
+							onConfirmDelete: () => deleteBook(projectId),
 							onCancelDelete: () => setDeletingId(null),
-						}),
-						),
-					);
+						},
+						recordProps: {
+							meta,
+							events,
+							book,
+							postAction,
+							actions: shellActions,
+							cardView,
+						},
+					});
+
 					},
 				),
 				// 破卷常驻广告：钉在焦点区**下方、对话台之上**的一条固定横条。
@@ -3044,7 +2804,7 @@ export function WorkbenchView(props) {
 								style: {
 									height: `${deskLiveRef.current ?? deskHeight}px`,
 									flexShrink: 0,
-									borderTop: "1px solid var(--dsw-alias-border-l2)",
+									borderTop: "1px solid var(--wb-color-border-hairline)",
 									position: "relative",
 								},
 							},
@@ -3077,7 +2837,9 @@ export function WorkbenchView(props) {
 		);
 
 	// 三区布局（布局 A）：顶栏常驻其上；主体=有书时三区（地图栏+焦点区+对话台）、无书时单滚动内容。
-	// 外层 overflow:hidden 保证只有焦点区/地图栏在滚，不带动页面。
+	// 根画布（brand-canvas-theme/02 D1／D2）：整列是 `.wb-root` 的品牌纸面，宿主白只在列外；
+	// 根自身**不裁剪溢出**（不设 overflow:hidden，知识图等 fixed 浮层继续留在根内继承品牌变量）。
+	// 内部仍靠焦点区滚动容器 `overflowY:auto` 与外层 projectView 的 `overflow:hidden` 维持滚动归属。
 	//
 	// 根容器（高度测量）与外层布局留在壳**之外**；书级子树按 ADR-0021 决策 9 挂进
 	// BookSessionScope（key ＝ `snapshot.bookKey`）：
@@ -3091,10 +2853,12 @@ export function WorkbenchView(props) {
 		display: "flex",
 		flexDirection: "column",
 		// 判据 8：整壳基线 13px（原来不写字号、继承页面 14px，与卡片自相矛盾）。
-		fontSize: "13px",
+		fontSize: TOKENS.type.body,
 		height: rootH !== null ? `${rootH}px` : "100%",
 		minHeight: 0,
-		overflow: "hidden",
+		// 根外框是 1px 品牌边框（`tokensCss()` 的 `.wb-root` 规则）；border-box 让宽度／高度算式
+		// 仍量到外框沿，712px 与高度测量都不因边框多出 2px。
+		boxSizing: "border-box",
 		// ── 当时·方案 B：把工作台收窄到宿主正文宽度以内（用户 2026-09-27 拍板「只做 B」）──
 		// 原来这里**通栏填满中心列**，于是宿主那两条透明拖拽手柄正好压在两颗主推进按钮的中心点上
 		// （P53/P56：真实用户用鼠标点「✅ 都过了，交工」多半点不到，按下去是开始拖 sidebar）。
@@ -3139,29 +2903,23 @@ export function WorkbenchView(props) {
 	// （`loading` / `no-book`；`unreadable` 与 `identity-lost` 更早在上面那一支就返回了）
 	// 走单滚动内容，其余三档走三区。
 	if (!hasBookSurface) {
+		// 无书／正在打开／读不回来也走新壳（不摆状态条与三入口，只留主区）。
+		// 无书暂用旧 WizardCard 占位；04 会在 NowPane 的 meta==null 分支换成 NowBuildCard。
 		return createElement(
 			"div",
-			{ ref: rootRef, style: rootStyle },
+			{ ...WB_ROOT_PROPS, ref: rootRef, style: rootStyle },
+			WB_TOKENS_STYLE,
 			createElement(
 				BookSessionScope,
 				{ key: bookKey, uiRef: bookUiRef, meta, gate, events },
-				(ui) =>
-					createElement(
-						Fragment,
-						null,
-						topBar,
-						createElement(
-							"div",
-							{ style: { flex: 1, minHeight: 0, overflow: "auto" } },
-							simpleSurface(ui),
-						),
-					),
+				(ui) => emptySurface(ui),
 			),
 		);
 	}
 	return createElement(
 		"div",
-		{ ref: rootRef, style: rootStyle },
+		{ ...WB_ROOT_PROPS, ref: rootRef, style: rootStyle },
+		WB_TOKENS_STYLE,
 		createElement(BookSessionScope, { key: bookKey }, topBar),
 		projectView(),
 	);
@@ -3180,6 +2938,10 @@ export function apply(ctx) {
 	const openFileInSidebar = (address) => {
 		ctx.sidebarRight.openResource(address, { revealIfOpened: true });
 	};
+	// 「再建一本」：宿主工作区服务是可选能力（0.4.0 的 uiWorkspace.startSession）。
+	// 不声明成硬依赖；拿不到时交回手动路径（NewBook 的 manual 结果）。
+	const uiWorkspaceForNewBook =
+		typeof ctx.get === "function" ? ctx.get("uiWorkspace") : undefined;
 	// 工作台页签「会话级门控」：宿主 conversation.view 页签列表是全局投影、无 per-session
 	// 可见性选项，故订阅 sessions.list 自行注册/注销。
 	// 判据（2026-09-20 用户拍板，2026-09-27 走查 P45 补第三个否定条件）：
@@ -3228,7 +2990,10 @@ export function apply(ctx) {
 						order: 20,
 						label: () => "工作台",
 						// 预览入口以 props 注入（组件不持 ctx）：见上方 openFileInSidebar。
-						inject: () => ({ openFileInSidebar }),
+						inject: () => ({
+						openFileInSidebar,
+						startNewBook: () => startNewBookOnHost(uiWorkspaceForNewBook),
+					}),
 					},
 					WorkbenchView,
 				);
@@ -3245,7 +3010,11 @@ export function apply(ctx) {
 					.then((res) => (res.ok ? res.json() : null))
 					.then((json) => {
 						if (probedSession !== id) return; // 期间用户又切走了
-						hasBook = (json?.projects ?? []).length > 0;
+						// 两格协议用共享判据算：可用书或**本会话自己的**失效桩都算有入口；
+						// 旧形状混在 projects 里的无归属/别会话桩不算（普查 F5）。
+						const selectable = selectableProjects(json).length > 0;
+						const ownUnavailable = ownUnavailableProjects(json, id).length > 0;
+						hasBook = selectable || ownUnavailable;
 						if (hasBook) sync();
 					})
 					.catch(() => {

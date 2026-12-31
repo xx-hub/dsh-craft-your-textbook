@@ -296,9 +296,29 @@ export const DEMO_EXEMPTIONS = [
 		],
 	},
 	{
+		id: 'audit-failure-wake-afk',
+		what: '章审计失败后 AFK 叫醒主笔（`wakeMainOnAuditFailure` 在 AFK 开着且非演示书时才叫醒）',
+		why: '演示书没有主 AI 可唤醒，`wakeMainAI` 对 `meta.demo === true` 直接早退；这一格是结构性豁免，免得失败结算试图叫醒不存在的演示主笔。',
+		origin: '2026-12 章审计失败 AFK 叫醒（票面记录在过程仓，不由产品源引用）',
+		guardKind: 'demo-guard',
+		guards: [
+			{ file: 'src/workflow/actions/chapters.js', contains: 'if (!afkOn(meta) || meta?.demo === true) return' },
+		],
+	},
+	{
+		id: 'afk-turn-end-no-action-wake',
+		what: 'AFK 主 AI 结束本轮却没动手时再叫醒一次（`observeAfkNoActionTurnEnd` 在 AFK 开着且非演示书时才接）',
+		why: '演示书没有主 AI，书由演示通道自己推进；任务派单与再叫醒都不该在演示书上发生，留这一道守卫免得观察面为不存在的演示主笔花预算。',
+		origin: '2026-12 无人值守试跑末轮未动作（票面记录在过程仓，不由产品源引用）',
+		guardKind: 'demo-guard',
+		guards: [
+			{ file: 'src/workflow/afk-stop.js', contains: 'function noActionWakeApplies(meta) {\n  if (meta === null || meta === undefined) return false\n  if (afkOn(meta) === false) return false\n  if (meta.demo === true) return false' },
+		],
+	},
+	{
 		id: 'chapter-level-inspection-family',
-		what: '章级验货族：正文拼装件一致性、审计结论（`passed` 按 issues 现算）、脚手架残留＋练习答案、范例章拼装件、**字数兜底下限**（⚠️ 原来的「抽查意见」那半句**已不再成立**，见 `why`）、**章末带读手册 G1′／G3′**（G2′ 按 `ADR-0052` 决策 2 已退役，机器不再判四子项在场与顺序）',
-		why: '演示通道不派真小助手 ⇒ 没有分片可拼、没有审计件，这一族那几格在它身上无对象。⚠️ **从那一轮起**多一格「正文汉字数低于 `targetWords` 兜底就拒收」：演示正文由机器确定性生成（几十字，`content-lib.js` 的 `demoChapterWrite`），与真书的兜底不可比 ⇒ 这一格在演示通道同样不判（它落在下面第 4 个守卫 `const chapterText` 那一块里，与本节其余内容验货同一条 `subMeta.demo !== true` 口径）。⚠️ **从那一轮起**演示书**自带一条**抽查意见（落在「已处置」那一档，由 `content-lib.js` 的 `demoChapterReviews` 注入、`engine.seedDemoChapterReviews` 按 id 幂等合入）⇒ 「演示通道没有抽查意见」这半句**不再成立**：那一族在演示书上**看得见、翻得动案**。⚠️ 但用户**自己**写的那条照旧只能撤回——演示通道没有 AI 去改稿后销号，本票没有假装有（`why` 的边界就在这句）。⚠️ **从那一轮起**又多一格「章末带读手册的形状判据」：演示章正文由机器确定性生成、不写带读手册 ⇒ 这几条在它身上无对象；它同样落在第 4 个守卫那一块里（同一句 `subMeta.demo !== true`）。⚠️ **G2′ 已退役**（`ADR-0052` 决策 2）：机器不再判四子项在场与顺序，所以这一段说的是两条（G1′／G3′），不是三条。⛔ 本条那四个原守卫点一个都没动：新增的字数下限与手册那两条都落在第 4 个守卫那一块里，与抽查意见无关。',
+		what: '章级验货族：正文拼装件一致性、审计结论（`passed` 按 issues 现算）、脚手架残留＋练习答案、范例章拼装件、**字数兜底下限**（⚠️ 原来的「抽查意见」那半句**已不再成立**，见 `why`）、**章末带读手册 G1′／G3′**（G2′ 按 `ADR-0052` 决策 2 已退役，机器不再判四子项在场与顺序；G3′ 在**逐章交工与范例章交工两处**调的是同一份判据）',
+		why: '演示通道不派真小助手 ⇒ 没有分片可拼、没有审计件，这一族那几格在它身上无对象。⚠️ **从那一轮起**多一格「正文汉字数低于 `targetWords` 兜底就拒收」：演示正文由机器确定性生成（几十字，`content-lib.js` 的 `demoChapterWrite`），与真书的兜底不可比 ⇒ 这一格在演示通道同样不判（它落在下面第 4 个守卫 `const chapterText` 那一块里，与本节其余内容验货同一条 `subMeta.demo !== true` 口径）。⚠️ **从那一轮起**演示书**自带一条**抽查意见（落在「已处置」那一档，由 `content-lib.js` 的 `demoChapterReviews` 注入、`engine.seedDemoChapterReviews` 按 id 幂等合入）⇒ 「演示通道没有抽查意见」这半句**不再成立**：那一族在演示书上**看得见、翻得动案**。⚠️ 但用户**自己**写的那条照旧只能撤回——演示通道没有 AI 去改稿后销号，本票没有假装有（`why` 的边界就在这句）。⚠️ **从那一轮起**又多一格「章末带读手册的形状判据」：演示章正文由机器确定性生成、不写带读手册 ⇒ 这几条在它身上无对象；它同样落在第 4 个守卫那一块里（同一句 `subMeta.demo !== true`）；范例章那一跳（站 9）跑的是同一份 G3′，它在演示通道上同样无对象（演示正文由机器确定性生成）。⚠️ **G2′ 已退役**（`ADR-0052` 决策 2）：机器不再判四子项在场与顺序，所以这一段说的是两条（G1′／G3′），不是三条。⛔ 本条那四个原守卫点一个都没动：新增的字数下限与手册那两条都落在第 4 个守卫那一块里，与抽查意见无关。',
 		origin: 'findings §B #8（半：拼装＋脚手架那两格明写为有意，`audit-skip` 那一支原本无注释）；**收窄**：那一轮；**扩一格**：那一轮；**再扩一格**：那一轮；**收窄**：那一轮（G2 退役，决定住 ADR-0052 决策 2）',
 		guardKind: 'demo-guard',
 		guards: [
@@ -307,6 +327,8 @@ export const DEMO_EXEMPTIONS = [
 			{ file: 'src/workflow/actions/chapters.js', contains: 'if (subMeta.demo !== true) {\n            const gateProblem = chapterAuditGateProblem(project, n, { skipPassed: waived(project, \'audit-skip\') })' },
 			{ file: 'src/workflow/actions/chapters.js', contains: 'if (subMeta.demo !== true) {\n            const chapterText = readFileSync(chapterPath, \'utf8\')' },
 			{ file: 'src/workflow/actions/chapters.js', contains: 'const handbook = chapterHandbookReading(project, chapterText, subMeta)' },
+			// 站 9（范例章）交工那一跳跑的是**同一份** G3′（范例章是每章的锚）——同一族、同一个 demo 理由。
+			{ file: 'src/workflow/actions/chapters.js', contains: 'if (subMeta.demo !== true) {\n            const goldHandbook = chapterHandbookReading(project, readFileSync(chapterAbsPath(project, gN), \'utf8\'), subMeta)' },
 		],
 	},
 	{
@@ -696,6 +718,20 @@ export const DEMO_EXEMPTIONS = [
 		guardKind: 'demo-guard',
 		guards: [
 			{ file: 'src/workflow/chapter-auto-assemble.js', contains: 'if (meta.demo === true) return []' },
+		],
+	},
+	{
+		// 写章途中中断通道 ack 后的补偿重拼**不碰演示书**（演示书本来就不建 signal；这里是兜底）。
+		id: 'midrun-compensation-skips-demo',
+		what: '「小助手 ack 后按章补偿重拼」（`midrun-channel.js` 的 `compensateBatch`）不在演示书上重拼',
+		why: '演示通道不进中途引导通道（PEP 对演示书不生成 signal），而演示产物是录制基线；补偿重拼在演示书上没有来源，多写一次就整份漂。⇒ 与「自动拼章不碰演示书」同一条结构性理由，兜底跳过并标 `skipped`。',
+		origin: 'ADR-0069 决策 7；与 `auto-chapter-assembly-skips-demo` 同族',
+		guardKind: 'demo-guard',
+		guards: [
+			{
+				file: 'src/workflow/midrun-channel.js',
+				contains: 'if (meta.demo === true) {\n    return recordBatchCompensation(project, batchId, {',
+			},
 		],
 	},
 	{

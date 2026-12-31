@@ -86,7 +86,7 @@
     "structure/teaching-contract": "上课约定是蓝本路线写给 AI 导师的元指令；本格是 human 路线，正文出现它就是元指令（违 H1）；读者需要的「这一节怎么用」由章首情境与章末教学区承担。"
   },
   "covers": ["H1", "H2", "I1", "I2", "I3", "I4", "I5", "I6"],
-  "reviewedAgainst": "c7879b4161fa4280"
+  "reviewedAgainst": "7be795d296f6edae"
 }
 ```
 

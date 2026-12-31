@@ -16,7 +16,9 @@
  * ## 口径（逐字照搬，⛔ 不在这里改主意）
  *
  * - **能改的条件**（{@link canEditTargetWords}）：书还在 `awaiting-gold`（铺章前）、范例章还没盖印。
- * - **每章 500–50000 汉字**；**最佳范例章的原定目标不能改**（实测只作标定依据）。
+ * - **每章 500–50000 汉字**；**最佳范例章的原定目标不能改**（实测只作标定依据）——
+ *   唯一的例外是**单章书**：那一章就是范例章、又没有「其余各章」可标定，禁改的理由（它是标尺）
+ *   整个不存在，照禁就等于这一站在单章书上没有出口（commit d8d11a56，真机实测 400）。
  * - 写回之后 `工作区/outline.md` 必须**当场**重写（它是下游读的那一份）。
  *
  * ⚠️ **我的枚举面比现实窄在哪里**：本件只判「形状与数域」，**不判**这些数是不是标定出来的
@@ -75,7 +77,7 @@ export function applyTargetWords({ project, meta, targets, updateMeta }) {
     if (!Number.isFinite(targetWords) || targetWords < TARGET_WORDS_MIN || targetWords > TARGET_WORDS_MAX) {
       return { ok: false, status: 400, error: `每章目标请填 ${TARGET_WORDS_MIN}-${TARGET_WORDS_MAX} 汉字` }
     }
-    if (n === goldChapterNo(meta)) {
+    if (n === goldChapterNo(meta) && chapters.length > 1) {
       return { ok: false, status: 400, error: '最佳范例章的原定目标不能改；实测只作标定依据' }
     }
     if (normalized.has(n)) {

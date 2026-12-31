@@ -45,6 +45,7 @@
  * ② **不证明「薄」**：它只把入口摆出来，书会不会因此变薄归越界审计与确认点那两处。
  * ③ **不证明好看**：位置、换行、对比度一个都不量（`react-test-renderer` 没有排版引擎）。
  */
+import { TOKENS } from "./tokens.js";
 import { createElement, useState } from "react";
 import { exclusionKeysOf, liveExclusionsOf, parseExclusionsDocument } from "../domain-rules.js";
 // 读侧改从 `src/` 根级窄门取（界面⛔ 不再知道 `workflow/` 的内部路径）。
@@ -185,10 +186,10 @@ export function ReaderBoundaryBackfillBlock(props) {
 
 	return createElement(
 		"div",
-		{ "data-rbb-block": "1", style: { marginTop: "6px" } },
+		{ "data-rbb-block": "1", style: { marginTop: TOKENS.space[6] } },
 		createElement(
 			"div",
-			{ style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+			{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10], flexWrap: "wrap" } },
 			createElement(
 				"button",
 				{
@@ -197,6 +198,7 @@ export function ReaderBoundaryBackfillBlock(props) {
 					"aria-expanded": open,
 					style: S.smallLink,
 					onClick: () => setOpen((value) => !value),
+					"data-wb": "link",
 				},
 				open ? "收起图" : READER_BOUNDARY_BACKFILL_KEY_TEXT,
 			),
@@ -204,14 +206,14 @@ export function ReaderBoundaryBackfillBlock(props) {
 		// 那句核心承诺（票面逐字）——界在这儿：只对还没跑的工序生效。
 		createElement(
 			"p",
-			{ "data-rbb-promise": "1", style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.85 } },
+			{ "data-rbb-promise": "1", style: { margin: `${TOKENS.space[4]}px 0 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 			READER_BOUNDARY_BACKFILL_PROMISE,
 		),
 		// 补过之后的**独立**抬头记号（账在场且未撤回才出现；⛔ 与补图那句不共用）。
 		active
 			? createElement(
 					"div",
-					{ "data-rbb-note": "1", style: { marginTop: "4px", fontSize: "12px", opacity: 0.85 } },
+					{ "data-rbb-note": "1", style: { marginTop: TOKENS.space[4], fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 					READER_BOUNDARY_BACKFILL_NOTE,
 				)
 			: null,

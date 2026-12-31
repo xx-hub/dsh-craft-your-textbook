@@ -486,9 +486,8 @@ export function readStyleSampleInput(projectId, meta, kind, chapter = null) {
     selection,
     cards,
     material,
-    // 范例章 > 样例：写出来给小助手的模板与值块都点名这条优先级（票面「已知代价」）。
-    precedence: '范例章 > 样式样例 > 提示词包铁律',
+    // 按域管优先级：结构／覆盖／不变量走体式铁律＋写作规范；声音／节奏走风格线 > 样例 > 范例章。
+    precedence: '结构／覆盖／不变量：体式铁律＋写作规范；声音／节奏：风格线 > 样式样例 > 范例章（范例章只作声音参考）',
     kind,
   }
 }
-

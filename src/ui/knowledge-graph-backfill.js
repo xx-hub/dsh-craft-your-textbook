@@ -43,6 +43,7 @@
  *    `map.md` §15①）。本模块**不为它开口子**：那颗键照旧按这三条看得见，按下去由动作层如实回
  *    一句「这本书还没有可用的重点」。决定与理由写在git 历史里那一轮的 `## Answer`。
  */
+import { TOKENS } from "./tokens.js";
 import { createElement, useState } from "react";
 import { graphOfKnowledgeMap, parseKnowledgeMap } from "./machine-product-folds.js";
 import { KnowledgeGraphBlock } from "./knowledge-graph-map.js";
@@ -68,10 +69,10 @@ export const GRAPH_BACKFILL_KEY_TEXT = "补一份知识点图";
 export const GRAPH_BACKFILL_NOTE = "按已有细目＋回原文补出来的；已写／已交付的章一个字没动";
 
 /** 补完那一刻的回执：**一句人话**（⛔ 没有张数／条数／路径／指纹这些机器读数）。 */
-export const GRAPH_BACKFILL_RECEIPT = "✅ 补好了。这份图只读——看得到三态与箭头，改不了；要改前置，得重开一本书。";
+export const GRAPH_BACKFILL_RECEIPT = "补好了。这份图只读——看得到三态与箭头，改不了；要改前置，得重开一本书。";
 
 /** 没补成那一刻的回执：两件事实（没补出来 ＋ 原来那些东西没动），原因由动作层那条提示说。 */
-export const GRAPH_BACKFILL_FAILED = "⚠️ 没能补出图。原来那些东西一个字没动。";
+export const GRAPH_BACKFILL_FAILED = "没能补出图。原来那些东西一个字没动。";
 
 /** 看不见这颗键的四种处境（人读理由；判据只认这几档，⛔ 不给「随便一个字符串」留口）。 */
 export const GRAPH_BACKFILL_HIDDEN = Object.freeze({
@@ -153,22 +154,23 @@ export function KnowledgeGraphBackfillKey(props) {
 
 	return createElement(
 		"span",
-		{ style: { display: "inline-flex", alignItems: "center", gap: "8px" }, "data-kgb-key-row": "1" },
+		{ style: { display: "inline-flex", alignItems: "center", gap: TOKENS.space[8] }, "data-kgb-key-row": "1" },
 		entry.show
 			? createElement(
 					"button",
 					{
-						style: S.disabled(S.smallLink, state === "working"),
+						style: S.smallLink,
 						onClick: press,
 						disabled: state === "working",
 						"data-kgb-key": "1",
+						"data-wb": "link",
 					},
 					state === "working" ? "正在补…" : GRAPH_BACKFILL_KEY_TEXT,
 				)
 			: null,
 		receipt === null
 			? null
-			: createElement("span", { style: { fontSize: "12px", opacity: 0.85 }, "data-kgb-receipt": "1" }, receipt),
+			: createElement("span", { style: { fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong }, "data-kgb-receipt": "1" }, receipt),
 	);
 }
 
@@ -191,10 +193,10 @@ export function KnowledgeGraphBackfillBody(props) {
 	const parsed = parseKnowledgeMap(props.knowledgeMapText) ?? { kps: [], chapters: [], materials: [] };
 	return createElement(
 		"div",
-		{ style: { marginTop: "6px" }, "data-kgb-block": "1" },
+		{ style: { marginTop: TOKENS.space[6] }, "data-kgb-block": "1" },
 		createElement(
 			"div",
-			{ style: { fontSize: "12px", opacity: 0.85 }, "data-kgb-note": "1" },
+			{ style: { fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong }, "data-kgb-note": "1" },
 			GRAPH_BACKFILL_NOTE,
 		),
 		// 只读那一块照当时原样复用：`dropped` 不给（老书这条维护动作上不改前置）。

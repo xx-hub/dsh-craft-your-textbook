@@ -188,7 +188,7 @@ export const NO_BOOK_EXITS = Object.freeze([
 	}),
 	Object.freeze({
 		id: "suggest-book",
-		label: "✨ AI 建议",
+		label: "AI 建议",
 		action: "wizard-suggest",
 		why: "让 AI 先拟几个书名/目标填进表单，人再改（不建书）",
 		destructive: false,

@@ -41,9 +41,11 @@
  *   一条都不剩时才拦（那已经不是「几条」了）。
  */
 
+import { TOKENS } from "./tokens.js";
 import { createElement, useEffect, useState } from "react";
 import { defineCardView } from "./card-view.js";
 import { S } from "./styles.js";
+import { Icon } from "./icons.js";
 // 卡头行（问句一行＋事实句一行）是**共用小件**（立起来的那一件）——
 // 字号/间距/颜色只在 `card-head.js` 定义一次，本卡⛔ 不就地另写一份。
 import { CardHead, CARD_HEAD_QUESTION_STYLE } from "./card-head.js";
@@ -95,7 +97,7 @@ export const GOAL_CARD_NOTE = "这一趟是上一站拍板之后另跑的：它�
  * 0 条时的空态句（存量句的改写；去掉「盘上」这个内部词，
  * 换成「这次没从报告里读出」这个人话视角）。
  */
-export const GOAL_EMPTY_NOTE = "这次没从报告里读出学习目标——要么点下面「🔁 让 AI 重写这几条」，要么自己加一条。";
+export const GOAL_EMPTY_NOTE = "这次没从报告里读出学习目标——要么点下面「让 AI 重写这几条」，要么自己加一条。";
 
 /**
  * 粗档那一行的前缀：把**建书时用户自己写的那一句**摆在细档上方。
@@ -157,28 +159,40 @@ export function GoalsConfirmCard(props) {
 	const rows = items.map((item, index) =>
 		createElement(
 			"div",
-			{ key: `goal-${index}`, style: { display: "flex", gap: "6px", alignItems: "center", margin: "4px 0" } },
-			createElement("span", { style: { opacity: 0.6, minWidth: "18px" } }, `${index + 1}.`),
+			{ key: `goal-${index}`, style: { display: "flex", gap: TOKENS.space[6], alignItems: "center", margin: `${TOKENS.space[4]}px 0` } },
+			createElement("span", { style: { color: TOKENS.color.text.muted, minWidth: "18px" } }, `${index + 1}.`),
 			createElement("input", {
 				type: "text",
 				value: item,
 				disabled: busy,
 				"data-goal-item": String(index + 1),
-				// 置灰跟着**它自己那个** disabled 表达式走（逐字同一个 `busy`）：
-				// 与同族（`gold-table.js` 的 `S.disabled({ ...S.input, … }, busy || writing)`）同一口径。
-				style: S.disabled({ flex: "1 1 auto", minWidth: "120px", padding: "4px 6px" }, busy),
+				// 置灰由 `data-wb="input"` ＋ 共享样式表的 `[disabled]` 规则承担（ADR-0074）；
+				// 与同族（`gold-table.js` 的输入框）同一口径。
+				// 品牌表面与边框走共享 `S.input`（卡内取 `surface.canvas`、`border.control`）。
+				style: {
+					...S.input,
+					width: "auto",
+					flex: "1 1 auto",
+					minWidth: "120px",
+					margin: 0,
+					padding: `${TOKENS.space[4]}px ${TOKENS.space[6]}px`,
+				},
 				onChange: (event) => setAt(index, event.target.value),
+				"aria-invalid": undefined,
+				"data-wb": "input",
 			}),
 			createElement(
 				"button",
 				{
 					type: "button",
-					style: S.disabled({ ...S.smallLink, textDecoration: "none" }, busy),
+					style: { ...S.smallLink, textDecoration: "none" },
 					disabled: busy,
 					"data-goal-remove": String(index + 1),
 					onClick: () => removeAt(index),
+					"data-wb": "link",
 				},
-				"🗑 删掉这条",
+				createElement(Icon, { name: "trash", style: { marginRight: TOKENS.space[4] } }),
+				"删掉这条",
 			),
 		),
 	);
@@ -204,34 +218,34 @@ export function GoalsConfirmCard(props) {
 		// ── 说明句（存量句 − 机器路径半句）────────────────────────────────────────────────
 		createElement(
 			"p",
-			{ style: { margin: "6px 0", fontSize: "12px", opacity: 0.8 } },
+			{ style: { margin: `${TOKENS.space[6]}px 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 			GOAL_CARD_NOTE,
 		),
 		// ── 首屏必须看见的那一块：那几条（逐条可改／删／加）────────────────────────────────
 		docText === null
-			? createElement("p", { style: { margin: "6px 0", opacity: 0.8 } }, "正在读那几条目标……")
+			? createElement("p", { style: { margin: `${TOKENS.space[6]}px 0`, opacity: TOKENS.opacity.strong } }, "正在读那几条目标……")
 			: createElement(
 					"div",
-					{ style: { ...S.card, marginBottom: "10px" }, "data-goal-items": "1" },
+					{ style: { ...S.subCard, marginBottom: TOKENS.space[10] }, "data-goal-items": "1" },
 					// ── 粗档：用户建书时自己写的那一句 ─────────────
 					// 有值才出（⛔ 不印「（没有）」占位）；它是**同一件事的粗档**，不是第二份依据——
 					// 依据永远是下面那 3–5 条（`GLOSSARY.md` 的「应用目标」词条）。
 					typeof meta?.goal === "string" && meta.goal.trim() !== ""
 						? createElement(
 								"p",
-								{ style: { margin: "0 0 8px", fontSize: "12px", opacity: 0.75 }, "data-goal-coarse": "1" },
+								{ style: { margin: `0 0 ${TOKENS.space[8]}px`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted }, "data-goal-coarse": "1" },
 								`${GOAL_COARSE_PREFIX}「${meta.goal.trim()}」`,
 							)
 						: null,
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 						`学完要能做到什么（${cleaned.length} 条）——逐条可改、可删，也可以自己加一条：`,
 					),
 					rows.length === 0
 						? createElement(
 								"p",
-								{ style: { margin: "4px 0", color: "var(--dsw-alias-state-error-primary)" } },
+								{ style: { margin: `${TOKENS.space[4]}px 0`, color: "var(--wb-color-error)" } },
 								GOAL_EMPTY_NOTE,
 							)
 						: rows,
@@ -239,12 +253,14 @@ export function GoalsConfirmCard(props) {
 						"button",
 						{
 							type: "button",
-							style: S.disabled({ ...S.smallLink, textDecoration: "none" }, busy),
+							style: { ...S.smallLink, textDecoration: "none" },
 							disabled: busy,
 							"data-goal-add": "1",
 							onClick: addOne,
+							"data-wb": "link",
 						},
-						"➕ 加一条",
+						createElement(Icon, { name: "plus", style: { marginRight: TOKENS.space[4] } }),
+						"加一条",
 					),
 				),
 		// ── 两颗键（整批一次过；卡底）────────────────────────────────────────────────────
@@ -252,28 +268,30 @@ export function GoalsConfirmCard(props) {
 		// 契约里的 `GOAL_CONFIRM_PASS_EFFECT` 文本保留、只是不再由本卡渲染——⛔ 别搬回来。
 		createElement(
 			"div",
-			{ style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+			{ style: { display: "flex", gap: TOKENS.space[8], flexWrap: "wrap" } },
 			createElement(
 				"button",
 				{
-					style: S.disabled(S.bigBtn(true), busy || cleaned.length === 0),
+					style: S.bigBtn(true),
 					disabled: busy || cleaned.length === 0,
 					"data-goal-accept": "1",
 					onClick: () => onDecide(true, cleaned, ""),
+					"data-wb": "btn-primary",
 				},
 				GOAL_CONFIRM_ACCEPT_LABEL,
 			),
 			createElement(
 				"button",
 				{
-					style: S.disabled({
+					style: {
 						...S.bigBtn(true),
 						background: "transparent",
-						color: "var(--dsw-alias-state-error-primary)",
-					}, busy),
+						color: "var(--wb-color-error)",
+					},
 					disabled: busy,
 					"data-goal-rewrite": "1",
 					onClick: () => setRewriting(true),
+					"data-wb": "btn-secondary",
 				},
 				GOAL_CONFIRM_REWRITE_LABEL,
 			),
@@ -284,37 +302,44 @@ export function GoalsConfirmCard(props) {
 					"div",
 					{
 						style: {
-							marginTop: "10px",
-							borderTop: "1px dashed var(--dsw-alias-border-l2)",
-							paddingTop: "8px",
+							marginTop: TOKENS.space[10],
+							borderTop: "1px dashed var(--wb-color-border-hairline)",
+							paddingTop: TOKENS.space[8],
 						},
 						"data-goal-rewrite-note": "1",
 					},
-					createElement("p", { style: { margin: "0 0 6px", fontWeight: 600 } }, GOAL_REWRITE_EFFECT),
+					createElement("p", { style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } }, GOAL_REWRITE_EFFECT),
 					createElement("input", {
 						type: "text",
 						value: note,
 						disabled: busy,
 						// 同一口径：这一处的置灰是它自己那个 `busy` 的函数。
-						style: S.disabled({ width: "100%", padding: "4px 6px" }, busy),
+						style: {
+							...S.input,
+							margin: 0,
+							padding: `${TOKENS.space[4]}px ${TOKENS.space[6]}px`,
+						},
 						onChange: (event) => setNote(event.target.value),
+						"aria-invalid": undefined,
+						"data-wb": "input",
 					}),
 					createElement(
 						"div",
-						{ style: { display: "flex", gap: "8px", marginTop: "6px" } },
+						{ style: { display: "flex", gap: TOKENS.space[8], marginTop: TOKENS.space[6] } },
 						createElement(
 							"button",
 							{
-								style: S.disabled(S.bigBtn(true), busy),
+								style: S.bigBtn(true),
 								disabled: busy,
 								"data-goal-rewrite-send": "1",
 								onClick: () => onDecide(false, cleaned, note.trim()),
+								"data-wb": "btn-primary",
 							},
 							"就这么重写",
 						),
 						createElement(
 							"button",
-							{ style: S.disabled({ ...S.smallLink, textDecoration: "none" }, busy), disabled: busy, onClick: () => setRewriting(false) },
+							{ style: { ...S.smallLink, textDecoration: "none" }, disabled: busy, onClick: () => setRewriting(false), "data-wb": "link" },
 							"取消",
 						),
 					),

@@ -59,8 +59,48 @@ const VERDICT_RE = /结论\s*[:：]\s*(通过|不通过)/
 /** 判「通过」那一支的交代句：**无问题也要写它**，否则「没交代」与「交代了没问题」在盘上长得一样。 */
 export const CROSS_AUDIT_PASS_MARK = '已核，未见'
 
-/** 点名条目：每条一行列表项（`- …` / `* …` / `+ …`）。 */
-const BULLET_RE = /^[ \t]*[-*+][ \t]+\S/
+/** 点名条目：每条一行列表项（`- …` / `* …` / `+ …`）；捕获条目正文（`checking-liveness/02` 也读它）。 */
+const BULLET_RE = /^[ \t]*[-*+][ \t]+(\S.*?)\s*$/
+
+/**
+ * 跨章审计报告里**「结论：不通过」小节**的点名条目（检查期全量发现映射进义务集 O 的读侧，
+ * `checking-liveness/02`）。
+ *
+ * 只读现有报告形状：小标题分节、节内一行 `结论：通过／不通过`、不通过时逐条列表项。
+ * ⛔ 不新增报告格式、不判结论对错；级别解析交给 `finalAuditItemSeverityOf`（同一份 P0/P1/P2 枚举，
+ * 缺级别／未知级别按阻断）。
+ *
+ * @param {string} reportText `工作区/audit-cross.md` 全文
+ * @returns {{text: string}[]} 每个不通过小节里的条目（保持原顺序；去首尾空白）
+ */
+export function crossAuditFindingItemsOf(reportText) {
+  const lines = String(reportText ?? '').split(/\r?\n/)
+  const headings = []
+  for (const [index, line] of lines.entries()) {
+    const m = HEADING_RE.exec(line)
+    if (m !== null) headings.push({ level: m[1].length, index })
+  }
+  const items = []
+  const sections = []
+  if (headings.length === 0) {
+    sections.push({ body: lines })
+  } else {
+    for (const head of headings) {
+      const end = headings.find((h) => h.index > head.index && h.level <= head.level)?.index ?? lines.length
+      sections.push({ body: lines.slice(head.index + 1, end) })
+    }
+  }
+  for (const section of sections) {
+    const verdict = section.body.map((line) => VERDICT_RE.exec(line)).find((m) => m !== null)
+    if (verdict === undefined || verdict[1] !== '不通过') continue
+    for (const line of section.body) {
+      const m = BULLET_RE.exec(line)
+      if (m === null) continue
+      items.push({ text: m[1] })
+    }
+  }
+  return items
+}
 
 /**
  * 审计报告的落盘件（书夹相对路径）。

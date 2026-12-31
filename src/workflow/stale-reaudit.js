@@ -65,7 +65,7 @@
  */
 import { existsSync } from 'node:fs'
 
-import { appendEvent, chapterHasSubmitEvent, readEvents, readMeta, updateMeta } from './engine.js'
+import { appendEvent, chapterHasSubmitEvent, readEvents, readMeta, updateMeta, waived } from './engine.js'
 import { chapterArtifacts } from './engine/paths.js'
 import { chapterAuditReading } from './engine/stage-facts.js'
 import { isPlainObject } from '../plain-object.js'
@@ -77,6 +77,7 @@ import {
   auditRoundLimitOf,
 } from './chapter-audit-rounds.js'
 import { actChapters } from './actions/chapters.js'
+import { checkingDiscoveryProgress, checkingPeriodIsActive, syncCheckingState } from './checking-readings.js'
 
 /** `meta` 上「机器正在重审/已判不可重审」那一格——键的单一出处是 `chapter-audit-rounds.js`（写读两侧都 import 它）。 */
 export { STALE_REAUDIT_META_KEY }
@@ -95,9 +96,21 @@ const IN_FLIGHT_TTL_MS = 45 * 60 * 1000
 /** 「这一章不能重审」那句人话的重印间隔（不许每轮状态机都往账本里灌一遍）。 */
 const HOLD_HINT_TTL_MS = 6 * 60 * 60 * 1000
 
+/** 「检查记录变旧」那条人读账的去重指纹表（机器内务；只记过哪一份正文＋哪一次检查已经说过）。 */
+const STALE_FRESHNESS_NOTICE_KEY = 'auditStaleNotices'
+
 /** 机器派单时给审计员的那一句叮嘱（会逐字进派单的 `note` 槽）。 */
 const MACHINE_NOTE = '这一路由机器自动派：本章正文在上一轮检查之后又改过（那份检查记录审的是旧稿），'
   + '所以按「检查记录不比正文旧」这条判据重审一遍当前正文。按模板从零判，⛔ 不要沿用上一轮的结论。'
+
+/** 发现轮双审的派单叮嘱（检查期进入后每章当前稿两次独立审计；只走既有 `agent-assign(audit)`）。 */
+const MACHINE_DISCOVERY_NOTE = '这一路由机器自动派：这是进入检查期后的**全量发现轮**（每章当前稿两次独立审计之一）。'
+  + '只按当前这份正文判；两路各自独立，另一路看不到你的报告。按模板从零判，写完落你自己的审计报告文件。'
+
+/** 冻结后复核轮的派单叮嘱（只核 O 仍 open、O 里 fixed/accepted-risk 的回归、本轮改动处；新发现只进附录）。 */
+const MACHINE_REVIEW_NOTE = '这一路由机器自动派：本章正文在上一轮检查之后又改过，这是检查期冻结后的**复核轮**。'
+  + '先核 O 里仍 open 的条目、O 里 fixed/accepted-risk 的回归、以及本轮改动处；新捞出的问题照常写进报告，'
+  + '机器按 key 是否在 O 归类（不在 O 的只进附录、不拦这一期）。按模板从零判，⛔ 不要沿用上一轮的结论。'
 
 /** 读那一格（没有／形状坏 ⇒ `{}`）。 */
 function marksOf(meta) {
@@ -146,6 +159,10 @@ export function staleChapterCandidates(projectId, meta) {
       again: followUp.again,
       regressions: followUp.regressions.length,
       newBlocking: followUp.newBlocking.length,
+      // 上一次检查的时刻与轮次（《过程记录》里那句「上次检查在什么时候」从这里取）。
+      auditedModifiedAt: Number.isFinite(reading.auditedModifiedAt) ? reading.auditedModifiedAt : null,
+      productModifiedAt: Number.isFinite(reading.productModifiedAt) ? reading.productModifiedAt : null,
+      lastRound: Number.isSafeInteger(reading.ledger?.currentRound) ? reading.ledger.currentRound : null,
     })
   }
   return { candidates, unreadable }
@@ -175,7 +192,7 @@ export function staleChapterCandidates(projectId, meta) {
  */
 export function staleReauditPlan(projectId, meta) {
   const plan = {
-    candidates: [], unreadable: [], dispatchable: [], held: [], queued: [], skipped: [], limit: null,
+    candidates: [], unreadable: [], dispatchable: [], held: [], queued: [], skipped: [], limit: null, stale: [],
   }
   if (meta === null || meta === undefined) return plan
   // 演示通道不派真小助手（与 `agent-assign` 的既有边界同一条）；交付过的书不再动。
@@ -199,6 +216,14 @@ export function staleReauditPlan(projectId, meta) {
   const now = Date.now()
   for (const candidate of candidates) {
     const { n } = candidate
+    if (candidate.reason === 'stale') {
+      plan.stale.push({
+        n,
+        lastAt: candidate.auditedModifiedAt ?? null,
+        lastRound: candidate.lastRound ?? null,
+        fingerprint: freshnessFingerprintOf(candidate),
+      })
+    }
     // ── 单元资格 ①：只收**交过工**的章（还在写的章不抢正文；⛔ 不是「看阶段」的第二条路）──
     if (chapterHasSubmitEvent(projectId, n, meta, events) !== true) {
       plan.skipped.push({ n, reason: 'not-submitted' })
@@ -215,7 +240,13 @@ export function staleReauditPlan(projectId, meta) {
     const round = cycle.nextCycleRound
     const verdict = auditDispatchRoundVerdict({ round, limit: cycle.limit })
     if (verdict.refuse) {
-      plan.held.push({ n, round, reason: verdict.reason })
+      plan.held.push({
+        n,
+        round,
+        reason: verdict.reason,
+        lastAt: candidate.auditedModifiedAt ?? null,
+        lastRound: candidate.lastRound ?? null,
+      })
       continue
     }
     // ── 单元资格 ②：上一轮**没过**时，只认「回归」与「新增阻断级」（{@link auditFollowUpVerdict}）──
@@ -225,16 +256,35 @@ export function staleReauditPlan(projectId, meta) {
       plan.skipped.push({ n, reason: 'no-new' })
       continue
     }
-    plan.dispatchable.push({ n, round, reason: candidate.reason })
+    plan.dispatchable.push({
+      n,
+      round,
+      reason: candidate.reason,
+      lastAt: candidate.auditedModifiedAt ?? null,
+      lastRound: candidate.lastRound ?? null,
+    })
   }
   return plan
 }
 
+function timeText(at) {
+  return Number.isFinite(at) ? new Date(at).toLocaleString('zh-CN', { hour12: false }) : '时间读不出'
+}
+
+function roundText(round) {
+  return Number.isSafeInteger(round) ? ` 第 ${round} 轮` : ''
+}
+
+/** 这条新鲜度账的指纹（同一份正文＋同一次检查只记一次；变了才再记）。 */
+function freshnessFingerprintOf(candidate) {
+  return `${candidate.auditedModifiedAt ?? ''}|${candidate.productModifiedAt ?? ''}`
+}
+
 /** 派单那一句人话（账本 hint 与回包共用同一句，⛔ 不各写一份说法）。 */
-function dispatchedTextOf({ n, round, limit, reason }) {
+function dispatchedTextOf({ n, round, limit, reason, lastAt = null, lastRound = null }) {
   const why = reason === 'missing'
     ? '这一章还没有检查记录'
-    : '这一章的正文在检查之后又改过（那份检查记录审的是旧稿）'
+    : `这一章的正文在检查之后又改过（那份检查记录审的是旧稿；上次检查在 ${timeText(lastAt)}${roundText(lastRound)}）`
   return `🤖 机器自己重审：第 ${n} 章${why} ⇒ 已派章级审计本循环第 ${round} 轮（上限 ${limit}）。`
     + '这一条不需要谁点豁免：审计交回后机器账自动刷新，闸门读数跟着变绿。'
 }
@@ -244,8 +294,9 @@ function dispatchedTextOf({ n, round, limit, reason }) {
  *
  * @param {{n: number, round: number, limit: number, reason: string}} input
  */
-function holdTextOf({ n, round, limit, reason }) {
-  return `⏹ 第 ${n} 章正文在检查之后又改过，但章级审计本循环已用满 ${limit} 轮（这次要开的是本循环第 ${round} 轮）：`
+function holdTextOf({ n, round, limit, reason, lastAt = null, lastRound = null }) {
+  return `⏹ 第 ${n} 章正文在检查之后又改过（上次检查在 ${timeText(lastAt)}${roundText(lastRound)}），`
+    + `但章级审计本循环已用满 ${limit} 轮（这次要开的是本循环第 ${round} 轮）：`
     + `${reason}。这一章**不会自己变新鲜**——按既有口径停在站 10 等人处置：`
     + '要么把本书的 `auditRoundsMax` 调高之后重审，要么人工处置这一章；⛔ 不拿豁免或改 `passed` 代替重审。'
 }
@@ -257,6 +308,26 @@ function holdTextOf({ n, round, limit, reason }) {
  *
  * @returns {Promise<{ok: boolean, round: number, error?: string, concurrency?: boolean}>}
  */
+async function requestAuditAssignment(ctx, projectId, sessionId, n, note) {
+  let reply
+  try {
+    reply = await actChapters({
+      ctx, action: 'agent-assign', sessionId, project: projectId,
+      body: { dispatchKind: 'audit', chapter: n, note },
+      // 机器自己发起的动作（账本那一笔 `by` 是 `machine`，⛔ 不冒充主笔派的）。
+      machine: true,
+    })
+  } catch (error) {
+    return { ok: false, error: String(error instanceof Error ? error.message : error) }
+  }
+  if (reply === undefined || reply === null) return { ok: false, error: '动作层没有回包' }
+  if (reply.status !== 200) {
+    const message = String(reply.json?.error ?? '')
+    return { ok: false, error: message, concurrency: /并发上限/.test(message) }
+  }
+  return { ok: true }
+}
+
 async function dispatchOne(ctx, projectId, meta, n, trigger) {
   // 标记与 hint 上的轮次都取**本循环**的下一轮（commit d55e1fdc；这一生第几轮归快照文件名）。
   const round = auditCycleReading(projectId, n, meta).nextCycleRound
@@ -267,23 +338,80 @@ async function dispatchOne(ctx, projectId, meta, n, trigger) {
     const marks = marksOf(state)
     state[STALE_REAUDIT_META_KEY] = { ...marks, [String(n)]: { at: Date.now(), round, trigger: trigger.kind } }
   })
-  let reply
-  try {
-    reply = await actChapters({
-      ctx, action: 'agent-assign', sessionId, project: projectId,
-      body: { dispatchKind: 'audit', chapter: n, note: MACHINE_NOTE },
-      // 机器自己发起的动作（账本那一笔 `by` 是 `machine`，⛔ 不冒充主笔派的）。
-      machine: true,
-    })
-  } catch (error) {
-    return { ok: false, round, error: String(error instanceof Error ? error.message : error) }
-  }
-  if (reply === undefined || reply === null) return { ok: false, round, error: '动作层没有回包' }
-  if (reply.status !== 200) {
-    const message = String(reply.json?.error ?? '')
-    return { ok: false, round, error: message, concurrency: /并发上限/.test(message) }
-  }
+  const note = meta?.checkingState?.status === 'verifying' ? MACHINE_REVIEW_NOTE : MACHINE_NOTE
+  const attempted = await requestAuditAssignment(ctx, projectId, sessionId, n, note)
+  if (attempted.ok !== true) return { ...attempted, round }
   return { ok: true, round }
+}
+
+/**
+ * 发现轮的一路派单：只走既有 `agent-assign(dispatchKind='audit')`，由动作层记 `discovery.rounds`
+ * 与分配独立报告文件；不写 `staleReaudit` 标记（那一格是复核轮「谁让它变新鲜」的账）。
+ */
+async function dispatchDiscoveryOne(ctx, projectId, n) {
+  const meta = readMeta(projectId)
+  const sessionId = typeof meta?.session === 'string' ? meta.session : ''
+  if (sessionId === '') return { ok: false, error: '这本书没有记下会话 id' }
+  return requestAuditAssignment(ctx, projectId, sessionId, n, MACHINE_DISCOVERY_NOTE)
+}
+
+/**
+ * 检查期发现双审的派发（与 `reauditStaleChapters` 同一个节拍）。
+ * 每章当前稿要两个发现轮：同一章的两路在任一路结算前一起派出（槽不够就整章等下一趟），
+ * 这样两路各自占一个普通章审计轮号、各写自己的报告文件。
+ */
+async function dispatchDiscoveryRounds(ctx, projectId, meta, trigger) {
+  const summary = {
+    dispatched: [], held: [], queued: [], skipped: [], refused: [], unreadable: [], candidates: [],
+  }
+  // 演示书由调用方的 `checkingPeriodIsActive` 排除（这里不再重复一条 demo 守卫）。
+  if (meta === null || meta === undefined || meta.status === 'delivered') return summary
+  if (meta.pause !== null && meta.pause !== undefined) return summary
+  if (waived(projectId, 'audit-skip')) return summary
+  const progress = checkingDiscoveryProgress(projectId, meta)
+  try { auditRoundLimitOf(meta) } catch { return summary }
+  const chapterNumbers = Object.keys(progress.chapters).map((key) => Number(key)).sort((a, b) => a - b)
+  summary.candidates = chapterNumbers.filter((n) => {
+    const info = progress.chapters[String(n)]
+    return info !== undefined && info.valid.length + info.pending.length < 2
+  })
+  const inFlight = Object.values(progress.chapters)
+    .reduce((total, info) => total + (Array.isArray(info?.pending) ? info.pending.length : 0), 0)
+  let slots = Math.max(0, MAX_REAUDIT_IN_FLIGHT - inFlight)
+  for (const n of summary.candidates) {
+    const info = progress.chapters[String(n)]
+    if (info === undefined || info.currentRevision === null) {
+      summary.unreadable.push(n)
+      continue
+    }
+    const need = Math.max(0, 2 - (info.valid.length + info.pending.length))
+    if (need === 0) continue
+    // 两路都要派时少一个槽都不起：两路必须在任一路结算前都派出。
+    if (slots < need) {
+      summary.queued.push(n)
+      continue
+    }
+    const cycle = auditCycleReading(projectId, n, meta)
+    const verdict = auditDispatchRoundVerdict({ round: cycle.nextCycleRound, limit: cycle.limit })
+    if (verdict.refuse) {
+      summary.held.push({ n, round: cycle.nextCycleRound, reason: verdict.reason, lastAt: null, lastRound: null })
+      continue
+    }
+    for (let index = 0; index < need; index += 1) {
+      const attempted = await dispatchDiscoveryOne(ctx, projectId, n, trigger)
+      if (attempted.ok !== true) {
+        summary.refused.push({ n, error: String(attempted.error ?? '派单被拒') })
+        break
+      }
+      slots -= 1
+      const rounds = readMeta(projectId)?.checkingState?.discovery?.rounds?.[String(n)]
+      const round = Array.isArray(rounds) && Number.isSafeInteger(rounds[rounds.length - 1])
+        ? rounds[rounds.length - 1]
+        : null
+      summary.dispatched.push({ n, round })
+    }
+  }
+  return summary
 }
 
 /**
@@ -301,16 +429,43 @@ async function dispatchOne(ctx, projectId, meta, n, trigger) {
  */
 export async function reauditStaleChapters(ctx, projectId, { meta = null, trigger = { kind: 'unknown' } } = {}) {
   const summary = { dispatched: [], held: [], queued: [], skipped: [], refused: [], unreadable: [], candidates: [] }
-  const current = meta ?? readMeta(projectId)
+  let current = meta ?? readMeta(projectId)
+  // 检查期：先同步发现（到齐就冻结）；还在发现期时用同一个节拍派发现轮双审。
+  try { syncCheckingState(projectId, { meta: current }) } catch { /* 检查期同步是内务 */ }
+  current = readMeta(projectId) ?? current
+  if (current?.checkingState && checkingPeriodIsActive(current) && current.checkingState.status === 'discovering') {
+    return await dispatchDiscoveryRounds(ctx, projectId, current, trigger)
+  }
   const plan = staleReauditPlan(projectId, current)
   summary.candidates = plan.candidates
   summary.unreadable = plan.unreadable
   summary.queued = [...plan.queued]
   summary.skipped = [...plan.skipped]
-  if (plan.limit === null) return summary
-  const limit = plan.limit
   const marks = marksOf(current)
   const now = Date.now()
+  // 「检查记录变旧」本身留一条《过程记录》可读的账：哪章、上次检查在什么时候／哪一轮、
+  // 当前正文还没被检查、要重审过才算检查通过。同一份正文＋同一次检查只记一次。
+  const notices = isPlainObject(current?.[STALE_FRESHNESS_NOTICE_KEY]) ? { ...current[STALE_FRESHNESS_NOTICE_KEY] } : {}
+  let noticeChanged = false
+  for (const stale of plan.stale) {
+    const key = String(stale.n)
+    if (notices[key] === stale.fingerprint) continue
+    notices[key] = stale.fingerprint
+    noticeChanged = true
+    appendEvent(projectId, 'textbook/hint', {
+      // 检查记录变旧那一刻的人读账（补在《过程记录》里；⛔ 不是上屏句——界面不再印这些）。
+      text: `🕘 第 ${stale.n} 章正文在检查之后又改过：上次检查在 ${timeText(stale.lastAt)}${roundText(stale.lastRound)}，`
+        + '当前正文还没被检查；要重审过才算检查通过。',
+      auditStale: { chapter: stale.n, lastCheckedAt: stale.lastAt, lastRound: stale.lastRound },
+    })
+  }
+  if (noticeChanged) {
+    updateMeta(projectId, (state) => {
+      state[STALE_FRESHNESS_NOTICE_KEY] = notices
+    })
+  }
+  if (plan.limit === null) return summary
+  const limit = plan.limit
   // 发车节奏：减去「已经在飞」的那几路（本模块自己的标记）。
   const inFlight = Object.entries(marks)
     .filter(([, mark]) => mark?.blocked === undefined && now - markAtOf(mark) < IN_FLIGHT_TTL_MS)
@@ -328,7 +483,14 @@ export async function reauditStaleChapters(ctx, projectId, { meta = null, trigge
       }
     })
     appendEvent(projectId, 'textbook/hint', {
-      text: holdTextOf({ n: hold.n, round: hold.round, limit, reason: hold.reason }),
+      text: holdTextOf({
+        n: hold.n,
+        round: hold.round,
+        limit,
+        reason: hold.reason,
+        lastAt: hold.lastAt ?? null,
+        lastRound: hold.lastRound ?? null,
+      }),
       staleReaudit: { chapter: hold.n, round: hold.round, limit, held: true, reason: hold.reason },
     })
   }
@@ -356,7 +518,14 @@ export async function reauditStaleChapters(ctx, projectId, { meta = null, trigge
     slots -= 1
     summary.dispatched.push({ n: candidate.n, round: attempted.round })
     appendEvent(projectId, 'textbook/hint', {
-      text: dispatchedTextOf({ n: candidate.n, round: attempted.round, limit, reason: candidate.reason }),
+      text: dispatchedTextOf({
+        n: candidate.n,
+        round: attempted.round,
+        limit,
+        reason: candidate.reason,
+        lastAt: candidate.lastAt ?? null,
+        lastRound: candidate.lastRound ?? null,
+      }),
       staleReaudit: { chapter: candidate.n, round: attempted.round, limit, by: 'machine', trigger: trigger.kind },
     })
   }

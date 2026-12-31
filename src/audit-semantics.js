@@ -193,7 +193,10 @@ function auditIssueProblems(audit, scope = 'chapter') {
  * @returns {{errors_open: number, warnings_open: number, prompts_open: number, fixed: number, accepted: number}}
  */
 function auditReadings(audit, scope = 'chapter') {
-  const issues = auditIssuesOf(audit).filter((issue) => isPlainObject(issue) && auditScopeOf(issue) === scope)
+  // `appendix: true`（检查期冻结后的新发现，见 `checking-liveness/02`）留在账本与报告里，
+  // 但不进阻断计数：它不拦这一期、不参与成功终态。缺省／false 与旧书一字不变。
+  const issues = auditIssuesOf(audit)
+    .filter((issue) => isPlainObject(issue) && auditScopeOf(issue) === scope && issue.appendix !== true)
   const count = (level, status) => issues.filter((issue) => issue?.level === level && issue?.status === status).length
   return {
     errors_open: count('错误', 'open'),
@@ -212,7 +215,8 @@ export function readingsLine(readings) {
 /** 账本里这一层的 open 条目（坏 status 按 open 记：不知道修没修 ⇒ 未处置）。 */
 function ledgerOpenIssues(ledger, scope) {
   const entries = Array.isArray(ledger?.issues) ? ledger.issues : []
-  return entries.filter((entry) => entry?.scope !== 'book' === (scope === 'chapter')
+  return entries.filter((entry) => entry?.appendix !== true
+    && entry?.scope !== 'book' === (scope === 'chapter')
     && (AUDIT_STATUSES.includes(entry?.status) ? entry.status : 'open') === 'open')
 }
 
@@ -273,7 +277,9 @@ function reportOnlyOpenCount(reportIssues, ledgerOpen) {
  *   `declaredPassed` 只是审计员自报值的回显。
  */
 export function auditVerdict(audit, { ledger = null, scope = 'chapter' } = {}) {
-  const issues = auditIssuesOf(audit).filter((issue) => isPlainObject(issue) && auditScopeOf(issue) === scope)
+  // 报告里被标成 `appendix: true` 的新发现同样不进阻断计数（账本那条在 `ledgerOpenIssues` 排掉）。
+  const issues = auditIssuesOf(audit)
+    .filter((issue) => isPlainObject(issue) && auditScopeOf(issue) === scope && issue.appendix !== true)
   const problems = auditIssueProblems(audit, scope)
   const readings = auditReadings(audit, scope)
   const declaredPassed = audit?.passed === true ? true : (audit?.passed === false ? false : null)

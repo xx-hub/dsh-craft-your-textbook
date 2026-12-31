@@ -10,6 +10,7 @@
 import {
   GATE_LABELS,
   PROJECT_ID_RE,
+  BriefAssemblyError,
   appendEvent,
   appendHumanActionEvent,
   assertSessionOwned,
@@ -132,6 +133,14 @@ import { createAfkTakeover, afkQuestionSkip } from './workflow/afk-takeover.js'
 import { setStaleReauditHook } from './workflow/engine.js'
 import { reauditStaleChapters, staleReauditPlan } from './workflow/stale-reaudit.js'
 import { runAction } from './workflow/action-runner.js'
+import {
+  IDEMPOTENCY_CODES,
+  beginIdempotency,
+  completeIdempotency,
+  resolveIdempotencyKey,
+  withoutIdempotencyKey,
+} from './workflow/idempotency.js'
+import { routeOf } from './workflow/route-default.js'
 import { bookShapeReport, refreshArtifactRegistry } from './workflow/book-shape.js'
 // 分片落齐后由机器自己拼章——动作漏斗是「主笔动这本书」的**唯一入口**，
 // 在这里对账一次，改稿小助手（不经 `agent-assign`）改过分片之后的那次重拼也接得住。
@@ -139,6 +148,8 @@ import { reconcileReadyChapters } from './workflow/chapter-auto-assemble.js'
 // 交付四数的唯一函数：`/textbook/events` 的 `meta.delivery` 由它现算（交付卡读这一格；
 // ⚠️ `workbench_status` 读的也是同一格，⛔ 界面不自己再算一份）。
 import { deliveryReadings } from './workflow/delivery-readings.js'
+// 检查期读数（`checking-liveness/01`）：唯一出口，随书级 payload 的 `meta.checking` 下发。
+import { checkingReadings } from './workflow/checking-readings.js'
 import { readFileSync, readdirSync, writeFileSync, existsSync, statSync, mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve, basename } from 'node:path'
 import { isWithin } from './path-guard.js'
@@ -173,10 +184,22 @@ import {
 // `/textbook/events` 的 `knowledgeMap` 原文与 `exploreSummary` 三格出自**同一次**读。
 // ⛔ 本文件不再自己 `readFileSync ＋ JSON.parse` 那份件（第六份手搓读盘）。
 import { readMergedMap } from './workflow/knowledge-graph-build.js'
+// 文海拾贝选材轴的界面投影（ADR-0070 决策 2／4／8）：`工作区/选材.json` 经读侧单点读出来、
+// 用同一份校验判据过一遍才随 `meta.selectionRecord` 下发；界面只按它渲染图层，不另读盘。
+import { readSelectionRecord } from './workflow/selection-record.js'
+import { selectionRecordProblems } from './workflow/selection-axis.js'
+// 写章途中中断通道：装配期绑清扫配置、挂 session/event 观察者与周期清扫，启动恢复时推进一次。
+import { activeChapterDispatches, bindMidrunConfig, observeMidrunSessionEvent, sweepMidrun } from './workflow/midrun-channel.js'
+// AFK 末轮未动作再叫醒：观察主会话的 user/message（派单）／tool/call（动手）／turn/end。
+import { observeAfkNoActionTurnEnd } from './workflow/afk-stop.js'
 // 站 7／10 的只读摘要把组合翻成人话（纯投影，零 I/O）。
 import { compositionSummaryView } from './workflow/composition-view.js'
 import { isPlainObject } from './plain-object.js'
-import { MAX_UPLOAD_BYTES, uploadTooLargeMessage, MACHINE_PRODUCT_NO_TEXT_MESSAGE, productOpenMode, artifactKind, SEGMENT_PHASE, countHanzi, contextOccupancyPercent, convertedState, MATERIAL_INTAKE, judgeMaterialFileIntake, isDirectTextMaterial, chapterRel, outlineRel, auditRel, auditName, KNOWLEDGE_MAP_EXCLUSIONS_FILE_NAME, READER_QUESTIONNAIRE_RETURNED_FILE_NAME, posixSlashes, BOARD_IDENTITY_REL, DELIVERABLE_DIR_NAME, deliverableChapterNo, isProductFamilyRel, sameArtifactRel, DETAIL_DIR_NAME, DETAIL_DIR_REL } from './domain-rules.js'
+import { MAX_UPLOAD_BYTES, uploadTooLargeMessage, MACHINE_PRODUCT_NO_TEXT_MESSAGE, productOpenMode, artifactKind, SEGMENT_PHASE, countHanzi, contextOccupancyPercent, convertedState, MATERIAL_INTAKE, judgeMaterialFileIntake, materialExtensionOf, DIRECT_TEXT_FORMATS, LOCAL_CONVERT_FORMATS, chapterRel, outlineRel, auditRel, auditName, KNOWLEDGE_MAP_EXCLUSIONS_FILE_NAME, READER_QUESTIONNAIRE_RETURNED_FILE_NAME, posixSlashes, BOARD_IDENTITY_REL, DELIVERABLE_DIR_NAME, deliverableChapterNo, isProductFamilyRel, sameArtifactRel, DETAIL_DIR_NAME, DETAIL_DIR_REL } from './domain-rules.js'
+import { ownUnavailableProjects, selectableProjects } from './project-list-view.js'
+// 归属失败的机器码（与 `assertSessionOwned` 抛出的那一份同源）。
+import { OWNERSHIP_FAILURE_CODES } from './workflow/engine/store.js'
+
 // 站 3 正文（`工作区/目标-vM.md`）那一族的唯一判据：与 `productOpenMode`／`view-rules.nameForRel`
 // 同一份形状，⛔ 不在这里手抄 `目标-v\d+`（见 `goal-doc-format.js` 文件头）。
 import { isGoalDocRel } from './goal-doc-format.js'
@@ -184,6 +207,10 @@ import { isGoalDocRel } from './goal-doc-format.js'
 // 工具的请求因此不必出进程、也就不经过 0.2.2 起默认 `required` 的 HTTP 认证围栏。
 import { createInProcessTransport } from './in-process-transport.js'
 
+// 图片提示要认「Markdown 直读」与「HTML 本地格式」两族；族词从表里派生（照 AUTO_SPLIT_FAMILY
+// 的先例），改一次措辞不会让判据静默失灵。
+const MARKDOWN_DIRECT_FAMILY = DIRECT_TEXT_FORMATS.find((one) => one.ext === 'md')?.family ?? ''
+const HTML_LOCAL_FAMILY = LOCAL_CONVERT_FORMATS.find((one) => one.ext === 'html')?.family ?? ''
 
 export const name = 'textbook-workflow'
 
@@ -213,7 +240,7 @@ const SESSION_ID_RE = /^[A-Za-z0-9._-]{1,128}$/
  * **搬动的机械条件正是那 43 个调用点都在这里**——若哪天某个动作族开始直接用它，得先想清楚那是
  * 「不经 HTTP 的领域路径」（该自己 flush，不该用这个）还是「又多了一个 HTTP adapter」。
  */
-function sendJson(res, status, value) {
+function sendJson(res, status, value, headers = {}) {
   // 元数据批量落盘边界：任何 HTTP 响应前把待写 project.json 同步写盘，
   // 外部读者（工作台/测试直读）始终看到最新状态（与旧同步写语义一致）。
   // ⚠️ **顺序不许调**：flushMeta 在 writeHead 之前。换了顺序，`test-startup-recovery.mjs:297-303`
@@ -223,6 +250,7 @@ function sendJson(res, status, value) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...headers,
   })
   res.end(body)
 }
@@ -283,6 +311,64 @@ function unusableBookReply(projectId) {
  */
 function rejectUnusableBook(res, projectId) {
   const reply = unusableBookReply(projectId)
+  if (reply === null) return false
+  sendJson(res, reply.status, reply.json)
+  return true
+}
+
+/**
+ * **归属失败回包表（唯一出处）**：别会话 ⇒ 403，本会话身份件缺失 ⇒ 404。
+ * 409 的两类书夹失败仍归 {@link unusableBookReply}（只对本会话自己的书）。
+ */
+const OWNERSHIP_FAILURE_REPLIES = Object.freeze({
+  [OWNERSHIP_FAILURE_CODES.NOT_OWNED]: { status: 403, error: '不属于当前会话' },
+  [OWNERSHIP_FAILURE_CODES.MISSING]: { status: 404, error: '项目不存在' },
+})
+
+function ownershipFailureReply(code) {
+  const spec = OWNERSHIP_FAILURE_REPLIES[code]
+  if (spec === undefined) return null
+  return { status: spec.status, json: { ok: false, code, error: spec.error } }
+}
+
+/** `assertSessionOwned` 抛出的带码错误 → 同一份回包（路由 catch 与动作分发共用）。 */
+function ownershipErrorReply(error) {
+  const code = error !== null && typeof error === 'object' && typeof error.code === 'string'
+    ? error.code
+    : null
+  return code === null ? null : ownershipFailureReply(code)
+}
+
+/**
+ * 书级路由／动作的**归属判据（唯一出处）**，必须排在根闸与自动对账之前。
+ *
+ * · 书夹可读（root ok 且身份件读得出）⇒ 归属只认 `meta.session`；
+ * · 身份件读不出／书夹不可用 ⇒ 只认登记行里的 `session`（`registerProject` 的归属备份）：
+ *   本会话自己的 ⇒ 放行（坏根由后面的根闸回 409；身份件缺失回 404）；
+ *   别会话／无归属／无法证明 ⇒ 403，且不进入根闸、不返回书号与根原因。
+ *
+ * @returns {{status:number,json:object}|null} `null`＝归属成立。
+ */
+function bookOwnershipReply(projectId, sessionId) {
+  const resolved = resolveBookRoot(projectId)
+  let meta = null
+  if (resolved.state === 'ok') {
+    try { meta = readMeta(projectId) } catch { meta = null }
+  }
+  if (meta !== null) {
+    return meta.session === sessionId ? null : ownershipFailureReply(OWNERSHIP_FAILURE_CODES.NOT_OWNED)
+  }
+  const entry = readRegistry()[projectId]
+  const recorded = typeof entry?.session === 'string' && entry.session !== '' ? entry.session : null
+  if (recorded === sessionId) {
+    return resolved.state === 'ok' ? ownershipFailureReply(OWNERSHIP_FAILURE_CODES.MISSING) : null
+  }
+  return ownershipFailureReply(OWNERSHIP_FAILURE_CODES.NOT_OWNED)
+}
+
+/** 路由侧的同一道前置：归属不成立就写回包并返回 true（调用方立即 return）。 */
+function rejectUnbooked(res, projectId, sessionId) {
+  const reply = bookOwnershipReply(projectId, sessionId)
   if (reply === null) return false
   sendJson(res, reply.status, reply.json)
   return true
@@ -419,17 +505,19 @@ async function handleUpload(ctx, req, res) {
     sendJson(res, 400, { ok: false, error: '缺少或非法的 project 参数' })
     return
   }
+  if (rejectUnbooked(res, project, sessionId)) return
   if (rejectUnusableBook(res, project)) return
-  // ⚠️ 受理闸门与 400 文案**都从 `MATERIAL_FORMATS` 派生**（`src/domain-rules.js`），
+  // ⚠️ 受理闸门与 400 文案**都从三表并集派生**（`ACCEPTED_MATERIAL_EXTENSIONS`，`src/domain-rules.js`），
   // 浏览器那个 `<input accept>` 由**同一份**常量派生——两侧不许各写一份（照
   // `MAX_UPLOAD_BYTES` 的先例）。原来这里是 `!/\.pdf$/i.test(name)` 一行手抄的后缀，
   // 改名单时它会**静默**留在原地（前端放行、后端拒收，或反过来）。
   // 名单里的多数格式（图片 / Office）上游只有散文声明、零成功记录 ⇒ 那一格在界面上标「未标定」。
   //
   // ⚠️ **受理判定分两段，第一段只看名字。**
-  // 名单外的一律当场拒（不必把一个注定退回去的 500MB 请求体读进来）；但**通道外**那几档
-  // （今天只有 epub）要看到**字节**才能把「文件本身是坏 zip」与「这个格式云端不收」分开报——
-  // 前者要用户重新拿一份，后者要用户换一条路。所以那一档**不在这里拒**，往下走读到字节再判。
+  // 名单外的一律当场拒（不必把一个注定退回去的 500MB 请求体读进来）；但判据声明
+  // `needsBytes:true` 的那一档（今天只有本地转换表里 zip 容器的 epub）要看到**字节**才能把
+  // 「好 zip」与「文件本身是坏 zip」分开报——前者照收，后者要用户重新拿一份。所以那一档
+  // **不在名字段拒**，往下走读到字节再判。
   // 两段用的是**同一份**判据（`judgeMaterialFileIntake`，界面那次选文件也调它）。
   const nameVerdict = judgeMaterialFileIntake({ name })
   // 「这一档要不要看到字节才定得下来」只认判据自己声明的 `needsBytes`，⛔ 不在这里猜枚举
@@ -440,15 +528,12 @@ async function handleUpload(ctx, req, res) {
   }
   // ⚠️ **那一道 `role` 白名单闸门随参数一起退役**——上传接口不再收角色，
   // 也就没有「越界角色直连绕过界面」这条口子（口径见这张票的 §6 第 7／8 行）。
+  let meta
   try {
-    assertSessionOwned(project, sessionId)
+    meta = assertSessionOwned(project, sessionId)
   } catch (error) {
-    sendJson(res, 403, { ok: false, error: String(error instanceof Error ? error.message : error) })
-    return
-  }
-  const meta = readMeta(project)
-  if (meta === null) {
-    sendJson(res, 404, { ok: false, error: '项目不存在' })
+    const denied = ownershipErrorReply(error)
+    sendJson(res, denied?.status ?? 500, denied?.json ?? { ok: false, error: String(error instanceof Error ? error.message : error) })
     return
   }
   // **阶段 1 之外一律不收上传**。
@@ -469,8 +554,9 @@ async function handleUpload(ctx, req, res) {
       return
     }
     // ⚠️ **第二段**：拿到字节之后，同一份判据再判一次。
-    // 这一档只对**登记过的通道外格式**有意义（epub 的坏 zip）——受理格式不走这条，
-    // `judgeMaterialFileIntake` 对它们直接返回 ACCEPTED（要不要替 MinerU 先验容器是另一个决定）。
+    // 这一档只对**表里声明了 zip 容器**的条目有意义（今天是本地转换表的 epub 坏 zip）——
+    // 云端受理格式不走这条，`judgeMaterialFileIntake` 对它们直接返回 ACCEPTED
+    // （要不要替 MinerU 先验容器是另一个决定）。好 zip 落到下面的 `writeFileSync`。
     // 拒的时候**一个字节都不落盘**（票面验收②的隐含要求：被拒的那份不许留在 sources/ 里）。
     const bytesVerdict = judgeMaterialFileIntake({ name, bytes })
     if (bytesVerdict.status !== MATERIAL_INTAKE.ACCEPTED) {
@@ -529,14 +615,22 @@ async function handleUpload(ctx, req, res) {
       if (resent) state.status = 'running'
     })
     if (added) appendEvent(project, 'textbook/source-added', { file: safeName })
-    // md 里的图片不会一起上传——**不拦，只说一次**。
+    // md／html 里的图片不会一起上传——**不拦，只说一次**。
     // 判据只看正文里有没有图片引用（markdown `![](...)` 或 HTML `<img>`）；没有就一个字都不多说。
     // ⚠️ 不剥引用、不去抓图：那些路径指向的是用户机器上的文件，本仓没有取图的通道。
-    if (isDirectTextMaterial(safeName) && (added || resent)) {
+    // ⚠️ 只对 Markdown（md/markdown）与 HTML 本地格式（html/htm/xhtml）说：纯文本 .txt 不是
+    // Markdown 页面，拿「md 里的图片」去说它是误报；epub 的包内图由本地转换抽出来，也不属于这里。
+    const uploadExt = materialExtensionOf(safeName)
+    const directUpload = DIRECT_TEXT_FORMATS.find((one) => one.ext === uploadExt) ?? null
+    const localUpload = LOCAL_CONVERT_FORMATS.find((one) => one.ext === uploadExt) ?? null
+    const markdownUpload = directUpload !== null && MARKDOWN_DIRECT_FAMILY !== '' && directUpload.family === MARKDOWN_DIRECT_FAMILY
+    const htmlUpload = localUpload !== null && HTML_LOCAL_FAMILY !== '' && localUpload.family === HTML_LOCAL_FAMILY
+    if ((markdownUpload || htmlUpload) && (added || resent)) {
       const text = Buffer.from(bytes).toString('utf8')
-      if (/!\[[^\]]*\]\([^)]+\)|<img\b/i.test(text)) {
+      const hasImageRef = htmlUpload ? /<img\b/i.test(text) : /!\[[^\]]*\]\([^)]+\)|<img\b/i.test(text)
+      if (hasImageRef) {
         appendEvent(project, 'textbook/hint', {
-          text: `《${safeName}》里的图片不会随这份 md 一起上传；正文文字照常可用。`,
+          text: `《${safeName}》里的图片不会随这份 ${uploadExt} 一起上传；正文文字照常可用。`,
         })
       }
     }
@@ -597,6 +691,11 @@ function handleFile(req, res) {
     sendJson(res, 400, { ok: false, error: '缺少参数' })
     return
   }
+  if (!PROJECT_ID_RE.test(project)) {
+    sendJson(res, 400, { ok: false, error: '缺少或非法的 project 参数' })
+    return
+  }
+  if (rejectUnbooked(res, project, sessionId)) return
   if (rejectUnusableBook(res, project)) return
   if (productOpenMode(rel) !== 'preview') {
     sendJson(res, 403, { ok: false, error: MACHINE_PRODUCT_NO_TEXT_MESSAGE })
@@ -626,7 +725,8 @@ function handleFile(req, res) {
     res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-store' })
     res.end(readFileSync(target, 'utf8'))
   } catch (error) {
-    sendJson(res, 500, { ok: false, error: String(error instanceof Error ? error.message : error) })
+    const denied = ownershipErrorReply(error)
+    sendJson(res, denied?.status ?? 500, denied?.json ?? { ok: false, error: String(error instanceof Error ? error.message : error) })
   }
 }
 
@@ -793,12 +893,14 @@ function handleWork(req, res) {
     sendJson(res, 400, { ok: false, error: '缺少或非法的 project 参数' })
     return
   }
+  if (rejectUnbooked(res, project, sessionId)) return
   if (rejectUnusableBook(res, project)) return
   try {
     assertSessionOwned(project, sessionId)
     sendJson(res, 200, { ok: true, files: listWorkFiles(project) })
   } catch (error) {
-    sendJson(res, 500, { ok: false, error: String(error instanceof Error ? error.message : error) })
+    const denied = ownershipErrorReply(error)
+    sendJson(res, denied?.status ?? 500, denied?.json ?? { ok: false, error: String(error instanceof Error ? error.message : error) })
   }
 }
 
@@ -814,6 +916,11 @@ function handleDownload(req, res) {
     sendJson(res, 400, { ok: false, error: '缺少参数' })
     return
   }
+  if (!PROJECT_ID_RE.test(project)) {
+    sendJson(res, 400, { ok: false, error: '缺少或非法的 project 参数' })
+    return
+  }
+  if (rejectUnbooked(res, project, sessionId)) return
   if (rejectUnusableBook(res, project)) return
   try {
     assertSessionOwned(project, sessionId)
@@ -847,7 +954,8 @@ function handleDownload(req, res) {
     })
     res.end(readFileSync(target))
   } catch (error) {
-    sendJson(res, 500, { ok: false, error: String(error instanceof Error ? error.message : error) })
+    const denied = ownershipErrorReply(error)
+    sendJson(res, denied?.status ?? 500, denied?.json ?? { ok: false, error: String(error instanceof Error ? error.message : error) })
   }
 }
 
@@ -878,6 +986,18 @@ function questionAlreadyRecorded(project, key) {
   ))
 }
 
+
+/** 账本末条 seq（与幂等 done 记录对账用）；书不在／读不出时回 null，不抛。 */
+function lastLedgerSeqOf(projectId) {
+  if (typeof projectId !== 'string' || !PROJECT_ID_RE.test(projectId)) return null
+  try {
+    const events = readEvents(projectId)
+    const last = events.at(-1)
+    return Number.isSafeInteger(last?.seq) ? last.seq : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * 提问卡的一次作答 → 一条书账本事件（那一轮②）。
@@ -922,52 +1042,68 @@ async function handleQuestion(req, res) {
     })
     return
   }
-  const sessionId = requireSession(body.session, res)
+  const idem = resolveIdempotencyKey(req, body)
+  if (idem.error !== undefined) {
+    sendJson(res, 400, { ok: false, code: IDEMPOTENCY_CODES.invalid, error: idem.error })
+    return
+  }
+  const requestBody = idem.key === null ? body : withoutIdempotencyKey(body)
+  const sessionId = requireSession(requestBody.session, res)
   if (sessionId === null) return
-  const project = body.project
+  const project = requestBody.project
   if (typeof project !== 'string' || !PROJECT_ID_RE.test(project)) {
     sendJson(res, 400, { ok: false, error: '缺少或非法的 project 参数' })
     return
   }
+  if (rejectUnbooked(res, project, sessionId)) return
   // 写口同一条边界（记一笔也是一次写）：书夹不可用时一个字都不落。
   if (rejectUnusableBook(res, project)) return
-  const questions = Array.isArray(body.questions) ? body.questions : []
+  const questions = Array.isArray(requestBody.questions) ? requestBody.questions : []
 
-  const answers = Array.isArray(body.answers) ? body.answers : []
+  const answers = Array.isArray(requestBody.answers) ? requestBody.answers : []
   if (questions.length === 0 && answers.length === 0) {
     sendJson(res, 400, { ok: false, error: '没有可记的提问内容' })
     return
   }
+  let idemPending = null
   try {
-    assertSessionOwned(project, sessionId)
-  } catch (error) {
-    // 归属不成立是**请求本身不成立**，与「机器出错」分开回（与 upload/file 同一口径）。
-    sendJson(res, 403, { ok: false, error: String(error instanceof Error ? error.message : error) })
-    return
-  }
-  try {
-    if (readMeta(project) === null) {
-      sendJson(res, 404, { ok: false, error: '项目不存在' })
-      return
+    if (idem.key !== null) {
+      const outcome = beginIdempotency({
+        key: idem.key,
+        route: '/textbook/question',
+        action: 'question',
+        project,
+        body: requestBody,
+      })
+      if (outcome.kind === 'conflict') {
+        sendJson(res, 409, { ok: false, code: outcome.code, error: outcome.message })
+        return
+      }
+      if (outcome.kind === 'replay') {
+        sendJson(res, outcome.record.status ?? 200, outcome.record.response ?? { ok: true }, {
+          'X-Textbook-Idempotency-Replay': '1',
+        })
+        return
+      }
+      idemPending = { key: idem.key, requestHash: outcome.requestHash }
     }
     const asked = questions
       .map((item) => (typeof item?.header === 'string' && item.header.trim() !== '' ? item.header.trim() : item?.question))
       .filter((text) => typeof text === 'string' && text.trim() !== '')
-    const key = typeof body.key === 'string' ? body.key : ''
+    const key = typeof requestBody.key === 'string' ? requestBody.key : ''
+    let reply
     // 按 `key` 去重：同一张卡的第二次 POST（刷新/换页签/重挂载都会再送）直接 200、账本零新增。
     // ⚠️ `key` 为空（读不出卡身份）时不猜、不去重——任何一张卡都可能是它，去重就会吞掉真事。
     if (questionAlreadyRecorded(project, key)) {
-      sendJson(res, 200, { ok: true, project })
-      return
-    }
-    // 「读不到答案」与「一次作答」是**两档**，账上不许混。
-    // `unread === true` 时客户端已确认那张卡结算了、只是按 `callId` 从读面回读读不到——
-    // 这一档**不落 hint**（否则账本上多一笔「（没有勾选）」的假话），落它自己那条
-    // `textbook/question-unrecorded`，正文只说「这一次选择没进过程记录」。
-    if (body.unread === true) {
+      reply = { status: 200, json: { ok: true, project } }
+    } else if (requestBody.unread === true) {
+      // 「读不到答案」与「一次作答」是**两档**，账上不许混。
+      // `unread === true` 时客户端已确认那张卡结算了、只是按 `callId` 从读面回读读不到——
+      // 这一档**不落 hint**（否则账本上多一笔「（没有勾选）」的假话），落它自己那条
+      // `textbook/question-unrecorded`，正文只说「这一次选择没进过程记录」。
       // 客户端自报的读面标签（`A`＝聊天快照的结算块／`C`＝注册面缓存／`none`＝两路都没读到）。
       // 只认这三个值；老客户端不带这一格，账上就不多一个空字段。
-      const readPath = READ_PATH_LABELS.has(body.readPath) ? body.readPath : undefined
+      const readPath = READ_PATH_LABELS.has(requestBody.readPath) ? requestBody.readPath : undefined
       appendEvent(project, 'textbook/question-unrecorded', {
         text: questionUnrecordedText(asked),
         question: asked,
@@ -975,19 +1111,47 @@ async function handleQuestion(req, res) {
         source: 'ask_user_question',
         ...(readPath === undefined ? {} : { readPath }),
       })
-      sendJson(res, 200, { ok: true, project })
-      return
+      reply = { status: 200, json: { ok: true, project } }
+    } else {
+      const picked = answers.flatMap((answer) => [
+        ...(Array.isArray(answer?.selected) ? answer.selected : []),
+        ...(typeof answer?.custom === 'string' && answer.custom.trim() !== '' ? [answer.custom] : []),
+      ])
+      const text = `用户在提问卡上答了「${clip(asked.join('；'), 60)}」：${clip(picked.join('、'), 120) || '（没有勾选）'}`
+      // `key` 与 unread 那一档同源：去重规则要能认出「同一张卡先答过一次」。
+      appendEvent(project, 'textbook/hint', { text, question: asked, key, answers, source: 'ask_user_question' })
+      reply = { status: 200, json: { ok: true, project } }
     }
-    const picked = answers.flatMap((answer) => [
-      ...(Array.isArray(answer?.selected) ? answer.selected : []),
-      ...(typeof answer?.custom === 'string' && answer.custom.trim() !== '' ? [answer.custom] : []),
-    ])
-    const text = `用户在提问卡上答了「${clip(asked.join('；'), 60)}」：${clip(picked.join('、'), 120) || '（没有勾选）'}`
-    // `key` 与 unread 那一档同源：去重规则要能认出「同一张卡先答过一次」。
-    appendEvent(project, 'textbook/hint', { text, question: asked, key, answers, source: 'ask_user_question' })
-    sendJson(res, 200, { ok: true, project })
+    if (idemPending !== null) {
+      completeIdempotency({
+        key: idemPending.key,
+        route: '/textbook/question',
+        action: 'question',
+        project,
+        requestHash: idemPending.requestHash,
+        status: reply.status,
+        response: reply.json,
+        ledgerSeq: lastLedgerSeqOf(project),
+      })
+    }
+    sendJson(res, reply.status, reply.json)
   } catch (error) {
-    sendJson(res, 500, { ok: false, error: String(error instanceof Error ? error.message : error) })
+    const message = String(error instanceof Error ? error.message : error)
+    if (idemPending !== null) {
+      try {
+        completeIdempotency({
+          key: idemPending.key,
+          route: '/textbook/question',
+          action: 'question',
+          project,
+          requestHash: idemPending.requestHash,
+          status: 500,
+          response: { ok: false, error: message },
+          ledgerSeq: lastLedgerSeqOf(project),
+        })
+      } catch { /* 记录写失败不遮住原错误 */ }
+    }
+    sendJson(res, 500, { ok: false, error: message })
   }
 }
 
@@ -1076,6 +1240,48 @@ function wantsHumanActionEvidence(body) {
 }
 
 
+/**
+ * 派发边界的**最小请求校验**：这一条请求结构上能不能进族实现。
+ *
+ * ⛔ **只看边界那一层，不看字段级契约**：57 个动作各自的必填字段是各自的事（逐动作补 schema
+ * 是 57 份新契约，不在这一层）。这里只判三件「缺了就必然走到读盘／删盘那一步才炸」的事实：
+ * `project` 在不在、是不是字符串、形状合不合法。
+ *
+ * | 请求 | 回 | 说明 |
+ * | --- | --- | --- |
+ * | 需要书的动作，`project` 缺／`null`／空串 | 400 `PROJECT_MISSING` | 「缺 project」 |
+ * | `project` 不是字符串，或不合 `PROJECT_ID_RE` | 400 `PROJECT_INVALID` | 「project 不合法」 |
+ * | 合形状但没登记／书夹不可用 | 409 `BOOK_MISSING`／`BOOK_ROOT_UNAVAILABLE` | 「这本书不在」——**唯一出处仍是** {@link unusableBookReply}（书夹根闸，排在族实现之前），本函数不另说一遍 |
+ *
+ * 「这一条动作要不要书」的唯一声明面仍**只有一处**：动作目录的 `projectScope === 'session-book'`
+ * （⛔ 不在这里手抄名单：`test-contract-action-catalog.mjs` 的静态闸会红）。
+ *
+ * 为什么必须拦在族实现之前：族实现第一件事就是 `readMeta(project)`／`projectDir(project)`，
+ * 参数是 `undefined` 时那些函数当场抛，被 `dispatchAction` 的 catch 兜成 **500**——
+ * 真机读数（2026-12-19 整跑，55 个可探动作）：**52 个回 500**，只有
+ * `book-create`／`gate-decide`／`demo-run` 三个按自己的语义回了 4xx。
+ *
+ * @param {{projectScope: string}|null} contractAction 目录里那一条动作身份（调不到 ⇒ 不判，让「未知动作」那条先回）。
+ * @param {unknown} project 请求体里的 `project` 原值。
+ * @returns {{status:number, json:object}|null} `null`＝这一层放行。
+ */
+function actionBoundaryReply(contractAction, project) {
+  if (contractAction === null || contractAction?.projectScope !== 'session-book') return null
+  if (project === undefined || project === null || project === '') {
+    return {
+      status: 400,
+      json: { ok: false, code: 'PROJECT_MISSING', error: '缺少 project：这个动作需要一本书' },
+    }
+  }
+  if (typeof project !== 'string' || !PROJECT_ID_RE.test(project)) {
+    return {
+      status: 400,
+      json: { ok: false, code: 'PROJECT_INVALID', error: `非法的 project: ${JSON.stringify(project)}` },
+    }
+  }
+  return null
+}
+
 /** POST /textbook/action 动作分发 —— **HTTP adapter**（读流、限体、写响应）。
  *  判据全在下面那个 `dispatchAction` 里，这里只负责传输那一层。 */
 async function handleAction(ctx, req, res) {
@@ -1089,6 +1295,39 @@ async function handleAction(ctx, req, res) {
     })
     return
   }
+  const idem = resolveIdempotencyKey(req, body)
+  if (idem.error !== undefined) {
+    sendJson(res, 400, { ok: false, code: IDEMPOTENCY_CODES.invalid, error: idem.error })
+    return
+  }
+  const requestBody = idem.key === null ? body : withoutIdempotencyKey(body)
+  let idemPending = null
+  // 只在请求形状确认成立后才占用 key：空 body／未知动作等非法请求不写 pending 垃圾。
+  const idemEligible = isPlainObject(requestBody)
+    && typeof requestBody.action === 'string' && ACTION_FAMILY_OF.has(requestBody.action)
+    && sessionOf(requestBody.session) !== null
+  if (idem.key !== null && idemEligible) {
+    const action = typeof requestBody?.action === 'string' ? requestBody.action : null
+    const project = typeof requestBody?.project === 'string' ? requestBody.project : null
+    const outcome = beginIdempotency({
+      key: idem.key,
+      route: '/textbook/action',
+      action,
+      project,
+      body: requestBody,
+    })
+    if (outcome.kind === 'conflict') {
+      sendJson(res, 409, { ok: false, code: outcome.code, error: outcome.message })
+      return
+    }
+    if (outcome.kind === 'replay') {
+      sendJson(res, outcome.record.status ?? 200, outcome.record.response ?? { ok: true }, {
+        'X-Textbook-Idempotency-Replay': '1',
+      })
+      return
+    }
+    idemPending = { key: idem.key, requestHash: outcome.requestHash, action, project }
+  }
   // ⚠️ I2 · 回包 ≠ 落盘：`dispatchAction` 不调 flushMeta，落盘边界就在下面这次 sendJson 里
   // （`test-material-gap-stance.mjs` 直接 import flushMeta 7 处，那条路径不经 HTTP）。
   // ⚠️ `reply === undefined`＝这个族没有这个动作的 case：照旧什么都不写
@@ -1098,21 +1337,40 @@ async function handleAction(ctx, req, res) {
   // `agent-tool` 不走这里），所以「谁拍的」第一次在账上分得开。
   // ⚠️ 证据落账失败**不许**拖垮动作本身（结论件仍会落，但如实降级成 machine）。
   let humanEvent = null
-  const humanSession = sessionOf(body?.session)
+  const humanSession = sessionOf(requestBody?.session)
   if (req.headers?.['x-textbook-actor'] === 'human'
     && humanSession !== null
-    && wantsHumanActionEvidence(body)
-    && typeof body?.project === 'string'
-    && PROJECT_ID_RE.test(body.project)) {
-    try { humanEvent = appendHumanActionEvent(body.project, body.action, humanSession) } catch { humanEvent = null }
+    && wantsHumanActionEvidence(requestBody)
+    && typeof requestBody?.project === 'string'
+    && PROJECT_ID_RE.test(requestBody.project)) {
+    try { humanEvent = appendHumanActionEvent(requestBody.project, requestBody.action, humanSession) } catch { humanEvent = null }
   }
-  const reply = await dispatchAction(ctx, body, humanEvent)
+  const reply = await dispatchAction(ctx, requestBody, humanEvent)
   // 「实际有什么」那一份：**机器每次动作扫盘写回**登记。
   // ⚠️ 写在动作漏斗这一层而不是读通道：工作台 2 秒轮询一次 `/textbook/process`，
   // 放读通道等于每两秒写一次盘。⚠️ 只在有书且动作真落过盘时才扫；被拒的请求（400/409）
   // 不扫——盘上什么都没变，重扫一遍只是白写。
-  if (reply !== undefined && reply.status < 400 && typeof body?.project === 'string' && PROJECT_ID_RE.test(body.project)) {
-    try { refreshArtifactRegistry(body.project) } catch { /* 登记是派生件，写不进去不许拖垮动作 */ }
+  if (reply !== undefined && reply.status < 400 && typeof requestBody?.project === 'string' && PROJECT_ID_RE.test(requestBody.project)) {
+    try { refreshArtifactRegistry(requestBody.project) } catch { /* 登记是派生件，写不进去不许拖垮动作 */ }
+  }
+  if (idemPending !== null) {
+    const ledgerProject = typeof requestBody?.project === 'string'
+      ? requestBody.project
+      : (typeof reply?.json?.project === 'string' ? reply.json.project : null)
+    try {
+      completeIdempotency({
+        key: idemPending.key,
+        route: '/textbook/action',
+        action: idemPending.action,
+        project: idemPending.project,
+        requestHash: idemPending.requestHash,
+        status: reply === undefined ? 500 : reply.status,
+        response: reply === undefined ? { ok: false, code: 'IDEMPOTENCY_NO_REPLY', error: '动作没有返回应答' } : reply.json,
+        ledgerSeq: lastLedgerSeqOf(ledgerProject),
+      })
+    } catch (error) {
+      ctx.logger.warn(`textbook: 幂等记录写入失败：${String(error instanceof Error ? error.message : error)}`)
+    }
   }
   if (reply !== undefined) {
     sendJson(res, reply.status, reply.json)
@@ -1156,14 +1414,28 @@ async function dispatchAction(ctx, request, humanEvent = null) {
   if (family === undefined) {
     return { status: 400, json: { ok: false, error: `未知动作: ${action}` } }
   }
+  // ── 派发边界的最小请求校验（见 {@link actionBoundaryReply} 的表格）──────────────
+  // ⚠️ **必须排在 `try` 之前、且排在书夹根闸之前**：它拒的是「请求结构不合法」，不是兜异常。
+  // 挪进 try＝这一层自己也会被兜成 500，那正是本票要消掉的那一类回包。
+  const contractAction = getContractAction(action)
+  const boundary = actionBoundaryReply(contractAction, project)
+  if (boundary !== null) return boundary
   // ── 书夹根闸（ADR-0056 决策 7 · 那一轮）──────────────────────────
   // 需要书的动作**在进族实现之前**先问「这本书现在可不可用」：坏根／新契约根链接／无签名／
   // 重复 canonical 都必须在读写与删除之前被拒。⚠️ 每次动作重查（不缓存根类型与 canonical 根）。
   // ⚠️ **只拦目录里 `projectScope === 'session-book'` 的动作**：工作台的 `postAction` 连
   // `settings` 这种全局动作也会把当前 `projectId` 一起发上来（既有形状），拿它去查根会把
   // 一条不该需要书的动作误拒——scope 的唯一声明面是动作目录，⛔ 不在这里另写一份名单。
-  const needsBook = getContractAction(action)?.projectScope === 'session-book'
+  const needsBook = contractAction?.projectScope === 'session-book'
+  // ⚠️ 形状那一半照旧留着（`typeof project === 'string' && PROJECT_ID_RE.test(project)`）：上面那道边界
+  // 已经保证了它，所以这一行今天恒真——**它留着是有意的**，它是「边界那一跳被谁删了」时唯一还站着的
+  // 一道守卫：删了边界、这里也松成「有 needsBook 就查根」，那批请求会从 500 变成一个看起来合理但
+  // 说不清「缺 project」的 409（判据仍会红，可红在别处）。⛔ 别顺手把它简化掉。
   if (needsBook && typeof project === 'string' && project !== '' && PROJECT_ID_RE.test(project)) {
+    // 归属必须排在根闸与自动对账之前：外会话不触发 reconcileReadyChapters 的写盘，
+    // 也拿不到 409 里的书号／根原因；本会话自己的坏书才轮到后面的 409。
+    const denied = bookOwnershipReply(project, sessionId)
+    if (denied !== null) return denied
     const unusable = unusableBookReply(project)
     if (unusable !== null) return unusable
     // ── 那一轮 · **分片落齐后由机器自己拼章**（真机基线：主笔手动调 24 次）────────
@@ -1192,6 +1464,43 @@ async function dispatchAction(ctx, request, humanEvent = null) {
     // 与 handleAction 同一句：没有这个 case 就照旧什么都不写（这里返回 undefined）。
     return reply
   } catch (error) {
+    // 归属失败（动作族实现里的 `assertSessionOwned`，通常只在竞态里才走到）与 GET 路由同一份回包：
+    // 别会话 403、身份件缺失 404——⛔ 不再落成 500。
+    const denied = ownershipErrorReply(error)
+    if (denied !== null) return denied
+    // 交办拼装的可预期失败（预算超限／核心形状坏）：统一在边界回结构化 4xx（422），
+    // 账本落一条带结构字段的 `textbook/error`——⛔ 不改书状态（status 保持原样、不加停点），
+    // 所有站与动作共用这一份回包形状。
+    if (error instanceof BriefAssemblyError) {
+      ctx.logger.warn(`textbook: action ${action} brief assembly rejected (${error.code}): ${String(error.message)}`)
+      const fields = {
+        code: error.code,
+        stage: error.stage,
+        segment: error.segment,
+        actual: error.actual,
+        limit: error.limit,
+        over: error.over,
+        suggestions: Array.isArray(error.suggestions) ? error.suggestions : [],
+        segments: error.segments ?? {},
+        ...(Number.isSafeInteger(error.droppedPointers) && error.droppedPointers > 0
+          ? { droppedPointers: error.droppedPointers }
+          : {}),
+      }
+      try {
+        if (typeof project === 'string' && PROJECT_ID_RE.test(project)) {
+          appendEvent(project, 'textbook/error', {
+            task: typeof error.task === 'string' && error.task !== '' ? error.task : '交办拼装',
+            message: error.message,
+            action,
+            ...fields,
+          })
+        }
+      } catch { /* 账本落账失败不许遮住这次结构化拒收 */ }
+      return {
+        status: 422,
+        json: { ok: false, code: fields.code, error: error.message, ...fields },
+      }
+    }
     ctx.logger.warn(`textbook: action ${action} failed: ${String(error)}`)
     return { status: 500, json: { ok: false, error: String(error instanceof Error ? error.message : error) } }
   }
@@ -1213,14 +1522,10 @@ function handleEvents(req, res) {
     sendJson(res, 400, { ok: false, error: '非法的 after 参数' })
     return
   }
+  if (rejectUnbooked(res, project, sessionId)) return
   if (rejectUnusableBook(res, project)) return
   try {
-    assertSessionOwned(project, sessionId)
-    const meta = readMeta(project)
-    if (meta === null) {
-      sendJson(res, 404, { ok: false, error: '项目不存在' })
-      return
-    }
+    const meta = assertSessionOwned(project, sessionId)
     // 那一轮 · ①：AI 改写作规范这件事**机器替它记账**。检测点选在这里的理由与代价写在
     // `engine.noteStyleSpecChange` 的注释里（稳态只读不写；终检交工那一次还会补检）。
     // ⚠️ 必须排在 `readEvents` **之前**：这一笔落进账本后，本轮响应要能把它带回去，
@@ -1238,6 +1543,20 @@ function handleEvents(req, res) {
     } catch { /* 还没产出正文时留 null，不编数字 */ }
     // 预选面那一轮：预选那一格的投影（⛔ 不下发 `offReason` 那种机器账；只给三组值＋引用）。
     const afkPreset = afkPresetOf(meta)
+    // 知识地图原文与探查摘要出自**同一次**读（口径见下面那一段）。
+    const mergedMap = readMergedMap(project)
+    // 选材件（`工作区/选材.json`）的投影：只有校验通过（成员在当前知识点图上、选中簇＝最高分、
+    // ≤20 等）才下发；坏件不下发，界面不会拿坏件做图层（交付期另由 02 的闸门拦）。
+    const selectionRecord = (() => {
+      const read = readSelectionRecord(project)
+      if (read.present !== true || read.problems.length > 0) return null
+      const points = mergedMap.map !== null && Array.isArray(mergedMap.map.knowledgePoints)
+        ? mergedMap.map.knowledgePoints
+        : []
+      return selectionRecordProblems(read.record, { knowledgePoints: points }).length === 0
+        ? read.record
+        : null
+    })()
     const metaView = {
       ...meta,
       goldMeasuredChapter,
@@ -1248,6 +1567,11 @@ function handleEvents(req, res) {
       // ⚠️ 住 `metaView` 而**不是** payload 顶层：顶层加键会让几十份画廊夹具一次性漂（`canEditTargetWords`
       // 是同一条路的既有先例）；这里不新增键名到卡袋（卡读 `meta.delivery`）。
       delivery: deliveryReadings(project),
+      // 检查期读数（`checking-liveness/01`）：只在 `meta.checkingState` 存在时下发；派生读数住
+      // `metaView`（⛔ 不是 payload 顶层键——顶层加键会漂掉几十份画廊夹具）。
+      ...(meta.checkingState === undefined || meta.checkingState === null
+        ? {}
+        : { checking: checkingReadings(project, meta) }),
       // 站 8／9 由**账本折出**（照关卡 `foldGate` 那一档
       // 先例）：⛔ **不加新的 `awaiting-*` 值**——`awaiting-gold` 照旧一个值覆盖两站，
       // 「这一稿行不行拍过没有／体量拍过没有」只由 `工作区/决策/08.json`／`09.json` 在不在 ＋
@@ -1275,7 +1599,10 @@ function handleEvents(req, res) {
       // 那一轮（`spec.md` D16）：站 7 的只读摘要与站 10 的每章块清单
       // 读这一格。它是**派生投影**（不落 meta），与 `styleSample` 同一条路；
       // 没有组合／组合坏掉 ⇒ `null`，两张卡据此整块不渲染（老书那屏跟今天一样）。
-      composition: compositionViewOf(project),
+      composition: compositionViewOf(project, routeOf(meta)),
+      // 选材结果态选材件的投影（ADR-0070 决策 2／8）：住 `metaView` 内部，与 `delivery`／
+      // `afkPreset` 同一条路；没有／校验不过 ⇒ 不长这个键。
+      ...(selectionRecord === null ? {} : { selectionRecord }),
       // `...meta` 会把整格（含 `offReason`）带出去 ⇒ 这里**覆盖成投影形状**。
       // 没开过 AFK 的书没有这一格（`afkViewOf` 回 `null`，但键仍会出现）——为了不给画廊夹具
       // 多长一个键，只在盘上真有这一格时才写。
@@ -1320,7 +1647,6 @@ function handleEvents(req, res) {
     // `Array.isArray(km.knowledgePoints)` 是 false ⇒ 界面看到一张「0 个知识点」的假图。
     let knowledgeMap = null
     // 原文那一格**逐字**照抄盘上（⛔ 不顺手 `JSON.stringify` 重排一遍）；件不在 ⇒ `null`。
-    const mergedMap = readMergedMap(project)
     knowledgeMap = mergedMap.text
     if (mergedMap.map !== null) {
       const km = mergedMap.map
@@ -1400,7 +1726,8 @@ function handleEvents(req, res) {
       goldAudit,
     })
   } catch (error) {
-    sendJson(res, 500, { ok: false, error: String(error instanceof Error ? error.message : error) })
+    const denied = ownershipErrorReply(error)
+    sendJson(res, denied?.status ?? 500, denied?.json ?? { ok: false, error: String(error instanceof Error ? error.message : error) })
   }
 }
 
@@ -1603,12 +1930,12 @@ function boardIdentityLabelMap() {
  * ⚠️ 它是 `metaView` 的**派生读数**，与 `styleSample`／`boardLabels` 同一条路；⛔ 不落 meta、
  * 不新开 HTTP 接口，界面只读。
  */
-function compositionViewOf(projectId) {
+function compositionViewOf(projectId, route) {
   const reading = readChapterFormComposition(projectId)
   const values = reading?.values ?? null
   // 老书（只有 05 的 `boards`）没有 `perChapter`，摘要无章可列 ⇒ 与「没有组合」同形。
   if (!isPlainObject(values) || !isPlainObject(values.perChapter)) return null
-  return compositionSummaryView(values, chapterFormPool(projectId))
+  return compositionSummaryView(values, chapterFormPool(projectId), { route })
 }
 
 function boardLabelsOf(projectId, chapters) {
@@ -1693,6 +2020,9 @@ function buildProcessMap(projectId) {
   const chapters = meta?.outline?.chapters ?? []
   const segments = []
   const push = (s) => segments.push(s)
+  // 章级未结算派发（写两档 ＋ 检查两档）：只作机器字段随分段下发，界面配宿主会话摘要判「活跃」。
+  // ⛔ 不进用户可见文案；⛔ 不移进账本事件。
+  const chapterDispatches = activeChapterDispatches(meta)
   const phase = meta?.phase ?? 1
   // 「当前正在做的是哪一步」只认 pendingStage/pendingGate/status，**不认「phase 已经走到几」**。
   // 根因（2026-09-20 走查 04 屏）：原式一律 `phase >= N ? 'active' : 'pending'`，于是书一进
@@ -1814,6 +2144,7 @@ function buildProcessMap(projectId) {
       stage: stageN,
       // 只随过程图谱给人读摘要；原始机器 JSON 仍不开右栏。
       auditSummary: readChapterAuditSummary(projectId, n),
+      dispatches: chapterDispatches.filter((record) => record.chapter === n),
       artifacts: [chapterRel(n, contract(projectId) ?? 'legacy'), auditRel(n)].filter(existsRel),
     })
   })
@@ -1834,7 +2165,7 @@ function buildProcessMap(projectId) {
     phase: SEGMENT_PHASE['final'],
     // 批 1 根因修复：原式只认 delivered → done，其余 phase>=6 → active，
     // 于是终检等认可时纵向地图显示「▶ 正在做」，而横向阶段片显示「⚡轮到你」——同屏打架。
-    status: meta?.status === 'delivered' ? 'done' : (meta?.status === 'awaiting-final-approval' ? 'waiting-user' : (phase >= 6 ? 'active' : 'pending')),
+    status: meta?.status === 'delivered' ? 'done' : ((meta?.status === 'awaiting-final-approval' || meta?.status === 'awaiting-final-decision') ? 'waiting-user' : (phase >= 6 ? 'active' : 'pending')),
     artifacts: existsRel(productRel(projectId)) ? [productRel(projectId)] : [],
   })
   // 影响预告数据：每段的深改影响范围（下游段 keys / 会被归档的现存产物 / 是否可深改）。
@@ -1876,6 +2207,7 @@ async function handleProcess(ctx, req, res) {
     sendJson(res, 400, { ok: false, error: '缺少或非法的 project 参数' })
     return
   }
+  if (rejectUnbooked(res, project, sessionId)) return
   if (rejectUnusableBook(res, project)) return
   try {
     assertSessionOwned(project, sessionId)
@@ -1905,7 +2237,8 @@ async function handleProcess(ctx, req, res) {
       legacyDirs,
     })
   } catch (error) {
-    sendJson(res, 500, { ok: false, error: String(error instanceof Error ? error.message : error) })
+    const denied = ownershipErrorReply(error)
+    sendJson(res, denied?.status ?? 500, denied?.json ?? { ok: false, error: String(error instanceof Error ? error.message : error) })
   }
 }
 
@@ -1915,9 +2248,17 @@ function handleProjects(req, res) {
   const sessionId = requireSession(url.searchParams.get('session'), res)
   if (sessionId === null) return
   try {
-    // 界面读通道：额外带上「有条目但书夹不在／不可用」的桩（`unavailable` 说明哪一档）。
-    // ⛔ 不许静默过滤——那会让「书还在盘上，只是 registry/书夹配坏了」的人被推进再建一本。
-    sendJson(res, 200, { ok: true, session: sessionId, projects: listProjects(sessionId, { includeUnavailable: true }) })
+    // 界面读通道：`listProjects` 只会把**本会话自己的**不可用桩带回来（归属判据见它的注释）。
+    // 下发时拆成两格：`projects` 只放**可发现／可当当前书**的书，`unavailableProjects` 放
+    // 本会话自己的失效桩。⛔ 不把桩混进发现列表——发现顺序只认书，并且「不静默过滤」仍由
+    // 这一格可见信号兑现（旧的无归属坏条目不面向任何会话，不能污染别人的书单）。
+    const listed = listProjects(sessionId, { includeUnavailable: true })
+    sendJson(res, 200, {
+      ok: true,
+      session: sessionId,
+      projects: selectableProjects({ projects: listed }),
+      unavailableProjects: ownUnavailableProjects({ projects: listed }, sessionId),
+    })
   } catch (error) {
     sendJson(res, 500, { ok: false, error: String(error instanceof Error ? error.message : error) })
   }
@@ -1983,6 +2324,10 @@ export function startupRecovery(ctx, options = {}) {
   try {
     backfillProcessLogs(ctx)
     processRedoMarks(ctx)
+    // 写章途中中断通道：从持久 signal/batch 恢复投递推进（不依赖旧 live 事件回放）。
+    void sweepMidrun(ctx).catch((error) => {
+      ctx.logger.warn(`[textbook-workflow] 启动恢复推进中途引导失败：${String(error instanceof Error ? error.message : error)}`)
+    })
     // ⚠️ 2026-12-12 崩溃恢复那一轮 起第 3 步是 async（逐本 await）。注册表要在**这里**同步读一次：
     // 它坏了（`REGISTRY_UNREADABLE`）就得仍归下面这条 catch——异步函数里抛出来的只会变成一个
     // 没人接的 rejected promise，那句话就再也不会说出来。
@@ -2818,6 +3163,7 @@ function processRedoMarks(ctx) {
  */
 export function apply(ctx, config = {}) {
   bindAnnounce(ctx)
+  const midrunConfig = bindMidrunConfig(ctx, config)
 
   // 主 AI 上下文占用的读数口（同 `bindAnnounce` 的显式契约：只在 apply 绑一次）。
   // 数据源：宿主 `ctx.sessionProjections` 的 `contextPressure` 会话投影——与宿主输入区角标
@@ -2851,6 +3197,33 @@ export function apply(ctx, config = {}) {
     }
     return next()
   }, { global: true, prepend: true }), 'textbook: afk question passthrough')
+  // 写章途中中断通道：观察目标子会话的 durable 事件（user/message ⇒ claimedAt；
+  // assistant/message 的 MIDRUN_ACK:<batchId> ⇒ ackedAt）。必须 {global:true} 才收得到
+  // 子代理会话的事件；并按 session id 在最前置过滤（见 observeMidrunSessionEvent）。
+  ctx.effect(() => ctx.on('session/event', (session, event) => {
+    try {
+      observeMidrunSessionEvent(ctx, session, event)
+    } catch (error) {
+      ctx.logger.warn(`[textbook-workflow] 中途引导事件观察出错：${String(error instanceof Error ? error.message : error)}`)
+    }
+    // AFK 下主 AI 拿到派单后没动手就结束了本轮 ⇒ 按既有 wakeMainAI 再叫一次（有界）。
+    // 与上一条同一个监听器：两条都先按 session id 过滤，且各自的 try/catch 互不拖累。
+    try {
+      observeAfkNoActionTurnEnd(ctx, session, event)
+    } catch (error) {
+      ctx.logger.warn(`[textbook-workflow] AFK 末轮未动作观察出错：${String(error instanceof Error ? error.message : error)}`)
+    }
+  }, { global: true }), 'textbook: midrun session observer')
+  // 周期清扫：推进超时未 ack 的重投与其后的排队批次；节拍由 apply config 注入。
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      void sweepMidrun(ctx).catch((error) => {
+        ctx.logger.warn(`[textbook-workflow] 中途引导周期清扫出错：${String(error instanceof Error ? error.message : error)}`)
+      })
+    }, midrunConfig.sweepIntervalMs)
+    if (typeof timer.unref === 'function') timer.unref()
+    return () => clearInterval(timer)
+  }, 'textbook: midrun sweep')
   // ── 十条工作台路由：**一份表、两个载体**（2026-12-13 起）──
   //
   // 表是唯一的：同一个 handler 既挂在宿主的 HTTP 面上（浏览器走这条），也挂在下面那个

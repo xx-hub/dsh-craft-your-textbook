@@ -5,6 +5,7 @@
  * 服务谈判桌（GoldReader/GoldCompare）、探查报告、章节内联展开等所有「读稿」场景。
  */
 
+import { TOKENS } from "./tokens.js";
 import { createElement } from "react";
 import { splitParagraphs } from "./rules.js";
 
@@ -40,9 +41,9 @@ export const BODY_MEASURE_MAX_WIDTH = "36em";
 // `maxWidth` 取上面那个唯一出处（**报告卡正文**与**章节正文**两条路都走这一份样式：
 // 前者经 `exploreReportBlocks`、后者经 `gold-table.js` 的 `GoldReader`/`GoldCompare`）。
 export const READER_PARA_STYLE = {
-	margin: "0 0 0.75em",
-	fontSize: "13px",
-	lineHeight: 1.7,
+	margin: `0 0 ${TOKENS.space[10]}px`,
+	fontSize: TOKENS.type.body,
+	lineHeight: TOKENS.leading.reading,
 	maxWidth: BODY_MEASURE_MAX_WIDTH,
 };
 
@@ -61,7 +62,7 @@ export function renderInline(text) {
 		return [
 			createElement(
 				"strong",
-				{ style: { fontSize: "16px" } },
+				{ style: { fontSize: TOKENS.type.title } },
 				...inlineBold(head[2]),
 			),
 		];
@@ -116,7 +117,7 @@ export function exploreReportBlocks(mdText) {
 						"div",
 						{
 							key: blocks.length,
-							style: { margin: "0 0 0.6em", maxWidth: BODY_MEASURE_MAX_WIDTH },
+							style: { margin: `0 0 ${TOKENS.space[8]}px`, maxWidth: BODY_MEASURE_MAX_WIDTH },
 						},
 						...renderInline(para),
 					)
@@ -183,10 +184,10 @@ function machineJsonBlocks(text) {
 	return [
 		createElement(
 			"details",
-			{ key: "machine-json", style: { margin: "4px 0 0" } },
+			{ key: "machine-json", style: { margin: `${TOKENS.space[4]}px 0 0` } },
 			createElement(
 				"summary",
-				{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.85 } },
+				{ style: { cursor: "pointer", fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 				MACHINE_JSON_FOLD_SUMMARY,
 			),
 			createElement(
@@ -195,11 +196,11 @@ function machineJsonBlocks(text) {
 					style: {
 						whiteSpace: "pre-wrap",
 						wordBreak: "break-word",
-						background: "var(--dsw-alias-bg-layer-1)",
-						borderRadius: "6px",
-						padding: "8px",
-						fontSize: "12px",
-						margin: "4px 0 0",
+						background: "var(--wb-color-surface-card)",
+						borderRadius: TOKENS.radius[8],
+						padding: TOKENS.space[8],
+						fontSize: TOKENS.type.meta,
+						margin: `${TOKENS.space[4]}px 0 0`,
 					},
 				},
 				raw,
@@ -244,7 +245,7 @@ export const RICH_SLOTS = Object.freeze([
 	Object.freeze({
 		file: "src/ui/chat-desk.js",
 		slot: "落账回执徽章",
-		reason: "一行一条的回执（「✓ 已记入…」），逐条左缩进对齐气泡内文——它是账本落点的回声，不是正文。",
+		reason: "一行一条的回执（「已记入…」），逐条左缩进对齐气泡内文——它是账本落点的回声，不是正文。",
 	}),
 	Object.freeze({
 		file: "src/ui/knowledge-graph-map.js",
@@ -265,7 +266,7 @@ export const RICH_SLOTS = Object.freeze([
 		slot: "回放行展开的全文（驳回理由/拒交原因/机器兜底…）",
 		reason:
 			"这一格给的是那一行**全文**（纯展开收起，供核对当时写了什么）；"
-			+ "这一屏的职责是核对，逐字优先于好看，⛔ 不在这里做第二套排版。"
+			+ "这一屏的职责是核对，逐字优先于好看，不在这里做第二套排版。"
 			+ "（同一行里原先那份「提案正文」已接进 `bodyOf` 正文出口，登记随之删掉。）",
 	}),
 ]);

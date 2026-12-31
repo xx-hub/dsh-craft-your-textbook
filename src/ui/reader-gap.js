@@ -42,7 +42,9 @@
  * 5. **本模块不证好看**：无 DOM、无浏览器 ⇒ 三类区块的位置、配色、字号，以及那颗动作键点下去
  *    之后的滚动行为，都归人工边界（ADR-0035 画廊）。
  */
+import { TOKENS } from "./tokens.js";
 import { createElement } from "react";
+import { Icon } from "./icons.js";
 // ⚠️ **唯一出处**：两套态词与 `title` 归一化都从问卷那一处取（当时的模块）
 //    ——⛔ 本文件不再手抄第二份态词表、⛔ 也不再自带一份 `normalizeTitle`。
 // ⚠️ 取的是**无 Node 依赖**的那一个文件（`src/reader-questionnaire-vocab.js`；后来把它搬到了 `src/` 根级）：本模块进浏览器 bundle（`build.mjs` 的 `platform: 'browser'`），
@@ -87,7 +89,7 @@ export const READER_GAP_NOTES = Object.freeze({
 		"这些条目读者答了「不确定」：同样照常讲。想少讲，只能靠人在图上逐卡划。",
 	[READER_GAP_KINDS.unfit]:
 		"这些片读者答了「这片不是问我的」：这批条目默认讲（换主语重写发生在书里，问卷不再问第二遍）。"
-		+ "⚠️ 这意味着它们可能永远拿不到读者输入——想砍掉它们，只能靠人在图上逐卡划。",
+		+ "这意味着它们可能永远拿不到读者输入——想砍掉它们，只能靠人在图上逐卡划。",
 });
 
 /**
@@ -95,7 +97,7 @@ export const READER_GAP_NOTES = Object.freeze({
  * 它同时出现在第③类那一块上：定了「不再问一轮」⇒ 那批条目**永远拿不到读者输入**。
  */
 export const READER_GAP_UNFIT_COST =
-	"⚠️ 这批条目可能永远拿不到读者输入：想砍，只能靠人在图上逐卡划。";
+	"这批条目可能永远拿不到读者输入：想砍，只能靠人在图上逐卡划。";
 
 /**
  * 那一颗**能走的动作**的文案（逐字）。
@@ -285,22 +287,21 @@ export function ReaderGapBlock({ reading }) {
 		"div",
 		{
 			style: {
-				marginTop: "10px",
-				padding: "8px 10px",
-				borderRadius: "10px",
-				border: "1px solid var(--dsw-alias-border-l2)",
-				background: "var(--dsw-alias-bg-layer-1)",
+				marginTop: TOKENS.space[10],
+				padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+				borderTop: "1px solid var(--wb-color-border-hairline)",
 			},
 			"data-reader-gap": "1",
 		},
 		createElement(
 			"div",
-			{ style: { fontSize: "13px", fontWeight: 600 } },
-			"⚠️ 这批条目拿不到读者输入",
+			{ style: { fontSize: TOKENS.type.body, fontWeight: TOKENS.weight.semibold, display: "flex", alignItems: "center", gap: TOKENS.space[4] } },
+			createElement(Icon, { name: "warning" }),
+			"这批条目拿不到读者输入",
 		),
 		createElement(
 			"p",
-			{ style: { margin: "4px 0 6px", fontSize: "12px", opacity: 0.8 } },
+			{ style: { margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[6]}px`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 			"下面按三类分开记账：每一行只讲这一片，并如实写出这一片有多少条拿不到输入。",
 		),
 		...Object.values(READER_GAP_KINDS).map((kind) => {
@@ -312,15 +313,15 @@ export function ReaderGapBlock({ reading }) {
 					key: kind,
 					"data-reader-gap-kind": kind,
 					style: {
-						padding: "6px 0",
-						borderTop: "1px solid var(--dsw-alias-border-l2)",
-						fontSize: "13px",
+						padding: `${TOKENS.space[6]}px 0`,
+						borderTop: "1px solid var(--wb-color-border-hairline)",
+						fontSize: TOKENS.type.body,
 					},
 				},
-				createElement("div", { style: { fontWeight: 600 } }, READER_GAP_LABELS[kind]),
+				createElement("div", { style: { fontWeight: TOKENS.weight.semibold } }, READER_GAP_LABELS[kind]),
 				createElement(
 					"p",
-					{ style: { margin: "2px 0 4px", fontSize: "12px", opacity: 0.75 } },
+					{ style: { margin: `${TOKENS.space[2]}px 0 ${TOKENS.space[4]}px`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted } },
 					READER_GAP_NOTES[kind],
 				),
 				...lines.map((line) =>
@@ -334,9 +335,9 @@ export function ReaderGapBlock({ reading }) {
 							style: {
 								display: "flex",
 								alignItems: "baseline",
-								gap: "10px",
+								gap: TOKENS.space[10],
 								flexWrap: "wrap",
-								padding: "2px 0",
+								padding: `${TOKENS.space[2]}px 0`,
 							},
 						},
 						createElement("span", null, `${line.slice}：本片 ${line.gaps} 条`),
@@ -357,11 +358,12 @@ export function ReaderGapBlock({ reading }) {
 								// ⛔ 目标本身仍然是真锚：改回死锚会让 `test/test-reader-gap.mjs`
 								// 那条导航格当场红（那条判据不看 title，直接咬住 `data-kg-merged`）。
 								title: `去「知识点图」这一步`,
-								style: { fontSize: "12px" },
+								style: { fontSize: TOKENS.type.meta, color: TOKENS.color.accent },
 								onClick: (event) => {
 									if (event !== null && typeof event.preventDefault === "function") event.preventDefault();
 									goToGraphVerdicts();
 								},
+								"data-wb": "link",
 							},
 							READER_GAP_ACTION_TEXT,
 						),
@@ -372,7 +374,7 @@ export function ReaderGapBlock({ reading }) {
 							"p",
 							{
 								"data-reader-gap-cost": "1",
-								style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.75 },
+								style: { margin: `${TOKENS.space[4]}px 0 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted },
 							},
 							READER_GAP_UNFIT_COST,
 						)

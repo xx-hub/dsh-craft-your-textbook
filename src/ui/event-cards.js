@@ -10,12 +10,24 @@
  */
 
 import { createElement, useEffect, useRef, useState } from "react";
+import { copyText } from "../copy.js";
+import { isTokenIssueOf } from "./now-model.js";
 import { S } from "./styles.js";
+import { TOKENS } from "./tokens.js";
+import { Icon } from "./icons.js";
 // 卡头行（问句一行＋事实句一行）是**共用小件**——站 0 先用，
 // 后续各决策站复用同一件（字号/间距/颜色只定义在那里一次）。
 import { CardHead, CARD_HEAD_QUESTION_STYLE } from "./card-head.js";
 // 每站卡上那**一行**（自动跑代拍过的站才有）——取与翻的唯一出口。
-import { afkLineOf, afkPresetLine } from "./afk-surface.js";
+import {
+	afkLineOf,
+	afkPresetLine,
+	afkUnsupportedSupportNote,
+	afkRouteOf,
+	afkSelectionOf,
+	AFK_PRESET_NO_FORM_NOTE,
+	AFK_PRESET_UNKNOWN_FORM_LABEL,
+} from "./afk-surface.js";
 // 全书汉字／知识点读数与它的**唯一取数口**（接口由同轮的读数接线给）
 // ——交付卡在这里接渲染（终检卡不需要那两个读数，见 `finalApprovalFacts` 的注释）。
 import {
@@ -42,11 +54,11 @@ import { BODY_MEASURE_MAX_WIDTH, BODY_KIND_MARKDOWN, bodyOf } from "./md-render.
 // 上传前那道**按格式**的体积预检走 `judgeMaterialUploadSize`（500MB 与 200MB 两道
 // 分别说、PDF 与非 PDF 分别说），所以这里**不再**直接摸 `MAX_UPLOAD_BYTES`／
 // `uploadTooLargeMessage` —— 那两个仍归服务端 413 与 domain-rules 那一节所有。
-// 选到「云端通道不收」的格式（epub）时**不许静默丢掉**——判定与四档结局
+// 选到「云端通道不收」的格式（mobi／azw3）或本地转换格式的坏 zip 时**不许静默丢掉**——判定与各档结局
 // 走两侧共用的 `judgeMaterialFileIntake`（服务端闸门调的是同一份），所以这里连同它的状态词一起取。
 import {
 	PHASES, goldChapterNo, materialFormatAccept, judgeMaterialUploadSize, MATERIAL_INTAKE,
-	judgeMaterialFileIntake, checkBlocksDelivery, checkStateIsNonBlocking, productFamilyPathFor,
+	judgeMaterialFileIntake, shouldReadDirectTextBytesAtSelection, checkBlocksDelivery, checkStateIsNonBlocking, productFamilyPathFor,
 	// 拍板键文案与后果句的**定义**搬进了领域规则的「拍板键文案」区（commit b53fe6f5）
 	// （下方那行 `export { … } from` 只为测试与契约的取词路径不变）；卡内渲染仍要读本地绑定。
 	GATE_PASS_LABEL, GATE_REJECT_LABEL, GATE_SKIP_LABEL, GATE_ROLLBACK_LABEL,
@@ -60,7 +72,7 @@ import {
 // 界面用词表（批 2）：阶段片不再各写一套短标签，取词只此一处。
 // 演示书那句提示（`demoQualityChecksNote`）与它的判据
 // （`isDemoBook`）都住这里——阶段页第 6 阶段那块调的是**同一句**（句子只此一份）。
-import { PHASE_UI, phaseChipTitlePrefix, DECISION_QUESTION, gateHuman, gateWaitsForHuman, stageLabelHuman, checkHuman, materialConversionActivityText, convertedIcon, demoQualityChecksNote, isDemoBook, gateDecidedNote, materialRoleNote, finalApprovalNote, finalApprovalNeedNote, finalRedoRows, FINAL_REDO_HEADING, FINAL_REDO_FOOT, aiReportEventReadings } from "./view-rules.js";
+import { PHASE_UI, phaseChipTitlePrefix, DECISION_QUESTION, gateHuman, gateWaitsForHuman, stageLabelHuman, checkHuman, materialConversionActivityText, convertedIcon, demoQualityChecksNote, isDemoBook, gateDecidedNote, materialRoleNote, finalApprovalNote, finalApprovalNeedNote, finalRedoRows, FINAL_REDO_HEADING, FINAL_REDO_FOOT, aiReportEventReadings, bookStateWord, checkingRemainingText, CHECKING_STOP_FALLBACK_TEXT, CHECKING_DECISION_TITLE_TEXT } from "./view-rules.js";
 // 章完成度的唯一一份口径：章节卡与状态卡都读 `rules.chapterIsDone`——服务端
 // `chapterStatus[].done` 优先（它含「检查记录审的是当前这份正文」），老服务端才退回
 // 「章级交工事件 ＋ 无未处置意见」。⛔ 本文件不再各写一份。
@@ -101,6 +113,22 @@ import {
  */
 const NO_SOURCES = Object.freeze([]);
 
+/**
+ * 元信息文字的降档样式（ADR-0075；spec §3.5 规则 4）。
+ *
+ * 全文件（以及复用的 08–10 域文件）里的**元信息**——事实句、提示、计数、说明、
+ * 连贯性补注——都只取这两档：字号只到 `TOKENS.type.meta`，颜色只从语义槽的次／弱档取，
+ * 不再用正文 13px 或 `opacity: strong` 与卡身内容抢同一档。⛔ 不在这里写任何裸值。
+ */
+export const CARD_META_STYLE = Object.freeze({
+	fontSize: TOKENS.type.meta,
+	color: TOKENS.color.text.secondary,
+});
+export const CARD_META_QUIET_STYLE = Object.freeze({
+	fontSize: TOKENS.type.meta,
+	color: TOKENS.color.text.muted,
+});
+
 // ── 机器检查清单（批 2，2026-09-20 用户拍板）─────────────────────────────────
 // 原来 12 条 ✅ 平铺在卡里，加上 AI 自查 6 条 = 18 行绿勾，把唯一的决策按钮挤出首屏。
 // 改成一行摘要 + 折叠细则；**有没过项时不折叠**——失败项不该藏起来。
@@ -134,21 +162,24 @@ export function MachineChecks({ checks, openByDefault = false }) {
 	const rows = list.map((check) =>
 		createElement(
 			"div",
-			{ key: check.name, style: { margin: "4px 0" } },
+			{ key: check.name, style: { margin: `${TOKENS.space[4]}px 0` } },
 			createElement(
 				"span",
 				null,
-				check.state === "skipped"
-					? "⏭"
-					: (check.state === "not-checked" || check.state === "not-rechecked")
-						? "❔"
-						: check.state === "not-applicable"
-							? "➖"
-							: check.ok !== true
-								? "❌"
-								: check.warn === true
-									? "⚠️"
-									: "✅",
+				createElement(Icon, {
+					name:
+						check.state === "skipped"
+							? "skip"
+							: (check.state === "not-checked" || check.state === "not-rechecked")
+								? "help"
+								: check.state === "not-applicable"
+									? "minus"
+									: check.ok !== true
+										? "error"
+										: check.warn === true
+											? "warning"
+											: "check",
+				}),
 			),
 			` ${checkHuman(check.name)}`,
 			check.state === "skipped"
@@ -156,9 +187,9 @@ export function MachineChecks({ checks, openByDefault = false }) {
 						"span",
 						{
 							style: {
-								marginLeft: "6px",
-								fontSize: "12px",
-								color: "#9a6700",
+								marginLeft: TOKENS.space[6],
+								fontSize: TOKENS.type.meta,
+								color: TOKENS.color.warn,
 							},
 						},
 						"（已跳过，未验，不拦交付）",
@@ -168,9 +199,9 @@ export function MachineChecks({ checks, openByDefault = false }) {
 							"span",
 							{
 								style: {
-									marginLeft: "6px",
-									fontSize: "12px",
-									color: "#9a6700",
+									marginLeft: TOKENS.space[6],
+									fontSize: TOKENS.type.meta,
+									color: TOKENS.color.warn,
 								},
 							},
 							check.state === "not-rechecked" ? "（未重跑，未检查，不算通过）" : "（未检查，没有口径，不算通过）",
@@ -181,9 +212,9 @@ export function MachineChecks({ checks, openByDefault = false }) {
 						"span",
 						{
 							style: {
-								marginLeft: "6px",
-								fontSize: "12px",
-								color: "#9a6700",
+								marginLeft: TOKENS.space[6],
+								fontSize: TOKENS.type.meta,
+									color: TOKENS.color.warn,
 							},
 						},
 						"（只是提示，不拦交付）",
@@ -191,13 +222,13 @@ export function MachineChecks({ checks, openByDefault = false }) {
 				: null,
 			createElement(
 				"span",
-				{ style: { opacity: 0.7, marginLeft: "6px", fontSize: "12px" } },
+				{ style: { opacity: TOKENS.opacity.muted, marginLeft: TOKENS.space[6], fontSize: TOKENS.type.meta } },
 				check.note ?? "",
 			),
 		),
 	);
 	const summary =
-		`🔧 机器也查过了 ${list.length} 项，` +
+		`机器也查过了 ${list.length} 项，` +
 		// ⚠️ 有跳过项/未检查项/免验项时**不许说「全过」**：
 		// 全过＝每一项都验过了，而跳过的那些**没验**、未检查的那些**不知道**、免验的那些**按设定不判**。
 		(failed > 0
@@ -213,10 +244,10 @@ export function MachineChecks({ checks, openByDefault = false }) {
 	if (failed > 0 || warned > 0 || skipped > 0 || notChecked > 0 || declaredExempt > 0)
 		return createElement(
 			"div",
-			{ style: { margin: "10px 0" } },
+			{ style: { margin: `${TOKENS.space[10]}px 0` } },
 			createElement(
 				"p",
-				{ style: { margin: "0 0 4px", fontSize: "12px", fontWeight: 600 } },
+				{ style: { margin: `0 0 ${TOKENS.space[4]}px`, fontSize: TOKENS.type.meta, fontWeight: TOKENS.weight.semibold } },
 				summary,
 			),
 			...rows,
@@ -226,15 +257,15 @@ export function MachineChecks({ checks, openByDefault = false }) {
 		// 交付页那两块要**默认打开**（可收）——`openByDefault` 只影响
 		// 全过那一支；有失败/提示/跳过时本来就不折（那三档不藏）。终检卡不传它 ⇒ 全过照旧折。
 		{
-			style: { margin: "10px 0" },
+			style: { margin: `${TOKENS.space[10]}px 0` },
 			...(openByDefault === true ? { open: true } : {}),
 		},
 		createElement(
 			"summary",
-			{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.85 } },
+			{ style: { cursor: "pointer", ...CARD_META_STYLE } },
 			`${summary}（点开看每一项）`,
 		),
-		createElement("div", { style: { margin: "6px 0 0" } }, ...rows),
+		createElement("div", { style: { margin: `${TOKENS.space[6]}px 0 0` } }, ...rows),
 	);
 }
 
@@ -298,8 +329,8 @@ export function PhaseBar(props) {
 			let label = PHASE_UI[item.n] ?? item.label;
 			// 批 4（屏判读）：原来这里把当前格的阶段名整个换成「⚡轮到你」——于是「拍板定方案」
 			// 那一格只剩「⚡轮到你」，看不出是哪个阶段（用户要的恰恰是"知道自己到哪一步"）。
-			// 状态词要带出来，但名字不能丢：用前缀图标，与步清单同款。
-			if (item.n === phase && humanTurn) label = `⚡ ${label}`;
+			// 状态词要带出来，但名字不能丢：用共享 SVG 图标作前缀。
+			const turnMark = item.n === phase && humanTurn;
 			const count = isMaterialPhase
 				? (Number.isSafeInteger(props.materialCount) ? props.materialCount : 0)
 				: typeof artifactCountOf === "function"
@@ -308,7 +339,7 @@ export function PhaseBar(props) {
 			// `📄` 的含义是"这一步已经有产物"（ADR-0012 决策 1）。材料**不是产物**——它与产物
 			// 是两个轴的事实（`GLOSSARY.md`「素材角色」「材料分量」与「有正文的产物」那一族分轴），
 			// 所以阶段 1 那一格**不借它顶上**（这一轮二选一：给材料自己的标记／那一格不加标记 ⇒ 选后者）。
-			if (count > 0 && state === "done" && !isMaterialPhase) label = `${label} 📄`;
+			const hasArtifact = count > 0 && state === "done" && !isMaterialPhase;
 			const clickable = typeof onSelect === "function";
 			const isViewed = viewed === item.n;
 			// 回看态＝用户手里不是"现在"（`viewed` 非空）；此刻「当前阶段」那一格就是「回到现在」。
@@ -321,7 +352,7 @@ export function PhaseBar(props) {
 					style: {
 						...S.seg(state),
 						...(clickable ? { cursor: "pointer" } : {}),
-						outline: isViewed ? "2px solid var(--dsw-alias-label-primary)" : "none",
+						outline: isViewed ? `2px solid ${TOKENS.color.text.primary}` : "none",
 						outlineOffset: isViewed ? "-2px" : "0",
 					},
 					// hover 文案**两态同形**（都写「去「X」这一步 · 有几份…」）：目的地信息一致，
@@ -339,7 +370,11 @@ export function PhaseBar(props) {
 							}`
 						: undefined,
 					onClick: clickable ? () => onSelect(item.n) : undefined,
+					"data-selected": state === "current" || isViewed ? "1" : undefined,
+					"data-wb": "seg",
 				},
+				turnMark ? createElement(Icon, { key: "turn", name: "zap" }) : null,
+				hasArtifact ? createElement(Icon, { key: "artifact", name: "file" }) : null,
 				label,
 			);
 		}),
@@ -460,6 +495,8 @@ export function WizardCard(props) {
 			placeholder: "比如：初中数学：有理数",
 			value: name,
 			onChange: (e) => edit(setName)(e.target.value),
+			"aria-invalid": error !== null && name.trim() === "" ? "true" : undefined,
+			"data-wb": "input",
 		}),
 		createElement("label", { style: S.label }, "这本书学完，要能做到什么？"),
 		createElement("textarea", {
@@ -468,59 +505,65 @@ export function WizardCard(props) {
 				"比如：能独立做对教材配套的基础题，并说出每个概念是什么、为什么、怎么用",
 			value: goal,
 			onChange: (e) => edit(setGoal)(e.target.value),
+			"aria-invalid": error !== null && goal.trim() === "" ? "true" : undefined,
+			"data-wb": "input",
 		}),
 		// 这句预告**逐字照裁**（ADR-0037 决策 5 那一句
 		// 「文案要预告『先写个大概，后面有一张卡跟你细化』」的落地写法）。它把这一格从一句空要求
 		// 变成一个有下文的约定：粗档先写个大概，读过材料后由站 3 那张卡陪着细成 3–5 条。
 		createElement(
 			"p",
-			{ style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			"先写个大概就行——读过材料后有一张卡陪你把它细成 3–5 条",
 		),
 		createElement(
 			"div",
-			{ style: { marginTop: "8px" } },
+			{ style: { marginTop: TOKENS.space[8] } },
 			createElement(
 				"label",
-				{ style: { ...S.label, marginTop: "0" } },
+				{ style: { ...S.label, marginTop: 0 } },
 				"学习者的背景（选填，让建议更贴切）",
 			),
 			createElement(
 				"div",
-				{ style: { display: "flex", gap: "6px" } },
+				{ style: { display: "flex", gap: TOKENS.space[6] } },
 				createElement("input", {
-					style: { ...S.input, margin: "4px 0 6px", flex: 1 },
+					style: { ...S.input, margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[6]}px`, flex: 1 },
 					placeholder: "比如：三年级，想补古诗背诵和作文",
 					value: hint,
 					onChange: (e) => setHint(e.target.value),
+					"aria-invalid": undefined,
+					"data-wb": "input",
 				}),
 				createElement(
 					"button",
 					{
 						// 批 4（第一屏判读）：原来「✨ AI 建议」也是 bigBtn(true)，和「创建这本书」
 						// 两个一模一样的蓝实心并排——第一屏上"该点哪儿"又糊了。主操作只有一个：创建。
-						style: S.disabled({ ...S.ghostBtn(false), padding: "6px 14px", marginTop: "4px" }, suggestLoading),
+						style: { ...S.ghostBtn(false), padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px`, marginTop: TOKENS.space[4] },
 						onClick: requestSuggest,
 						disabled: suggestLoading,
+						"data-wb": "btn-secondary",
 					},
-					"✨ AI 建议",
+					"AI 建议",
 				),
 			),
 		),
 		suggestions.length > 0
 			? createElement(
 					"div",
-					{ style: { marginTop: "4px" } },
+					{ style: { marginTop: TOKENS.space[4] } },
 					createElement(
 						"p",
-						{ style: { margin: "0 0 4px", fontSize: "12px", opacity: 0.7 } },
+						{ style: { margin: `0 0 ${TOKENS.space[4]}px`, ...CARD_META_QUIET_STYLE } },
 						"点一个 AI 建议自动填好（可再改）",
 						createElement(
 							"button",
 							{
-								style: S.disabled({ ...S.smallLink, marginLeft: "10px" }, suggestLoading),
+								style: { ...S.smallLink, marginLeft: TOKENS.space[10] },
 								onClick: requestSuggest,
 								disabled: suggestLoading,
+								"data-wb": "link",
 							},
 							"换一批",
 						),
@@ -532,10 +575,12 @@ export function WizardCard(props) {
 								key: index,
 								style: {
 									...S.projectBtn(false),
-									margin: "0 6px 6px 0",
+									margin: `0 ${TOKENS.space[6]}px ${TOKENS.space[6]}px 0`,
 									textAlign: "left",
 								},
 								onClick: () => pickSuggestion(suggestion),
+								"data-selected": undefined,
+								"data-wb": "seg",
 							},
 							`${suggestion.name ?? ""}：${(suggestion.goal ?? "").slice(0, 30)}${(suggestion.goal ?? "").length > 30 ? "…" : ""}`,
 						),
@@ -544,8 +589,8 @@ export function WizardCard(props) {
 			: suggestLoading
 				? createElement(
 						"p",
-						{ style: { margin: "8px 0", fontSize: "12px", opacity: 0.7 } },
-						"💡 AI 正在想建议……",
+						{ style: { margin: `${TOKENS.space[8]}px 0`, ...CARD_META_QUIET_STYLE } },
+						"AI 正在想建议……",
 					)
 				: null,
 		// ⚠️ 「给谁用？」那两颗 radio 整块**搬去站 4**
@@ -558,6 +603,7 @@ export function WizardCard(props) {
 				type: "checkbox",
 				checked: science,
 				onChange: (e) => setScience(e.target.checked),
+				"data-wb": "check",
 			}),
 			" 理科内容（公式较多，转换时开启公式识别）",
 		),
@@ -567,23 +613,24 @@ export function WizardCard(props) {
 		error !== null ? createElement("p", { style: S.error }, error) : null,
 		createElement(
 			"div",
-			{ style: { marginTop: "8px" } },
+			{ style: { marginTop: TOKENS.space[8] } },
 			createElement(
 				"button",
-				{ style: S.disabled(S.bigBtn(true), busy), onClick: submit, disabled: busy },
+				{ style: S.bigBtn(true), onClick: submit, disabled: busy, "data-wb": "btn-primary" },
 				"创建这本书",
 			),
 		),
 		createElement(
 			"p",
-			{ style: { margin: "10px 0 0", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `${TOKENS.space[10]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			"还不确定这套流程适不适合你？",
 			createElement(
 				"button",
 				{
-					style: S.disabled({ ...S.smallLink, marginLeft: "6px" }, busy),
+					style: { ...S.smallLink, marginLeft: TOKENS.space[6] },
 					disabled: busy,
 					onClick: () => onCreateDemo(),
+					"data-wb": "link",
 				},
 				// （承诺账 D「说不清」第 4 条）：「2 分钟走完全程」查无机制——demo 与真实共用
 				// 同一套确认点（口径见 `GLOSSARY.md` 的「确认点」词条），全程要用户在每一个停点上拍板，
@@ -600,15 +647,15 @@ export function WizardCard(props) {
 // 两件都在卡**外**、由壳按顺序摆（见 `client-entry.js` 的无书单屏）；推广块默认折成一行，
 // 不占首屏。内容一个字没改（合作方链接仍是真超链接）——只是默认态与位置。
 /** 折叠口那一行（唯一出处）。 */
-export const PROMO_FOLD_SUMMARY = "💡 关于本项目（邀请码 / 破卷）";
+export const PROMO_FOLD_SUMMARY = "关于本项目（邀请码 / 破卷）";
 export function PromoFoldBlock() {
 	return createElement(
 		"details",
-		{ style: { margin: "10px 0" } },
+		{ style: { margin: `${TOKENS.space[10]}px 0` } },
 		createElement(
 			"summary",
 			{
-				style: { cursor: "pointer", fontSize: "12px", opacity: 0.75 },
+				style: { cursor: "pointer", ...CARD_META_QUIET_STYLE },
 			},
 			PROMO_FOLD_SUMMARY,
 		),
@@ -616,19 +663,19 @@ export function PromoFoldBlock() {
 			"div",
 			{
 				style: {
-					marginTop: "8px",
-					padding: "8px 10px",
-					fontSize: "12px",
-					lineHeight: 1.6,
-					opacity: 0.75,
-					border: "1px solid var(--dsw-alias-border-l2)",
-					borderRadius: "8px",
-					background: "var(--dsw-alias-bg-layer-1)",
+					marginTop: TOKENS.space[8],
+					padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+					fontSize: TOKENS.type.meta,
+					lineHeight: TOKENS.leading.reading,
+					color: TOKENS.color.text.muted,
+					border: "1px solid var(--wb-color-border-hairline)",
+					borderRadius: TOKENS.radius[8],
+					background: "var(--wb-color-surface-card)",
 				},
 			},
 			createElement(
 				"p",
-				{ style: { margin: "0 0 4px" } },
+				{ style: { margin: `0 0 ${TOKENS.space[4]}px` } },
 				"本项目是",
 				createElement(
 					"a",
@@ -637,9 +684,10 @@ export function PromoFoldBlock() {
 						target: "_blank",
 						rel: "noopener noreferrer",
 						style: {
-							color: "var(--dsw-alias-state-business-primary)",
+							color: "var(--wb-color-accent)",
 							textDecoration: "underline",
 						},
+						"data-wb": "link",
 					},
 					"【破卷】",
 				),
@@ -658,9 +706,9 @@ export function PromoFoldBlock() {
  * 优先后端落账的人话 `meta.lastErrorHuman`（页数超限／Token 失效已由 `humanizeMineruError`
  * 归一成人话），没有它才回退账本那边给来的原文（老书就是这个形状）。
  */
-const ERROR_HEADING = "⚠️ 这一步出错了";
+const ERROR_HEADING = "这一步出错了";
 const TOKEN_HINT =
-	"💡 MinerU Token 可能失效，可到工作台「MinerU Token」处点「重新设置」换新 Token。";
+	"MinerU Token 可能失效：点「去设置」里的「重新设置」换一个新 Token。";
 function humanErrorOf(meta, fallbackMessage) {
 	if (typeof meta?.lastErrorHuman === "string" && meta.lastErrorHuman !== "")
 		return meta.lastErrorHuman;
@@ -676,8 +724,6 @@ function lastErrorEventMessage(events) {
 	}
 	return undefined;
 }
-const isTokenIssueOf = (text) => text.includes("Token") || text.includes("token");
-
 // ── 上传区（Phase 1） ───────────────────────────────────────────────────────
 
 /**
@@ -813,7 +859,7 @@ export function uploadDisabledReason({ busy, uploading, pendingCount, agree }) {
  * 抛出去则会把「选个文件」变成一次报错，而错的原因（老浏览器没有 `arrayBuffer`）与用户无关。
  *
  * ⚠️ 整份读进内存是既有口径：`uploadSource` 对每一份真正要上传的文件也是 `await file.arrayBuffer()`
- * ——这里没有新开一条更贵的路（而且只对通道外的那几档走）。
+ * ——这里没有新开一条更贵的路（而且只对需要字节判定的那几档走）。
  */
 async function readBytesOf(file) {
 	if (file === null || file === undefined || typeof file.arrayBuffer !== "function") return null;
@@ -881,12 +927,13 @@ export function UploadArea(props) {
 	// 选择文件（可多选）：只把名字与文件收进待传清单，**不猜角色、也不发识别请求**。
 	//
 	// ⚠️ **选到不该收的文件不许静默丢掉。** 原实现是「选到什么就往
-	// `pending` 里塞什么」，于是 `.epub` 这种云端通道根本不收的格式会一路走到上传、吃一句
+	// `pending` 里塞什么」，于是 `.mobi` 这种云端通道根本不收的格式会一路走到上传、吃一句
 	// 400（用户白等），而 `<input accept>` 又让它常常**连选都选不到**——两头都不说话。
 	// 现在这一格先过**两侧共用的那份判据**（`judgeMaterialFileIntake`，服务端闸门调的是同一份）：
-	//   · 受理的：照旧进待传清单；
-	//   · 通道外有出路的（epub）：**不进清单**，屏上给一条可执行的提示；
-	//   · 坏件：**不进清单**，报「文件已损坏」（与「格式不支持」分开，用户要做的事不一样）。
+	//   · 受理的：照旧进待传清单（本地转换格式的好 zip、html／htm／xhtml 也在这一档）；
+	//   · 通道外有出路的（mobi／azw3）：**不进清单**，屏上给一条可执行的提示；
+	//   · 坏件（epub 坏 zip）与直读非文本：**不进清单**，报各自的失败原因（「已损坏」与
+	//     「不是文本」分开，用户要做的事不一样）。
 	// 「拦」的话为什么走 `error` 而不是 `notice`：`notice` 在本卡的定义是「**不拦**，只说」
 	// （那一轮补的体积说明）——这两种文件是真没被收下，染成中性色就是另一句假话。
 	const applyPicked = (judged) => {
@@ -902,7 +949,7 @@ export function UploadArea(props) {
 		}
 		if (accepted.length === 0) return;
 		// ⚠️ 用**函数式**更新而不是「拿闭包里那份 `pending` 算完再 set」：这一格现在可能是
-		// **异步**到的（通道外那几档要读字节），两次快选之间闭包里那份可能已经过期——
+		// **异步**到的（要读字节的那几档），两次快选之间闭包里那份可能已经过期——
 		// 拿旧的算完覆写，会把先选的那一批悄悄丢掉。
 		setPending((prev) => {
 			const seen = new Set();
@@ -924,10 +971,14 @@ export function UploadArea(props) {
 		const files = Array.from(e.target.files ?? []);
 		e.target.value = "";
 		if (files.length === 0) return;
-		// 第一段只看名字（同步，绝大多数路径走这里）；只有**通道外**那几档要读字节——
-		// 不读字节就分不出「这个格式云端不收」与「这份文件本身是坏的」。
+		// 第一段只看名字（同步，绝大多数路径走这里）；只有判据声明 `needsBytes` 的那几档
+		// （epub 坏 zip）与小文件的直读预检要读字节——不读字节就分不出「好 zip」与「坏 zip」，
+		// 也看不见直读件的编码／NUL 问题。
 		const byName = files.map((file) => ({ file, verdict: judgeMaterialFileIntake({ name: file.name }) }));
-		if (byName.every((one) => one.verdict.needsBytes === false)) {
+		// 直读格式的小文件预检走领域规则的 shared 谓词（读取代价策略，不是第二道体积上限）。
+		const needsRead = (file, verdict) => verdict.needsBytes === true
+			|| shouldReadDirectTextBytesAtSelection({ name: file?.name, size: file?.size });
+		if (byName.every((one) => !needsRead(one.file, one.verdict))) {
 			applyPicked(byName);
 			return;
 		}
@@ -935,7 +986,7 @@ export function UploadArea(props) {
 		// **不替这份文件宣布「已损坏」**（少说一句只是啰嗦，多说一句就是承诺）。
 		void (async () => {
 			const judged = await Promise.all(byName.map(async ({ file, verdict }) => (
-				verdict.needsBytes === true
+				needsRead(file, verdict)
 					? { file, verdict: judgeMaterialFileIntake({ name: file.name, bytes: await readBytesOf(file) }) }
 					: { file, verdict }
 			)));
@@ -1029,6 +1080,11 @@ export function UploadArea(props) {
 	});
 	// 「云端通道不收、但有出路」那一行（唯一出口在 `rules.js`，现算一次）。
 	const offChannelNote = offChannelMaterialFormatNote();
+	// 层级拍板（ADR-0075）：一卡只有一个实心主推进键——
+	// 演示书阶段一的出口是「▶ 开始演示」；真实书还没材料时是「上传」；
+	// 有已传材料后是「② 开始转换」；其余降为描边次动作。
+	const uploadIsPrimary = !demoNextVisible && sources.length === 0;
+	const convertIsPrimary = !demoNextVisible && sources.length > 0;
 
 	return createElement(
 		"div",
@@ -1042,22 +1098,22 @@ export function UploadArea(props) {
 					"div",
 					{
 						style: {
-							margin: "0 0 10px",
-							padding: "8px 10px",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-state-error-primary)",
+							margin: `0 0 ${TOKENS.space[10]}px`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+							borderRadius: TOKENS.radius[8],
+							border: "1px solid var(--wb-color-error)",
 						},
 					},
 					createElement(
 						"strong",
-						{ style: { color: "var(--dsw-alias-state-error-primary)" } },
+						{ style: { color: "var(--wb-color-error)" } },
 						ERROR_HEADING,
 					),
-					createElement("p", { style: { margin: "6px 0 0" } }, errorText),
+					createElement("p", { style: { margin: `${TOKENS.space[6]}px 0 0` } }, errorText),
 					isTokenIssueOf(errorText)
 						? createElement(
 								"p",
-								{ style: { margin: "4px 0 0", fontSize: "13px", opacity: 0.9 } },
+								{ style: { margin: `${TOKENS.space[4]}px 0 0`, fontSize: TOKENS.type.body, opacity: TOKENS.opacity.strong } },
 								TOKEN_HINT,
 							)
 						: null,
@@ -1074,22 +1130,22 @@ export function UploadArea(props) {
 		}),
 		createElement(
 			"strong",
-			{ style: { fontSize: "13px" } },
+			{ style: { fontSize: TOKENS.type.body } },
 			"① 上传材料（可一次选多份）",
 		),
 		// 这条长说明默认**折成一行**（今天常显占首屏）——
 		// 展开内容就是今天那一句，逐字不变（`materialRoleNote` 的两取值也没动）。
 		createElement(
 			"details",
-			{ style: { margin: "4px 0 8px" } },
+			{ style: { margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px` } },
 			createElement(
 				"summary",
-				{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.7 } },
+				{ style: { cursor: "pointer", ...CARD_META_QUIET_STYLE } },
 				UPLOAD_ROLE_FOLD_SUMMARY,
 			),
 			createElement(
 				"p",
-				{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.7 } },
+				{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 				// （判定四③）：原句 76 字压到 90 字内——删掉与上方 📁 路径行重复的「见上方 📁 路径」
 				// 与「都保存在里面」这类可从"文件夹＝书名"推出来的话。
 				// 退役「教材 PDF／上传的 PDF」，数材料说「份」。
@@ -1112,15 +1168,17 @@ export function UploadArea(props) {
 			multiple: true,
 			style: S.input,
 			onChange: pick,
+			"aria-invalid": error !== null ? "true" : undefined,
+			"data-wb": "input",
 		}),
 		createElement(
 			"p",
-			{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.7 } },
+			{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			materialFormatHint(),
 		),
 		// 「支持格式」下面另起一行，说清**云端通道不收、但有一条路**的那几档
-		// （今天只有 epub）。为什么必须常显：`<input accept>` 本来就列不出 `.epub`（那是云端通道的
-		// 事实），只靠「选到才提示」等于提示永远不出现——而票面「现象」那一句说的正是
+		// （今天只有 mobi／azw3）。为什么必须常显：`<input accept>` 本来就列不出它们（它们不在
+		// 受理面里），只靠「选到才提示」等于提示永远不出现——而票面「现象」那一句说的正是
 		// 「只列白名单让人自己猜」。
 		// ⚠️ 这一行取的是表里的 `hint`（短句：要转换、转成什么）；**完整出路**（含命令）是
 		// `guidance`，由**选到它时**那条红字说。两处都从同一张表取，只是各取一格——⛔ 不在渲染里另写。
@@ -1128,7 +1186,7 @@ export function UploadArea(props) {
 			? null
 			: createElement(
 					"p",
-					{ style: { margin: "2px 0 0", fontSize: "12px", opacity: 0.7 } },
+					{ style: { margin: `${TOKENS.space[2]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 					offChannelNote,
 				),
 		// ⚠️ 按 spec §2.2 第 8 块「已删」）：那句**格式标定**说明
@@ -1137,20 +1195,20 @@ export function UploadArea(props) {
 		pending.length > 0
 			? createElement(
 					"div",
-					{ style: { marginTop: "8px" } },
+					{ style: { marginTop: TOKENS.space[8] } },
 					createElement(
 						"div",
 						{
 							style: {
 								display: "flex",
 								alignItems: "center",
-								gap: "6px",
-								marginBottom: "4px",
+								gap: TOKENS.space[6],
+								marginBottom: TOKENS.space[4],
 							},
 						},
 						createElement(
 							"span",
-							{ style: { fontSize: "12px", fontWeight: 600 } },
+							{ style: { ...CARD_META_STYLE, fontWeight: TOKENS.weight.semibold } },
 							`待上传 ${pending.length} 份：`,
 						),
 					),
@@ -1161,9 +1219,9 @@ export function UploadArea(props) {
 								key: item.name,
 								style: {
 									display: "flex",
-									gap: "8px",
+									gap: TOKENS.space[8],
 									alignItems: "center",
-									margin: "4px 0",
+									margin: `${TOKENS.space[4]}px 0`,
 								},
 							},
 							createElement(
@@ -1171,10 +1229,10 @@ export function UploadArea(props) {
 								{
 									style: {
 										flex: 1,
-										fontSize: "12px",
 										overflow: "hidden",
 										textOverflow: "ellipsis",
 										whiteSpace: "nowrap",
+										...CARD_META_QUIET_STYLE,
 									},
 								},
 								item.name,
@@ -1188,8 +1246,8 @@ export function UploadArea(props) {
 		notice !== null
 			? createElement(
 					"p",
-					{ style: { margin: "6px 0 0", fontSize: "12px", whiteSpace: "pre-line", opacity: 0.85 } },
-					`ℹ️ ${notice}`,
+					{ style: { margin: `${TOKENS.space[6]}px 0 0`, whiteSpace: "pre-line", ...CARD_META_STYLE } },
+							notice,
 				)
 			: null,
 		error !== null ? createElement("p", { style: S.error }, error) : null,
@@ -1205,6 +1263,7 @@ export function UploadArea(props) {
 					setError(null);
 					setAgree(e.target.checked);
 				},
+				"data-wb": "check",
 			}),
 			" 我确认：只上传我有权使用的材料；造出来的是教学参考，AI 可能讲错，使用前我会请老师/家长复核",
 		),
@@ -1229,22 +1288,37 @@ export function UploadArea(props) {
 			"div",
 			{
 				style: {
-					marginTop: "8px",
+					marginTop: TOKENS.space[8],
 					display: "flex",
-					gap: "8px",
+					gap: TOKENS.space[8],
 					alignItems: "center",
 				},
 			},
-			createElement(
-				"button",
-				{
-					// 没勾声明时这颗键灰着（与 `uploadAll` 里那条校验同一件事的两面）。
-					style: S.disabled({ ...S.bigBtn(true), padding: "8px 14px" }, busy || uploading || pending.length === 0 || !agree),
-					onClick: uploadAll,
-					disabled: busy || uploading || pending.length === 0 || !agree,
-				},
-				pending.length > 0 ? `上传这 ${pending.length} 份` : "上传",
-			),
+			// 主推进键按状态二选一（两条都是静态字面量，状态矩阵的静态扫描面才扫得到）：
+			// 真实书还没材料时「上传」是实心主键；有已传材料／演示书时它只是补充材料的描边次动作。
+			uploadIsPrimary
+				? createElement(
+						"button",
+						{
+							// 没勾声明时这颗键灰着（与 `uploadAll` 里那条校验同一件事的两面）。
+							style: { ...S.bigBtn(true), padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px` },
+							onClick: uploadAll,
+							disabled: busy || uploading || pending.length === 0 || !agree,
+							"data-wb": "btn-primary",
+						},
+						// 锚点：可见文案的尾逗号只保留在实心主键这一支（另一支不写尾逗号，灰着表锚点保持唯一）。
+						pending.length > 0 ? `上传这 ${pending.length} 份` : "上传",
+					)
+				: createElement(
+						"button",
+						{
+							style: { ...S.ghostBtn(false), padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px` },
+							onClick: uploadAll,
+							disabled: busy || uploading || pending.length === 0 || !agree,
+							"data-wb": "btn-secondary",
+						},
+						pending.length > 0 ? `上传这 ${pending.length} 份` : "上传"
+					),
 		),
 		// 键灰着时理由**就在键旁边**（三种原因都有一句）；键可点时
 		// 整条不渲染。唯一出口是 `uploadDisabledReason`（⛔ 不在渲染里再拼第二份措辞）。
@@ -1252,16 +1326,16 @@ export function UploadArea(props) {
 			? null
 			: createElement(
 					"p",
-					{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.8 } },
+					{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
 					disabledReason,
 				),
 		sources.length > 0
 			? createElement(
 					"div",
-					{ style: { marginTop: "8px", fontSize: "12px", opacity: 0.85 } },
+					{ style: { marginTop: TOKENS.space[8], ...CARD_META_STYLE } },
 					createElement(
 						"div",
-						{ style: { margin: "0 0 4px" } },
+						{ style: { margin: `0 0 ${TOKENS.space[4]}px` } },
 						`已上传 ${sources.length} 份：`,
 					),
 					// ── commit fc033917：每份都能删 ────────────────────────────────
@@ -1278,44 +1352,44 @@ export function UploadArea(props) {
 								style: {
 									display: "flex",
 									alignItems: "center",
-									gap: "8px",
-									margin: "2px 0",
+									gap: TOKENS.space[8],
+									margin: `${TOKENS.space[2]}px 0`,
 								},
 							},
 							createElement(
 								"span",
-								{ style: { flex: 1, wordBreak: "break-all" } },
-								`${convertedIcon(source)} ${source.file}`,
+								{ style: { flex: 1, wordBreak: "break-all", ...CARD_META_STYLE, display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+								createElement(Icon, { name: convertedIcon(source) }),
+								source.file,
 							),
 							removing === source.file
 								? createElement(
 										"span",
-										{ style: { display: "flex", alignItems: "center", gap: "6px" } },
+										{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[6] } },
 										"删了原件就找不回来了。",
 										createElement(
 											"button",
 											{
-												style: S.disabled(
-													{ ...S.ghostBtn(true), padding: "2px 8px", fontSize: "12px" },
-													busy || converting,
-												),
+												style: { ...S.ghostBtn(true), padding: `${TOKENS.space[2]}px ${TOKENS.space[8]}px`, fontSize: TOKENS.type.meta },
 												disabled: busy || converting,
 												onClick: () => void removeSource(source.file),
+												"data-wb": "btn-secondary",
 											},
 											"确认删掉这份",
 										),
 										createElement(
 											"button",
-											{ style: S.smallLink, onClick: () => setRemoving(null) },
+											{ style: S.smallLink, onClick: () => setRemoving(null), "data-wb": "link" },
 											"算了",
 										),
 									)
 								: createElement(
 										"button",
 										{
-											style: S.disabled({ ...S.smallLink }, busy || converting),
+											style: { ...S.smallLink },
 											disabled: busy || converting,
 											onClick: () => setRemoving(source.file),
+											"data-wb": "link",
 										},
 										// ⚠️ 文案**不与材料缺口表那颗同名**：那一颗是「对红源表态」，
 										// 这一颗是「把传错的那份撤下来」，两件事。同名还会让既有的
@@ -1331,27 +1405,39 @@ export function UploadArea(props) {
 		// 「材料清单主出口＝阶段页」照旧）。
 		createElement(
 			"p",
-			{ style: { margin: "8px 0 0", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `${TOKENS.space[8]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			UPLOAD_EXIT_NOTE,
 		),
 		sources.length > 0
 			? createElement(
 					"div",
-					{ style: { marginTop: "10px" } },
-					createElement(
-						"button",
-						{
-							style: S.disabled(S.bigBtn(true), busy || converting),
-							onClick: onConvert,
-							disabled: busy || converting,
-						},
-						"② 开始转换（机器自动跑）",
-					),
+					{ style: { marginTop: TOKENS.space[10] } },
+					convertIsPrimary
+						? createElement(
+								"button",
+								{
+									style: S.bigBtn(true),
+									onClick: onConvert,
+									disabled: busy || converting,
+									"data-wb": "btn-primary",
+								},
+								"② 开始转换（机器自动跑）",
+							)
+						: createElement(
+								"button",
+								{
+									style: S.ghostBtn(false),
+									onClick: onConvert,
+									disabled: busy || converting,
+									"data-wb": "btn-secondary",
+								},
+								"② 开始转换（机器自动跑）"
+							),
 					converting
 						? createElement(
 								"p",
-								{ style: { margin: "8px 0 0", fontSize: "12px" } },
-								`🤖 ${conversionText}`,
+								{ style: { margin: `${TOKENS.space[8]}px 0 0`, ...CARD_META_STYLE } },
+								conversionText,
 							)
 						: null,
 				)
@@ -1377,27 +1463,27 @@ export function UploadArea(props) {
 					"div",
 					{
 						style: {
-							margin: "10px 0",
-							padding: "10px 12px",
-							borderRadius: "10px",
-							border: "1px solid var(--dsw-alias-border-l2)",
+							...S.subCard,
+							margin: `${TOKENS.space[10]}px 0`,
+							padding: `${TOKENS.space[10]}px ${TOKENS.space[12]}px`,
 						},
 					},
 					createElement(
 						"div",
-						{ style: { fontSize: "13px", marginBottom: "8px", opacity: 0.85 } },
+						{ style: { marginBottom: TOKENS.space[8], ...CARD_META_STYLE } },
 						"这是演示书：材料准备已完成（展示态——演示模式不真做转换，也不花模型额度）。",
 					),
 					createElement(
 						"button",
 						{
-							style: S.disabled(S.bigBtn(true), busy === true),
+							style: S.bigBtn(true),
 							disabled: busy === true,
 							// 关键键的语义钩子（D17；⛔ 不是 test id 全量体系）。
 							"data-demo-start": "1",
 							onClick: onDemoNext,
+							"data-wb": "btn-primary",
 						},
-						"▶ 开始演示（往下走）",
+							"开始演示（往下走）",
 					),
 				)
 			: null,
@@ -1444,7 +1530,7 @@ function wakeCtaOf(events) {
  * 这一步的起点、`lastEvent` 取人话错误），没有第二份推导。
  * · `meta` 必填 —— 漏了它在第一条分支就崩（`meta.status`，无 `?.`）。`spec.md` 的 error modes
  *   也把「缺 `meta`」列为这些 slot 的真错：没有书时它们一个都不渲染。
- * · `onResume` 必填 —— 两颗键（「🔁 让 AI 接着干」「我配好了，继续」）都是 `onClick: onResume`
+ * · `onResume` 必填 —— 两颗键（「🔁 让 AI 接着干」「继续」）都是 `onClick: onResume`
  *   裸接，漏了就是用户点下去**什么都不发生**、界面零变化——当时查出的静默降级那种形状
  *   （`dead-gates` 不变量 7 禁的就是它）。
  * · `onDeleteConfirm` **不**必填 —— 删书入口仍是**有意可选**的（卡内注释逐字写着「仅在父级
@@ -1516,7 +1602,7 @@ export function StatusCard(props) {
 		const isTokenIssue = isTokenIssueOf(humanError);
 		return createElement(
 			"div",
-			{ style: { ...S.focus, borderColor: "var(--dsw-alias-state-error-primary)" } },
+			{ style: { ...S.focus, borderColor: "var(--wb-color-error)" } },
 			// 卡头问句＋事实句在红标题**上面**（红标题保留：判据按它找）。
 			createElement(CardHead, {
 				question: createElement(
@@ -1528,13 +1614,13 @@ export function StatusCard(props) {
 			}),
 			createElement(
 				"strong",
-				{ style: { color: "var(--dsw-alias-state-error-primary)" } },
+				{ style: { color: "var(--wb-color-error)" } },
 				ERROR_HEADING,
 			),
-			createElement("p", { style: { margin: "6px 0" } }, humanError),
+			createElement("p", { style: { margin: `${TOKENS.space[6]}px 0` } }, humanError),
 			createElement(
 				"p",
-				{ style: { margin: "6px 0 0", fontSize: "13px", opacity: 0.9 } },
+				{ style: { margin: `${TOKENS.space[6]}px 0 0`, fontSize: TOKENS.type.body, opacity: TOKENS.opacity.strong } },
 				// （判定一 #9）：两条上限是**两件事**——500MB 是单份上传体积上限
 				// （domain-rules.MAX_UPLOAD_BYTES，前后端共用同一常量），200 页是 MinerU 单次解析的页数上限。
 				// 原来这句只说页数、不说体积，用户按 200 页拆完仍可能撞 500MB。这里一并说清。
@@ -1545,16 +1631,16 @@ export function StatusCard(props) {
 			isTokenIssue
 				? createElement(
 						"p",
-						{ style: { margin: "4px 0 0", fontSize: "13px", opacity: 0.9 } },
+						{ style: { margin: `${TOKENS.space[4]}px 0 0`, fontSize: TOKENS.type.body, opacity: TOKENS.opacity.strong } },
 						TOKEN_HINT,
 					)
 				: null,
 			createElement(
 				"button",
-				{ style: S.disabled(S.bigBtn(true), busy), onClick: onResume, disabled: busy },
+				{ style: S.bigBtn(true), onClick: onResume, disabled: busy, "data-wb": "btn-primary" },
 				// （判定一 #8）：原来这里说「▶️ 让 AI 接着干」、活性行说「[戳一下 AI]」、
 				// 状态卡说「🔁 让 AI 接着干」——同一动作三种说法，统一成这一句。
-				"🔁 让 AI 接着干",
+							"让 AI 接着干",
 			),
 			// F28 → 上传错了给「删书重来」入口。原来是两步确认
 			// （第一态纯展开、确认态才删）；这一轮改**一步**——点一下直接发 `book-delete`，旧书进
@@ -1565,30 +1651,28 @@ export function StatusCard(props) {
 						"div",
 						{
 							style: {
-								marginTop: "8px",
-								paddingTop: "8px",
-								borderTop: "1px dashed var(--dsw-alias-border-l2)",
+								marginTop: TOKENS.space[8],
+								paddingTop: TOKENS.space[8],
+								borderTop: "1px dashed var(--wb-color-border-hairline)",
 							},
 						},
 						createElement(
 							"p",
-							{ style: { margin: "0 0 6px", fontSize: "13px", opacity: 0.9 } },
+							{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontSize: TOKENS.type.body, opacity: TOKENS.opacity.strong } },
 							"上传错了？可以删掉这本书重新建一本（旧书进回收站），回到向导马上就能开始新书。",
 						),
 						createElement(
 							"button",
 							{
-								style: S.disabled(
-									{
+								style: {
 										...S.smallLink,
-										color: "var(--dsw-alias-state-error-primary)",
+										color: "var(--wb-color-error)",
 									},
-									busy,
-								),
 								onClick: onDeleteConfirm,
 								disabled: busy,
+								"data-wb": "link",
 							},
-							"🗑 删除这本书重新建",
+							"删除这本书重新建",
 						),
 					)
 				: null,
@@ -1597,7 +1681,7 @@ export function StatusCard(props) {
 	if (meta.status === "needs-config") {
 		return createElement(
 			"div",
-			{ style: { ...S.focus, borderColor: "var(--dsw-alias-state-error-primary)" } },
+			{ style: { ...S.focus, borderColor: "var(--wb-color-error)" } },
 			// 卡头问句＋事实句在红标题上面；红标题保留（判据按它找）。
 			createElement(CardHead, {
 				question: createElement(
@@ -1609,14 +1693,14 @@ export function StatusCard(props) {
 			}),
 			createElement(
 				"strong",
-				{ style: { color: "var(--dsw-alias-state-error-primary)" } },
-				"🔑 需要先配置",
+				{ style: { color: "var(--wb-color-error)" } },
+							"需要先配置",
 			),
-			createElement("p", { style: { margin: "6px 0" } }, needsConfig),
+			createElement("p", { style: { margin: `${TOKENS.space[6]}px 0` } }, needsConfig),
 			createElement(
 				"button",
-				{ style: S.disabled(S.bigBtn(true), busy), onClick: onResume, disabled: busy },
-				"我配好了，继续",
+				{ style: S.bigBtn(true), onClick: onResume, disabled: busy, "data-wb": "btn-primary" },
+				copyText("error.action.continue"),
 			),
 		);
 	}
@@ -1656,12 +1740,16 @@ export function StatusCard(props) {
 	// 产物落的也是 `工作区/chapter-05.md`，界面却说「正在写第 1 章」，用户唯一能看到的判断依据
 	// 就是这句话，最可能的动作是中断一次**本已正确**的运行重选。
 	const phaseDesc = {
-		2: "读材料挑重点：AI 正在通读你的教材（材料多时会派小助手分头读），整理成材料索引",
+		2: "读材料挑重点：AI 正在通读你的教材（材料多时会派几路 AI 分头读），整理成材料索引",
 		3: "拍板定方案：AI 正在起草设计方案（已经拍过板的会自动跳过）",
 		4: `最佳范例章：AI 正在写第 ${goldChapterNo(meta)} 章给你看效果`,
-		5: "写完整本：小助手执笔 + 小助手检查 + AI 复核，逐章推进",
+		5: "写完整本：AI 写 + AI 检查 + AI 复核，逐章推进",
 		6: "最后检查：AI 亲自做最后检查 + 机器兜底",
 	}[phase];
+	// 「还剩 N」＝剩余波次＋未清义务条数（`checking-liveness/04`）：只印 `meta.checking` 这一格
+	// 读数——⛔ 不在这里另加燃料与 O、不猜；没有／读不到就整行不出声（旧书、旧服务端照样不崩）。
+	// 这不是阶段 6 的阶段说明，也不是计时行：单独一行，不往那两处塞。
+	const checkingRemaining = checkingRemainingText(meta.checking);
 
 	// 写章进度（phase 5）：已完章数 / 总章数——**口径与过目闸门、章节卡同源**。
 	// **主来源改成服务端 `chapterStatus[].done`**（章节卡读的同一份，
@@ -1720,41 +1808,55 @@ export function StatusCard(props) {
 		}),
 		createElement(
 			"strong",
-			{ style: { fontSize: "13px" } },
-			`⏳ ${label || "准备中…"}`,
+			{ style: { fontSize: TOKENS.type.body } },
+							`${label || "准备中…"}`,
 		),
 		extra !== ""
 			? createElement(
 					"p",
-					{ style: { margin: "6px 0 0", opacity: 0.9 } },
-					`⏳ ${extra}`,
+					{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
+							`${extra}`,
 				)
 			: null,
 		phaseDesc !== undefined
 			? createElement(
 					"p",
-					{ style: { margin: "6px 0 0", opacity: 0.85 } },
-					`📌 ${phaseDesc}`,
+					{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
+							`${phaseDesc}`,
+				)
+			: null,
+		checkingRemaining !== null
+			? createElement(
+					"p",
+					{
+						style: {
+							margin: `${TOKENS.space[6]}px 0 0`,
+							...CARD_META_STYLE,
+							fontWeight: TOKENS.weight.semibold,
+						},
+						"data-textbook-checking-remaining": "1",
+					},
+					checkingRemaining,
 				)
 			: null,
 		chapterProgress !== null
 			? createElement(
 					"div",
-					{ style: { marginTop: "10px" } },
+					{ style: { marginTop: TOKENS.space[10] } },
 					createElement(
 						"div",
 						{
 							style: {
 								display: "flex",
 								justifyContent: "space-between",
-								fontSize: "12px",
-								marginBottom: "4px",
+								fontSize: TOKENS.type.meta,
+								marginBottom: TOKENS.space[4],
 							},
 						},
-						createElement("span", { style: { opacity: 0.8 } }, "章节写作进度"),
+						createElement("span", { style: { ...CARD_META_STYLE } }, "章节写作进度"),
 						createElement(
 							"span",
-							{ style: { opacity: 0.8 } },
+							{ style: { ...CARD_META_STYLE } },
 							`已完成 ${chapterProgress.done}/${chapterProgress.total} 章`,
 						),
 					),
@@ -1763,8 +1865,8 @@ export function StatusCard(props) {
 						{
 							style: {
 								height: "8px",
-								borderRadius: "4px",
-								background: "var(--dsw-alias-border-l2)",
+								borderRadius: TOKENS.radius[4],
+								background: "var(--wb-color-border-control)",
 								overflow: "hidden",
 							},
 						},
@@ -1772,8 +1874,8 @@ export function StatusCard(props) {
 							style: {
 								height: "100%",
 								width: `${Math.round((chapterProgress.done / chapterProgress.total) * 100)}%`,
-								background: "var(--dsw-alias-state-business-primary)",
-								borderRadius: "4px",
+								background: "var(--wb-color-accent)",
+								borderRadius: TOKENS.radius[4],
 								// 判据 7「少动」：宽度过渡已删（原缺省 ease 先慢后快）。
 							},
 						}),
@@ -1784,38 +1886,37 @@ export function StatusCard(props) {
 			"p",
 			{
 				style: {
-					margin: "6px 0 0",
-					fontSize: "12px",
-					opacity: stalled ? 0.7 : 0.85,
+					margin: `${TOKENS.space[6]}px 0 0`,
+					...(stalled ? CARD_META_QUIET_STYLE : CARD_META_STYLE),
 				},
 			},
 			// 这一行照常显示（计时只显示一行），判停时只报时长、不下诊断；
 			// 「好一会儿没动静了」那句话与那颗「从断点继续」的按钮归顶上的活性行。
 			// 计时行**不带**「我正在做 · 」前缀——那句话全屏只留
 			// 状态条一处；判停与不判停都只说时长（判停时活性行另说「N 分钟没动静了」）。
-			`⏱ 这一步已进行 ${humanDuration(stepElapsedMs)}`,
+							`这一步已进行 ${humanDuration(stepElapsedMs)}`,
 		),
 		wakeCta !== null
 			? createElement(
 					"div",
 					{
 						style: {
-							marginTop: "10px",
-							paddingTop: "8px",
-							borderTop: "1px dashed var(--dsw-alias-border-l2)",
+							marginTop: TOKENS.space[10],
+							paddingTop: TOKENS.space[8],
+							borderTop: "1px dashed var(--wb-color-border-hairline)",
 						},
 						"data-textbook-wake-cta": "resume",
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "13px", opacity: 0.9 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
 						String(wakeCta.data?.text ?? ""),
 					),
 					wakeLabel === ""
 						? null
 						: createElement(
 								"button",
-								{ style: S.disabled(S.bigBtn(true), busy === true), onClick: onResume, disabled: busy === true },
+								{ style: S.bigBtn(true), onClick: onResume, disabled: busy === true, "data-wb": "btn-primary" },
 								wakeLabel,
 							),
 				)
@@ -1977,22 +2078,23 @@ export function DeliveryCard(props) {
 			),
 			facts,
 		}),
-		createElement("strong", { style: { fontSize: "13px" } }, "🎉 书做好了！"),
+		createElement("strong", { style: { fontSize: TOKENS.type.body } }, "书做好了！"),
 		// 按 spec §2.11 第 4 块）：**成品入口在标题下**（原先埋在卡尾）。
 		createElement(
 			"div",
-			{ style: { display: "flex", gap: "10px", margin: "10px 0" } },
+			{ style: { display: "flex", gap: TOKENS.space[10], margin: `${TOKENS.space[10]}px 0` } },
 			createElement(
 				"button",
 				// 预览改成在 DSH 右栏打开成品——卡片里不再灌整本 <pre>，故没有「收起」态。
 				{
-					style: S.disabled(S.ghostBtn(false), busy),
+					style: S.ghostBtn(false),
 					onClick: onPreview,
 					disabled: busy,
+					"data-wb": "btn-secondary",
 				},
 				// （判定一 #13）：与终检认可卡统一——同一份 `工作区/book.md`，名字用产物词表的
 				// 「成书」，动词只有「打开」。
-				"👀 打开成书",
+					"打开成书",
 			),
 			createElement(
 				"a",
@@ -2008,8 +2110,9 @@ export function DeliveryCard(props) {
 					// 「无当前书」时 `downloadHref` 返回 null ⇒ 不渲染那颗下载键（这一支在生产里走不到：
 					// 本卡只在 `case "delivered"` 渲染，而那要求 `meta.status === "delivered"` ⇒ 有书）。
 					href: downloadHref(productRel) ?? null,
+					"data-wb": "btn-primary",
 				},
-				`⬇️ 下载《${bookName}》.md`,
+					`下载《${bookName}》.md`,
 			),
 		),
 		// 按 spec §2.11 第 5 块）：全书读数（章数／字数／知识点）；
@@ -2021,10 +2124,10 @@ export function DeliveryCard(props) {
 					{
 						style: {
 							display: "flex",
-							gap: "16px",
+							gap: TOKENS.space[16],
 							flexWrap: "wrap",
-							margin: "0 0 8px",
-							fontSize: "13px",
+							margin: `0 0 ${TOKENS.space[8]}px`,
+							fontSize: TOKENS.type.body,
 						},
 					},
 					createElement("span", null, createElement("strong", null, String(readings.chapters)), " 章"),
@@ -2041,7 +2144,7 @@ export function DeliveryCard(props) {
 			? null
 			: createElement(
 					"div",
-					{ style: { margin: "0 0 8px", fontSize: "12px" } },
+					{ style: { margin: `0 0 ${TOKENS.space[8]}px`, ...CARD_META_STYLE } },
 					createElement("div", null, createElement("strong", null, DELIVERY_READINGS_LABEL)),
 					createElement("div", null, machineReadingsText),
 					deliverablesText === null ? null : createElement("div", null, deliverablesText),
@@ -2049,22 +2152,22 @@ export function DeliveryCard(props) {
 						? null
 						: createElement(
 								"div",
-								{ style: { color: "var(--dsw-alias-state-error-primary)" } },
+								{ style: { color: "var(--wb-color-error)" } },
 								conflictText,
 							),
 				),
 		// 怎么用（spec §2.11 第 7 块；文案一个字不动）。
 		createElement(
 			"div",
-			{ style: { margin: "8px 0 0", opacity: 0.8 } },
+			{ style: { margin: `${TOKENS.space[8]}px 0 0` } },
 			createElement(
 				"p",
-				{ style: { margin: "0 0 4px", fontWeight: 600 } },
-				"💡 这本书怎么用",
+				{ style: { margin: `0 0 ${TOKENS.space[4]}px`, fontWeight: TOKENS.weight.semibold } },
+				"这本书怎么用",
 			),
 			createElement(
 				"div",
-				{ style: { display: "flex", margin: "0 0 4px" } },
+				{ style: { display: "flex", margin: `0 0 ${TOKENS.space[4]}px` } },
 				createElement(
 					"span",
 					{
@@ -2090,9 +2193,10 @@ export function DeliveryCard(props) {
 							target: "_blank",
 							rel: "noopener noreferrer",
 							style: {
-								color: "var(--dsw-alias-state-business-primary)",
+								color: "var(--wb-color-accent)",
 								textDecoration: "underline",
 							},
+							"data-wb": "link",
 						},
 						"【破卷】",
 					),
@@ -2101,7 +2205,7 @@ export function DeliveryCard(props) {
 			),
 			createElement(
 				"div",
-				{ style: { display: "flex", margin: "0 0 4px" } },
+				{ style: { display: "flex", margin: `0 0 ${TOKENS.space[4]}px` } },
 				createElement(
 					"span",
 					{
@@ -2128,7 +2232,7 @@ export function DeliveryCard(props) {
 		// 复核提示（spec §2.11 第 8 块）。
 		createElement(
 			"p",
-			{ style: { margin: "8px 0 0", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `${TOKENS.space[8]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			"AI 亲手做完最后检查，机器也兜底验过；仍建议先让老师/家长复核一遍再用。",
 		),
 		// AI 报告：交付页**默认打开**（spec §2.11 第 9 块；不折——折的是站 11 那张卡）。
@@ -2137,14 +2241,14 @@ export function DeliveryCard(props) {
 					"div",
 					{
 						style: {
-							margin: "10px 0",
-							padding: "8px 10px",
-							background: "var(--dsw-alias-state-business-tertiary)",
-							borderRadius: "8px",
-							fontSize: "12px",
+							margin: `${TOKENS.space[10]}px 0`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+							background: "var(--wb-color-accent-soft)",
+							borderRadius: TOKENS.radius[8],
+							fontSize: TOKENS.type.meta,
 						},
 					},
-					createElement("strong", null, "🤖 AI 检查说的："),
+	createElement("strong", null, "AI 检查说的："),
 					// 报告正文那一块：它是**连续正文**，走**正文出口**
 					// ——md 正文经 `exploreReportBlocks` 排成块（`# `/`**`/`- ` 不再原样上屏）。
 					// ⚠️ 容器这一层仍套工作台唯一那条量宽上限：
@@ -2155,8 +2259,8 @@ export function DeliveryCard(props) {
 						"div",
 						{
 							style: {
-								margin: "4px 0 0",
-								fontSize: "13px",
+								margin: `${TOKENS.space[4]}px 0 0`,
+								fontSize: TOKENS.type.body,
 								maxWidth: BODY_MEASURE_MAX_WIDTH,
 							},
 						},
@@ -2172,29 +2276,28 @@ export function DeliveryCard(props) {
 					"div",
 					{
 						style: {
-							margin: "10px 0",
-							padding: "8px 10px",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-border-l2)",
+							...S.subCard,
+							margin: `${TOKENS.space[10]}px 0`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontWeight: 600 } },
-						"🎨 你的风格线条条有着落",
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
+				"你的风格线条条有着落",
 					),
 					...(styleNotes ?? []).map((note, index) =>
-						createElement(
-							"div",
-							{
-								key: note.id ?? index,
-								style: { fontSize: "12px", margin: "3px 0" },
-							},
+					createElement(
+						"div",
+						{
+							key: note.id ?? index,
+							style: { margin: `${TOKENS.space[2]}px 0`, ...CARD_META_STYLE },
+						},
 							`${note.status === "superseded" ? "· （已收回）" : note.status === "conflict" ? "· （与设计冲突，理由见备注）" : "· "}${note.text}`,
 							note.note
 								? createElement(
 										"span",
-										{ style: { opacity: 0.6 } },
+										{ style: { color: TOKENS.color.text.muted } },
 										` -- ${note.note}`,
 									)
 								: null,
@@ -2205,7 +2308,7 @@ export function DeliveryCard(props) {
 		// 邀请码（spec §2.11 第 10 块）：常显、**最底**、文案一个字不动。
 		createElement(
 			"p",
-			{ style: { margin: "10px 0 0" } },
+			{ style: { margin: `${TOKENS.space[10]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			"如果本项目对你有帮助，欢迎填写邀请码：",
 			createElement(
 				"span",
@@ -2213,16 +2316,17 @@ export function DeliveryCard(props) {
 					onClick: (e) => copyInvite(e, "SCR-FEJXMQ"),
 					title: copied ? "已复制" : "点击复制邀请码",
 					style: {
-						background: "var(--dsw-alias-state-business-tertiary)",
-						borderRadius: "4px",
-						padding: "1px 6px",
+						background: "var(--wb-color-accent-soft)",
+						borderRadius: TOKENS.radius[4],
+						padding: `${TOKENS.space[2]}px ${TOKENS.space[6]}px`,
 						letterSpacing: "0.5px",
 						cursor: "pointer",
 						userSelect: "all",
-						color: "var(--dsw-alias-state-business-primary)",
+						color: "var(--wb-color-accent)",
 					},
+					"data-wb": "link",
 				},
-				copied ? "✓ 已复制" : "SCR-FEJXMQ",
+			copied ? "已复制" : "SCR-FEJXMQ",
 			),
 			"，可免费领取 100 万 tokens，官方造书全场免费学（第三方活动，以对方规则为准）。",
 		),
@@ -2273,7 +2377,7 @@ export const finalApprovalCardView = defineCardView({
  * @param {{checks?: object[], shapeReport?: object|null, aiReport?: string|null}} input
  * @returns {string}
  */
-export function finalApprovalFacts({ checks, shapeReport, aiReport } = {}) {
+export function finalApprovalFacts({ checks, shapeReport, aiReport, decisionState = false } = {}) {
 	const list = Array.isArray(checks) ? checks : [];
 	const failed = list.filter(checkBlocksDelivery).length;
 	const warned = list.filter((check) => check.ok === true && check.warn === true).length;
@@ -2282,6 +2386,8 @@ export function finalApprovalFacts({ checks, shapeReport, aiReport } = {}) {
 	const machine =
 		list.length === 0
 			? "机器检查结果还没到"
+			: decisionState === true
+				? `机器检查 ${list.length} 项（检查期未清，不等同于检查通过）`
 			: failed === 0 && warned === 0 && skipped === 0 && notChecked === 0
 				? `${list.length} 项机器检查全过`
 				: `机器检查 ${list.length} 项里有需要你看的`;
@@ -2321,8 +2427,24 @@ export function FinalApprovalCard(props) {
 	// （收口 review S5）：`missing` 不是数组＝读不到（⛔ 不当成「缺 0 件」，下面按这一档印）。
 	const shapeMissingKnown = Array.isArray(shapeReport?.missing);
 	const shapeMissing = shapeMissingKnown ? shapeReport.missing : [];
+	const decisionState = meta?.status === "awaiting-final-decision";
+	const checking = meta?.checking ?? null;
+	const bookWord = bookStateWord(meta?.checking?.bookState);
+	const stopText = decisionState && typeof checking?.stopReason?.text === "string"
+		&& checking.stopReason.text.trim() !== ""
+		? checking.stopReason.text
+		: CHECKING_STOP_FALLBACK_TEXT;
+	const openItems = Array.isArray(checking?.obligations?.items)
+		? checking.obligations.items.filter((item) => item?.status === "open")
+		: [];
+	const openCount = Number.isFinite(checking?.obligations?.open) ? checking.obligations.open : openItems.length;
+	// 「还剩 N」（`checking-liveness/04`）：到界态与 03 的「停在哪、还剩什么」同一处；检查期进行中
+	// （若有）也读这一份。⛔ 不在卡里另加燃料与 O、不猜；成功终态按既有卡面不印（不出现不一致的数）。
+	const checkingRemaining = decisionState || checking?.bookState === "checking"
+		? checkingRemainingText(checking)
+		: null;
 	// 卡头事实句（三段各自现算；⛔ 不印件数、不写死）。
-	const cardFacts = finalApprovalFacts({ checks, shapeReport, aiReport });
+	const cardFacts = finalApprovalFacts({ checks, shapeReport, aiReport, decisionState });
 	const aiSummary = aiReportSummary(aiReport);
 	// 驳回意见的**逐条去向**（没有条目集时是 null，这一块不摆）。
 	const redoRows = finalRedoRows(meta);
@@ -2339,23 +2461,23 @@ export function FinalApprovalCard(props) {
 			"div",
 			{
 				style: {
-					marginTop: "10px",
-					borderTop: "1px dashed var(--dsw-alias-border-l2)",
-					paddingTop: "8px",
+					marginTop: TOKENS.space[10],
+					borderTop: "1px dashed var(--wb-color-border-hairline)",
+					paddingTop: TOKENS.space[8],
 				},
 			},
 			createElement(
 				"p",
-				{ style: { margin: "0 0 6px", fontWeight: 600 } },
+				{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 				FINAL_APPROVE_CONFIRM_HEADING,
 			),
 			createElement(
 				"p",
 				{
 					style: {
-						margin: "0 0 8px",
-						fontSize: "12px",
-						color: "var(--dsw-alias-state-error-primary)",
+						margin: `0 0 ${TOKENS.space[8]}px`,
+						fontSize: TOKENS.type.meta,
+						color: "var(--wb-color-error)",
 					},
 				},
 				// 这段说明的**唯一出处**是 `FINAL_APPROVE_CONFIRM_EFFECT`——⛔ 别在这儿再写一遍原文。
@@ -2363,11 +2485,11 @@ export function FinalApprovalCard(props) {
 			),
 			createElement(
 				"div",
-				{ style: { display: "flex", gap: "8px" } },
+				{ style: { display: "flex", gap: TOKENS.space[8] } },
 				createElement(
 					"button",
 					{
-						style: S.disabled({ ...S.bigBtn(true), padding: "6px 14px" }, busy),
+						style: { ...S.bigBtn(true), padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px` },
 						// 第二下才真发；交出去之后确认层收起、回到原来那三颗（`busy` 里它们灰着＝
 						// 「你刚点的那一下正在飞」）。形状同关卡卡那颗「确认回退」。
 						onClick: () => {
@@ -2375,13 +2497,14 @@ export function FinalApprovalCard(props) {
 							onApprove();
 						},
 						disabled: busy,
+						"data-wb": "btn-primary",
 					},
 					FINAL_APPROVE_CONFIRM_LABEL,
 				),
 				createElement(
 					"button",
 					// 退路只收起本地确认态，⛔ 不发任何动作 ⇒ 不许跟 `busy` 一起禁用（同删书那颗「算了」）。
-					{ style: S.smallLink, onClick: () => setConfirmApprove(false) },
+					{ style: S.smallLink, onClick: () => setConfirmApprove(false), "data-wb": "link" },
 					FINAL_APPROVE_CONFIRM_BACK_LABEL,
 				),
 			),
@@ -2401,20 +2524,78 @@ export function FinalApprovalCard(props) {
 			// 站 11（终检认可）。
 			trace: afkLineOf(meta, 11),
 		}),
-		createElement("strong", { style: { fontSize: "13px" } }, "🛡️ 最后检查完成，等你对整本书把关"),
+		decisionState
+			? createElement(
+					"strong",
+					{ style: { fontSize: TOKENS.type.body } },
+					CHECKING_DECISION_TITLE_TEXT,
+				)
+			: createElement(
+					"strong",
+					{ style: { fontSize: TOKENS.type.body } },
+					"最后检查完成，等你对整本书把关",
+				),
+		bookWord !== null
+			? createElement(
+					"p",
+					{ style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_STYLE } },
+					`成书：${bookWord}`,
+				)
+			: null,
+		decisionState === false && checkingRemaining !== null
+			? createElement(
+					"p",
+					{
+						style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_STYLE },
+						"data-textbook-checking-remaining": "1",
+					},
+					checkingRemaining,
+				)
+			: null,
+		decisionState
+			? createElement(
+					"div",
+					{ style: { margin: `${TOKENS.space[8]}px 0 0` } },
+					createElement("p", { style: { margin: `0 0 ${TOKENS.space[4]}px`, ...CARD_META_STYLE } }, stopText),
+					checkingRemaining !== null
+						? createElement(
+								"p",
+								{
+									style: { margin: `0 0 ${TOKENS.space[4]}px`, ...CARD_META_STYLE },
+									"data-textbook-checking-remaining": "1",
+								},
+								checkingRemaining,
+							)
+						: null,
+					openCount > 0
+						? createElement(
+								"p",
+								{ style: { margin: `0 0 ${TOKENS.space[4]}px`, ...CARD_META_STYLE } },
+								`未清 ${openCount} 条${openItems.length > 0
+									? `：${openItems.slice(0, 3).map((item) => String(item?.text ?? "")).filter((text) => text !== "").join("；")}`
+									: ""}`,
+							)
+						: null,
+					createElement(
+						"p",
+						{ style: { margin: `0 0 ${TOKENS.space[4]}px`, ...CARD_META_QUIET_STYLE } },
+						"你可以收下这本书（带着上面这些未清项），或者写一句意见让它再查一期；不会自动重跑，也不会替你收下。",
+					),
+				)
+			: null,
 		aiReport !== null && aiReport !== undefined && aiReport !== ""
 			? createElement(
 					"div",
 					{
 						style: {
-							margin: "10px 0",
-							padding: "8px 10px",
-							background: "var(--dsw-alias-state-business-tertiary)",
-							borderRadius: "8px",
-							fontSize: "12px",
+							margin: `${TOKENS.space[10]}px 0`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+							background: "var(--wb-color-accent-soft)",
+							borderRadius: TOKENS.radius[8],
+							fontSize: TOKENS.type.meta,
 						},
 					},
-					createElement("strong", null, "🤖 AI 检查说的："),
+	createElement("strong", null, "AI 检查说的："),
 					// 按 spec §2.10 第 4 块）：**摘要〔首〕＋全文〔折〕**。
 					// 摘要＝报告第一段（`aiReportSummary` 的唯一口径）；全文收进默认折的 `<details>`，
 					// 展开仍是原来那份**正文出口**排版（`bodyOf`，⛔ 卡里不另写第二份渲染）。
@@ -2422,23 +2603,23 @@ export function FinalApprovalCard(props) {
 						? null
 						: createElement(
 								"p",
-								{ style: { margin: "4px 0 0", fontSize: "13px", lineHeight: 1.6 } },
+								{ style: { margin: `${TOKENS.space[4]}px 0 0`, fontSize: TOKENS.type.body, lineHeight: TOKENS.leading.reading } },
 								aiSummary,
 							),
 					createElement(
 						"details",
-						{ style: { margin: "6px 0 0" } },
+						{ style: { margin: `${TOKENS.space[6]}px 0 0` } },
 						createElement(
 							"summary",
-							{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.75 } },
+							{ style: { cursor: "pointer", ...CARD_META_QUIET_STYLE } },
 							AI_REPORT_FOLD_SUMMARY,
 						),
 						createElement(
 							"div",
 							{
 								style: {
-									margin: "4px 0 0",
-									fontSize: "13px",
+									margin: `${TOKENS.space[4]}px 0 0`,
+									fontSize: TOKENS.type.body,
 									maxWidth: BODY_MEASURE_MAX_WIDTH,
 								},
 							},
@@ -2461,7 +2642,7 @@ export function FinalApprovalCard(props) {
 		isDemoBook(meta)
 			? createElement(
 					"p",
-					{ style: { margin: "8px 0 0", fontSize: "12px", opacity: 0.75 } },
+					{ style: { margin: `${TOKENS.space[8]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 					demoQualityChecksNote(checks),
 				)
 			: null,
@@ -2487,16 +2668,15 @@ export function FinalApprovalCard(props) {
 					"div",
 					{
 						style: {
-							margin: "10px 0",
-							padding: "8px 10px",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-border-l2)",
+							...S.subCard,
+							margin: `${TOKENS.space[10]}px 0`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 4px", fontWeight: 600 } },
-						`📦 文件对账：该有 ${shapeReport.manifestRows ?? 0} 件工作文件，盘上 ${shapeReport.registryRows ?? 0} 件`
+						{ style: { margin: `0 0 ${TOKENS.space[4]}px`, fontWeight: TOKENS.weight.semibold } },
+				`文件对账：该有 ${shapeReport.manifestRows ?? 0} 件工作文件，盘上 ${shapeReport.registryRows ?? 0} 件`
 							+ (shapeMissingKnown === false
 								? "，缺件读数不可用"
 								: shapeMissing.length > 0 ? `，还缺 ${shapeMissing.length} 件` : "，没缺"),
@@ -2504,7 +2684,7 @@ export function FinalApprovalCard(props) {
 					...shapeMissing.map((row, index) =>
 						createElement(
 							"div",
-							{ key: `miss-${index}`, style: { fontSize: "12px", margin: "3px 0", opacity: 0.85 } },
+							{ key: `miss-${index}`, style: { ...CARD_META_STYLE, margin: `${TOKENS.space[2]}px 0` } },
 							// ⚠️ **只报族名，不报机器路径**——`GLOSSARY.md`「产物名」那条判据：产物相对路径的
 							// 原文不上屏（`test-wording-invariants.mjs` 那条「含中文的字面量不许把机器路径
 							// 拼进可见文本」会当场逮住）。族名本身就是人写的词（生产族表的 `family`），
@@ -2514,7 +2694,7 @@ export function FinalApprovalCard(props) {
 					),
 					createElement(
 						"p",
-						{ style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.75 } },
+						{ style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 						"这一栏只是把缺件如实列出来，不拦交付。",
 					),
 				),
@@ -2523,29 +2703,28 @@ export function FinalApprovalCard(props) {
 					"div",
 					{
 						style: {
-							margin: "10px 0",
-							padding: "8px 10px",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-border-l2)",
+							...S.subCard,
+							margin: `${TOKENS.space[10]}px 0`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontWeight: 600 } },
-						"🎨 你的风格线条条有着落",
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
+				"你的风格线条条有着落",
 					),
 					...(styleNotes ?? []).map((note, index) =>
 						createElement(
 							"div",
 							{
 								key: note.id ?? index,
-								style: { fontSize: "12px", margin: "3px 0" },
+								style: { margin: `${TOKENS.space[2]}px 0`, ...CARD_META_STYLE },
 							},
 							`${note.status === "superseded" ? "· （已收回）" : note.status === "conflict" ? "· （与设计冲突，理由见备注）" : "· "}${note.text}`,
 							note.note
 								? createElement(
 										"span",
-										{ style: { opacity: 0.6 } },
+										{ style: { color: TOKENS.color.text.muted } },
 										` -- ${note.note}`,
 									)
 								: null,
@@ -2560,40 +2739,40 @@ export function FinalApprovalCard(props) {
 					"div",
 					{
 						style: {
-							margin: "10px 0",
-							padding: "8px 10px",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-border-l2)",
+							...S.subCard,
+							margin: `${TOKENS.space[10]}px 0`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 						FINAL_REDO_HEADING,
 					),
 					...redoRows.map((row) =>
 						createElement(
 							"div",
-							{ key: `redo-${row.index}`, style: { fontSize: "12px", margin: "3px 0" } },
-							`${row.mark} 第 ${row.index ?? "?"} 条「${row.quote}」：${row.statusText}`,
+							{ key: `redo-${row.index}`, style: { margin: `${TOKENS.space[2]}px 0`, ...CARD_META_STYLE } },
+							createElement(Icon, { name: row.mark, style: { marginRight: TOKENS.space[4] } }),
+							`第 ${row.index ?? "?"} 条「${row.quote}」：${row.statusText}`,
 							row.where !== ""
-								? createElement("span", { style: { opacity: 0.6 } }, `，${row.where}`)
+								? createElement("span", { style: { color: TOKENS.color.text.muted } }, `，${row.where}`)
 								: null,
 							row.note !== ""
-								? createElement("span", { style: { opacity: 0.6 } }, `，${row.note}`)
+								? createElement("span", { style: { color: TOKENS.color.text.muted } }, `，${row.note}`)
 								: null,
 						),
 					),
 					createElement(
 						"p",
-						{ style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.75 } },
+						{ style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 						FINAL_REDO_FOOT,
 					),
 				)
 			: null,
 		createElement(
 			"p",
-			{ style: { margin: "0 0 8px", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `0 0 ${TOKENS.space[8]}px`, ...CARD_META_QUIET_STYLE } },
 			// （判定四③）：原句 79 字压到 90 字内——「AI 已整体调整过、机器也兜底验过」与
 			// 上面那句（交付卡同款）重复，删掉；保留"这是最后一次把关"与两条出路。
 			// 末句「AI 会照着改整本」对演示书是假话（报告六件逐字未变，
@@ -2607,12 +2786,15 @@ export function FinalApprovalCard(props) {
 				style: {
 					width: "100%",
 					minHeight: "64px",
-					padding: "8px",
-					borderRadius: "8px",
+					padding: TOKENS.space[8],
+					borderRadius: TOKENS.radius[8],
 					border: needNote
-						? "1px solid var(--dsw-alias-state-error-primary)"
-						: "1px solid var(--dsw-alias-border-l2)",
-					fontSize: "13px",
+						? "1px solid var(--wb-color-error)"
+						: "1px solid var(--wb-color-border-control)",
+					background: TOKENS.color.surface.canvas,
+					color: TOKENS.color.text.primary,
+					fontSize: TOKENS.type.body,
+					fontFamily: "inherit",
 					boxSizing: "border-box",
 				},
 				placeholder: "不满意的话，在这里写一句要改什么（写了才能点「不满意」）…",
@@ -2621,6 +2803,8 @@ export function FinalApprovalCard(props) {
 					setNote(e.target.value);
 					if (e.target.value.trim() !== "") setNeedNote(false);
 				},
+				"aria-invalid": needNote ? "true" : undefined,
+				"data-wb": "input",
 			},
 		),
 		needNote
@@ -2628,9 +2812,9 @@ export function FinalApprovalCard(props) {
 					"p",
 					{
 						style: {
-							margin: "6px 0 0",
-							fontSize: "12px",
-							color: "var(--dsw-alias-state-error-primary)",
+							margin: `${TOKENS.space[6]}px 0 0`,
+							fontSize: TOKENS.type.meta,
+							color: "var(--wb-color-error)",
 						},
 					},
 					// 这句说的是「这句话会被拿去改整本」——演示书上
@@ -2642,17 +2826,18 @@ export function FinalApprovalCard(props) {
 			? approveConfirm()
 			: createElement(
 			"div",
-			{ style: { display: "flex", gap: "10px", margin: "10px 0" } },
+			{ style: { display: "flex", gap: TOKENS.space[10], margin: `${TOKENS.space[10]}px 0` } },
 			createElement(
 				"button",
 				// 成品在 DSH 右栏预览（卡片里不再灌整本 <pre>，故无「收起」态）。
 				{
-					style: S.disabled(S.ghostBtn(false), busy),
+					style: S.ghostBtn(false),
 					onClick: onPreview,
 					disabled: busy,
+					"data-wb": "btn-secondary",
 				},
 				// （判定一 #13）：与交付卡同一份成品、同一个名字（「成书」）。
-				"👀 打开成书",
+					"打开成书",
 			),
 			createElement(
 				"button",
@@ -2660,7 +2845,7 @@ export function FinalApprovalCard(props) {
 					// 2026-09-20 批 3：三键同权 → 主操作（认可）填色、其余描边。
 					// 「不满意」原来在没写意见时直接 disabled，看着能点却点不动；现在让它永远可点，
 					// 点了把光标送进输入框并说明原因（后端契约：approved=false 必须带 note）。
-					style: S.disabled({ ...S.ghostBtn(true), marginRight: "auto" }, busy),
+					style: { ...S.ghostBtn(true), marginRight: "auto" },
 					onClick: () => {
 						if (note.trim() === "") {
 							setNeedNote(true);
@@ -2673,18 +2858,20 @@ export function FinalApprovalCard(props) {
 					},
 					disabled: busy,
 					title: "要先写一句改进意见（AI 照着改整本）",
+					"data-wb": "btn-secondary",
 				},
 				FINAL_REJECT_LABEL,
 			),
 			createElement(
 				"button",
 				{
-					style: S.disabled(S.bigBtn(true), busy),
+					style: S.bigBtn(true),
 					// commit 5b2dc3d2：第一下只出确认层、⛔ 不发请求（确认层那颗才走 `onApprove()`）。
 					onClick: () => setConfirmApprove(true),
 					disabled: busy,
 					// 关键键的语义钩子（D17）。
 					"data-final-approve": "1",
+					"data-wb": "btn-primary",
 				},
 				FINAL_APPROVE_LABEL,
 			),
@@ -2750,13 +2937,26 @@ export const GATE_CARD_FACTS = "通过后不用再点；想改只能回退到最
  * 「没人实质判过」那半句**不在这里写**——卡头 `trace` 那一行已经是
  * `afk-surface.afkStationLine` 的现成措辞（⛔ 不另写第二句）。
  */
-export const GATE_SKIPPED_HEADING = "⏭ 已跳过（未验）";
+export const GATE_SKIPPED_HEADING = "已跳过（未验）";
 /** 同一页的主键：通路仍是「通过」，只把「这一下就是补拍」说到键上（驳回沿用现状）。 */
-export const GATE_PASS_MAKEUP_LABEL = "✅ 通过（补拍）";
+export const GATE_PASS_MAKEUP_LABEL = "通过（补拍）";
 /** 并发旋钮折口一行（**只在第 1 关**出现；低频、一次性设定）。 */
-export const GATE_CONCURRENCY_FOLD_SUMMARY = "🎚 并发（现在改还来得及）";
+export const GATE_CONCURRENCY_FOLD_SUMMARY = "并发（现在改还来得及）";
 /** 「其他选择」折口一行（**每关都折**；跳过与回退两项每关都有效、但都低频）。 */
 export const GATE_OTHER_FOLD_SUMMARY = "其他选择（跳过这一关 / 回退到最近一次存档）";
+/** 第 2 关手动拍板卡 C 版型（`ADR-0078` 决策 1）的文案出口。 */
+export const GATE_FORM_READONLY_PREFIX = "本方案的体裁：";
+export const GATE_FORM_TOGGLE_LABEL = "换体裁";
+export const GATE_FORM_NO_CHOICE_LABEL = "不选体裁";
+export const GATE_FORM_DISPLAY_FALLBACK = AFK_PRESET_UNKNOWN_FORM_LABEL;
+/**
+ * 第 1 关路线两档的屏上显示名（沿用这张卡既有那两句；站 1 预选区那套用的「人读」本票不动，
+ * 统一留给呈现模型 04）。改这里同时改单选与提示/重出主键上的名字，⛔ 不另造第三套。
+ */
+export const GATE_ROUTE_OPTIONS = Object.freeze([
+	Object.freeze({ id: "human", label: "自己也要读" }),
+	Object.freeze({ id: "blueprint", label: "只让 AI 老师带着学" }),
+]);
 
 /**
  * 关卡卡吃什么：待拍板那一份关卡快照 + 三个动作回调，外加两个壳级装饰输入。
@@ -2811,9 +3011,8 @@ export function GatePanel(props) {
 	const [note, setNote] = useState("");
 	// 2026-08-21：勾选「换个风格」时出现的粘贴窗口（目标文本 → 本书自定义模式）。
 	const [styleText, setStyleText] = useState("");
-	// 站 4（第 1 关）那一问的**预选＝前者「自己也要读」**
-	// （`human`）——spec 站 4 逐字「预选前者」。它是这一屏**唯一**的路线入口：路线在站 4 拍板那
-	// 一刻随裁决写进书里（`gate-decide` 的 `route` 那一格），⛔ 之后没有任何「改路线」的入口。
+	// 站 4（第 1 关）那一问：路线在站 4 拍板那一刻随裁决写进书里（`gate-decide` 的 `route`
+	// 那一格）；改选不再直接覆盖，而是走「按新路线重出」的同一条规则。
 	// 预选面那一轮：这本书有过预选、且仍开着自动跑 ⇒ 站 4 的路线与站 5 的换卡两格
 	// **整块不渲染**，只留一行「🤖 这一步按你预选的落实：体裁＝… · 路线＝…」（spec 决定 3 第 2 条）。
 	// ⛔ 不留「灰着的可点面」——灰着仍占可点面，走查会读成键。
@@ -2822,11 +3021,27 @@ export function GatePanel(props) {
 			? meta.afkPreset
 			: null;
 	const afkPresetText = afkPreset !== null ? afkPresetLine(afkPreset, meta?.formsCatalog ?? null) : "";
-	// 站 4 那一问的**预选**＝「自己也要读」（`human`）——spec 站 4 逐字「预选前者」；有预选时
-	// 初值跟着预选走（这张卡在有预选时本来就不渲染路线控件）。
-	const [route, setRoute] = useState(
-		typeof afkPreset?.values?.route === "string" ? afkPreset.values.route : "human",
-	);
+	// 站 4 那一问的默认值：提案的结构化推荐 → 已有 `meta.route` → 默认出口（`DEFAULT_ROUTE`，
+	// 经 `afkRouteOf` 同一口径）。⛔ 不再硬编码 `human`——AI 建书显式给蓝本的书，人回到这一关
+	// 直接点「通过」不会被静默写回人读。有预选时初值仍跟着预选走（那张卡有预选时本来就不渲染
+	// 路线控件）。
+	const bookRoute = afkRouteOf(meta);
+	const proposedRoute = GATE_ROUTE_OPTIONS.some((option) => option.id === gate?.values?.route)
+		? gate.values.route
+		: null;
+	const routeBaseline = proposedRoute ?? bookRoute;
+	const routeDefault = typeof afkPreset?.values?.route === "string" ? afkPreset.values.route : routeBaseline;
+	const [route, setRoute] = useState(routeDefault);
+	const routeResetKey = `${gate?.gate ?? ""}|${gate?.version ?? ""}|${gate?.values?.route ?? ""}|${meta?.route ?? ""}|${afkPreset?.values?.route ?? ""}`;
+	const routeResetKeyRef = useRef(routeResetKey);
+	useEffect(() => {
+		// 首次挂载不重设：初值已由 `useState(routeDefault)` 给出；重设只发生在新提案／换关／
+		// 推荐值或 meta.route 真变了之后（避免挂载时那次 effect 把用户刚点的选择冲回去）。
+		if (routeResetKeyRef.current === routeResetKey) return;
+		routeResetKeyRef.current = routeResetKey;
+		setRoute(routeDefault);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [routeResetKey]);
 	// `gate.gate` 是字符串（`'1'`／`'2'`／`'3'`）；`String()` 一层防历史数据里出现过数字。
 	const isStation4 = String(gate?.gate ?? "") === "1";
 	const isStation5 = String(gate?.gate ?? "") === "2";
@@ -2863,11 +3078,31 @@ export function GatePanel(props) {
 	const [formChoice, setFormChoice] = useState(
 		typeof gate?.values?.form === "string" ? gate.values.form : "",
 	);
+	// C 版型的「换体裁」默认收起；新提案版次／切换关卡时连同待定态一起复位。
+	const [formOpen, setFormOpen] = useState(false);
 	useEffect(() => {
 		setFormChoice(typeof gate?.values?.form === "string" ? gate.values.form : "");
+		setFormOpen(false);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [gate?.gate, gate?.version, gate?.values?.form]);
 	const formOptions = Array.isArray(meta?.formsCatalog) ? meta.formsCatalog : [];
+	// 只读行永远读**提案**的 `values.form`（不读本地待定态）：缺 ⇒ 不选体裁；目录查不到 ⇒ 同一句兜底。
+	const proposedForm = typeof gate?.values?.form === "string" && gate.values.form !== "" ? gate.values.form : null;
+	const displayFormLabel = (slug) => {
+		if (slug === null || slug === undefined || slug === "") return GATE_FORM_NO_CHOICE_LABEL;
+		const matched = formOptions.find((one) => one?.id === slug);
+		return typeof matched?.label === "string" && matched.label !== "" ? matched.label : GATE_FORM_DISPLAY_FALLBACK;
+	};
+	const pendingForm = formChoice === "" ? null : formChoice;
+	const formChanged = pendingForm !== proposedForm;
+	const showFormRebuild = isStation5 && afkPreset === null && formChanged;
+	const routeChanged = isStation4 && route !== routeBaseline;
+	const showRouteRebuild = isStation4 && afkPreset === null && routeChanged;
+	const routeLabel = (id) => {
+		const matched = GATE_ROUTE_OPTIONS.find((option) => option.id === id);
+		return typeof matched?.label === "string" ? matched.label : "";
+	};
+	const bookSelection = afkSelectionOf(meta);
 	const rebuildStyleSample = () => {
 		if (typeof postAction !== "function") return;
 		void postAction({
@@ -2882,23 +3117,23 @@ export function GatePanel(props) {
 			"div",
 			{
 				style: {
-					marginTop: "10px",
-					borderTop: "1px dashed var(--dsw-alias-border-l2)",
-					paddingTop: "8px",
+					marginTop: TOKENS.space[10],
+					borderTop: "1px dashed var(--wb-color-border-hairline)",
+					paddingTop: TOKENS.space[8],
 				},
 			},
 			createElement(
 				"p",
-				{ style: { margin: "0 0 6px", fontWeight: 600 } },
-				"⏪ 回退到最近一次存档？",
+				{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
+						"回退到最近一次存档？",
 			),
 			createElement(
 				"p",
 				{
 					style: {
-						margin: "0 0 6px",
-						fontSize: "12px",
-						color: "var(--dsw-alias-state-error-primary)",
+						margin: `0 0 ${TOKENS.space[6]}px`,
+						fontSize: TOKENS.type.meta,
+						color: "var(--wb-color-error)",
 					},
 				},
 				// 这段说明的**唯一出处**是 `GATE_ROLLBACK_EFFECT`（契约的 `options[].effect`
@@ -2907,22 +3142,24 @@ export function GatePanel(props) {
 			),
 			createElement(
 				"div",
-				{ style: { display: "flex", gap: "8px" } },
+				{ style: { display: "flex", gap: TOKENS.space[8] } },
 				createElement(
 					"button",
 					{
-						style: S.disabled({ ...S.bigBtn(false), padding: "6px 14px" }, busy),
+						// 层级（spec §3.5 规则 2）：回退是二次确认动作，不是这张卡的主推进键 ⇒ 描边危险档。
+						style: { ...S.ghostBtn(true), padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px` },
 						onClick: () => {
 							setConfirmRollback(false);
 							onRollback();
 						},
 						disabled: busy,
+						"data-wb": "btn-secondary",
 					},
 					"确认回退",
 				),
 				createElement(
 					"button",
-					{ style: S.smallLink, onClick: () => setConfirmRollback(false) },
+					{ style: S.smallLink, onClick: () => setConfirmRollback(false), "data-wb": "link" },
 					"取消",
 				),
 			),
@@ -2939,23 +3176,23 @@ export function GatePanel(props) {
 				"strong",
 				null,
 				decided
-					? `✅ ${gateHuman(gate.gate)}已通过（v${gate.version}）`
-					: `↩️ ${gateHuman(gate.gate)}已驳回（v${gate.version}），等 AI 修订`,
+		? `${gateHuman(gate.gate)}已通过（v${gate.version}）`
+		: `${gateHuman(gate.gate)}已驳回（v${gate.version}），等 AI 修订`,
 			),
 			decided
 				? createElement(
 						"p",
-						{ style: { margin: "6px 0 0", opacity: 0.8 } },
+						{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
 						decidedNote,
 					)
 				: createElement(
 						"p",
-						{ style: { margin: "6px 0 0", opacity: 0.8 } },
+						{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
 						"AI 正在按你的意见修改，新版提案会出现在这里。",
 					),
 			createElement(
 				"div",
-				{ style: { marginTop: "8px" } },
+				{ style: { marginTop: TOKENS.space[8] } },
 				createElement(
 					"button",
 					{
@@ -2963,8 +3200,9 @@ export function GatePanel(props) {
 						// 🎯 这颗**有意不禁用**（#2 的逐处复核）——它只
 						// `setConfirmRollback(true)`（开自己那张确认层，不发动作，`smoke-test.mjs` 自己就断着
 						// 「点它第一下不该发动作」）⇒ `busy` 里挡住它只会造出「看着能点却点不动」的键。
-						style: { ...S.smallLink, color: "inherit", opacity: 0.7 },
+						style: { ...S.smallLink, color: "inherit", opacity: TOKENS.opacity.muted },
 						onClick: () => setConfirmRollback(true),
+						"data-wb": "link",
 					},
 					GATE_ROLLBACK_LABEL,
 				),
@@ -3017,8 +3255,8 @@ export function GatePanel(props) {
 			null,
 			createElement(
 				"strong",
-				{ style: { fontSize: "13px" } },
-				`🚦 ${gateHuman(gate.gate)}，方案 v${gate.version}`,
+				{ style: { fontSize: TOKENS.type.body } },
+			`${gateHuman(gate.gate)}，方案 v${gate.version}`,
 			),
 			// 「这一步你定了，流程才继续」在第三态是**假话**（机器已经越过它往前写了）⇒ 整句不渲染。
 			// ⛔ 不换一句新措辞顶上：这一屏该说的话由卡头那两行承担。
@@ -3026,22 +3264,32 @@ export function GatePanel(props) {
 				? null
 				: createElement(
 					"span",
-					{ style: { float: "right", opacity: 0.6, fontSize: "12px" } },
+					{ style: { float: "right", ...CARD_META_QUIET_STYLE } },
 					"这一步你定了，流程才继续",
 				),
 		),
-		createElement("p", { style: { margin: "10px 0 6px" } }, gate.title),
+		createElement("p", { style: { margin: `${TOKENS.space[10]}px 0 ${TOKENS.space[6]}px` } }, gate.title),
+		// `ADR-0078` 决策 1：卡首只读行——**永远是提案的体裁**，
+		// 不跟本地待定选择变；下一版提案落盘时它随 `gate.values.form` 自然跟着变。
+		// 有预选（`afkPreset !== null`）时与文末「换体裁」两块都不渲染：预选已落实，⛔ 不给第二个写点。
+		isStation5 && afkPreset === null
+			? createElement(
+					"p",
+					{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE }, "data-gate-form-readonly": "1" },
+					`${GATE_FORM_READONLY_PREFIX}${displayFormLabel(proposedForm)}`,
+				)
+			: null,
 		createElement(
 			"p",
-			{ style: { margin: "0 0 6px", opacity: 0.9, lineHeight: 1.6 } },
+			{ style: { margin: `0 0 ${TOKENS.space[6]}px`, opacity: TOKENS.opacity.strong, lineHeight: TOKENS.leading.reading } },
 			gate.summary,
 		),
 		createElement(
 			"div",
-			{ style: { margin: "6px 0" } },
+			{ style: { margin: `${TOKENS.space[6]}px 0` } },
 			createElement(
 				"button",
-				{ style: S.smallLink, onClick: () => setShowDetail(!showDetail) },
+				{ style: S.smallLink, onClick: () => setShowDetail(!showDetail), "data-wb": "link" },
 				showDetail ? "收起完整方案" : "展开完整方案",
 			),
 			gate.prevProposal !== null
@@ -3054,6 +3302,7 @@ export function GatePanel(props) {
 							{
 								style: S.smallLink,
 								onClick: () => setShowCompare(!showCompare),
+								"data-wb": "link",
 							},
 							showCompare
 								? "收起对比"
@@ -3071,10 +3320,10 @@ export function GatePanel(props) {
 						// 容器保留原来的底色／内边距／内滚封顶，排版交给 `exploreReportBlocks`
 						// （它自己带那条唯一的量宽上限与正文档字号）；`bodyOf` 恒返回节点数组。
 						style: {
-							background: "var(--dsw-alias-bg-layer-1)",
-							borderRadius: "8px",
-							padding: "10px",
-							opacity: 0.9,
+							background: "var(--wb-color-surface-card)",
+							borderRadius: TOKENS.radius[8],
+							padding: TOKENS.space[10],
+							opacity: TOKENS.opacity.strong,
 							maxHeight: "260px",
 							overflow: "auto",
 						},
@@ -3087,11 +3336,10 @@ export function GatePanel(props) {
 					"div",
 					{
 						style: {
-							background: "var(--dsw-alias-bg-layer-1)",
-							borderRadius: "8px",
-							padding: "10px",
-							fontSize: "12px",
-							opacity: 0.9,
+							background: "var(--wb-color-surface-card)",
+							borderRadius: TOKENS.radius[8],
+							padding: TOKENS.space[10],
+							...CARD_META_STYLE,
 						},
 					},
 					createElement(
@@ -3101,7 +3349,7 @@ export function GatePanel(props) {
 					),
 					createElement(
 						"p",
-						{ style: { margin: "4px 0 0" } },
+						{ style: { margin: `${TOKENS.space[4]}px 0 0` } },
 						gate.prevProposal.summary,
 					),
 				)
@@ -3114,60 +3362,58 @@ export function GatePanel(props) {
 					"div",
 					{
 						style: {
-							marginTop: "12px",
-							padding: "8px 10px",
-							border: "1px solid var(--dsw-alias-border-l2)",
-							borderRadius: "8px",
-							background: "var(--dsw-alias-bg-layer-1)",
+							...S.subCard,
+							marginTop: TOKENS.space[12],
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 						"data-style-sample": "1",
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "13px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontSize: TOKENS.type.body, fontWeight: TOKENS.weight.semibold } },
 						sample.version === null || sample.version === undefined
-							? "🎨 样式样例：还没拼"
-							: `🎨 样式样例 v${sample.version}`,
+					? "样式样例：还没拼"
+					: `样式样例 v${sample.version}`,
 					),
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.85 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
 						sample.selectedLabels?.length
 							? `已选卡：${sample.selectedLabels.join(" · ")}`
-							: "已选卡：（换下方风格卡／体式卡；板块卡由 AI 按书选）",
+							: "已选卡：（换下方风格卡／体裁卡；板块卡由 AI 按书选）",
 					),
 					sample.version !== null && sample.version !== undefined
 						? createElement(
 								"p",
-								{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.8 } },
+								{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
 								`${sample.chars} 汉字 · ${sample.summary}`,
 							)
 						: null,
 					sample.problems?.length
 						? createElement(
 								"div",
-								{ style: { margin: "0 0 6px", fontSize: "12px", color: "var(--dsw-alias-state-error-primary)" }, "data-style-sample-problems": "1" },
+								{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontSize: TOKENS.type.meta, color: "var(--wb-color-error)" }, "data-style-sample-problems": "1" },
 								...sample.problems.map((problem, index) => createElement("div", { key: index }, `· ${problem}`)),
 							)
 						: sample.valid
 							? createElement(
 									"p",
-									{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.8 } },
-									"✅ 这段样例通过检查（长度、选中的卡、没有照抄材料）",
+									{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
+				"这段样例通过检查（长度、选中的卡、没有照抄材料）",
 								)
 							: null,
 					sample.text !== ""
 						? createElement(
 								"details",
-								{ style: { margin: "6px 0" } },
+								{ style: { margin: `${TOKENS.space[6]}px 0` } },
 								createElement(
 									"summary",
-									{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.85 } },
+									{ style: { cursor: "pointer", ...CARD_META_STYLE } },
 									"看样例全文",
 								),
 								createElement(
 									"div",
-									{ style: { fontSize: "12px", margin: "6px 0 0", maxHeight: "220px", overflow: "auto", opacity: 0.9 } },
+									{ style: { fontSize: TOKENS.type.meta, margin: `${TOKENS.space[6]}px 0 0`, maxHeight: "220px", overflow: "auto", opacity: TOKENS.opacity.strong } },
 									...bodyOf(sample.text, BODY_KIND_MARKDOWN),
 								),
 							)
@@ -3177,38 +3423,42 @@ export function GatePanel(props) {
 					afkPreset !== null
 						? createElement(
 								"p",
-								{ style: { margin: "6px 0 0", fontSize: "12px", fontWeight: 600 }, "data-afk-preset-line": "1" },
+								{ style: { margin: `${TOKENS.space[6]}px 0 0`, fontSize: TOKENS.type.meta, fontWeight: TOKENS.weight.semibold }, "data-afk-preset-line": "1" },
 								afkPresetText,
 							)
 						: createElement(
 								"div",
-								{ style: { display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "6px" } },
+								{ style: { display: "flex", flexWrap: "wrap", gap: TOKENS.space[8], marginTop: TOKENS.space[6] } },
 								createElement(
 									"label",
-									{ style: { fontSize: "12px" } },
+									{ style: { fontSize: TOKENS.type.meta } },
 									"风格卡 ",
 									createElement(
 										"select",
 										{
-											style: { ...S.input, margin: "2px 0 0" },
+											style: { ...S.input, margin: `${TOKENS.space[2]}px 0 0` },
 											value: sampleStyle,
 											onChange: (e) => setSampleStyle(e.target.value),
 											"data-style-sample-style": "1",
+											"aria-invalid": undefined,
+											"data-wb": "input",
 										},
 										...(sample.options?.styles ?? []).map((one) => createElement("option", { key: one.id, value: one.id }, one.label)),
 									),
 								),
 								createElement(
 									"label",
-									{ style: { fontSize: "12px" } },
-									"体式卡 ",
+									{ style: { fontSize: TOKENS.type.meta } },
+									"体裁卡 ",
 									createElement(
 										"select",
 										{
-											style: { ...S.input, margin: "2px 0 0" },
+											style: { ...S.input, margin: `${TOKENS.space[2]}px 0 0` },
 											value: sampleForm,
 											onChange: (e) => setSampleForm(e.target.value),
 											"data-style-sample-form": "1",
+											"aria-invalid": undefined,
+											"data-wb": "input",
 										},
 										...(sample.options?.forms ?? []).map((one) => createElement("option", { key: one.id, value: one.id }, one.label)),
 									),
@@ -3219,16 +3469,18 @@ export function GatePanel(props) {
 						: createElement(
 								"button",
 								{
-									style: S.disabled({ ...S.bigBtn(false), marginTop: "8px", padding: "6px 14px" }, busy),
+									// 层级（spec §3.5 规则 2）：换卡重拼样例是同屏拍板主键之外的次动作 ⇒ 描边。
+									style: { ...S.ghostBtn(false), marginTop: TOKENS.space[8], padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px` },
 									onClick: rebuildStyleSample,
 									disabled: busy,
 									"data-style-sample-rebuild": "1",
+									"data-wb": "btn-secondary",
 								},
 								sample.version === null || sample.version === undefined ? "按这些卡拼样例" : "换卡后重拼样例",
 							),
 					createElement(
 						"p",
-						{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.75 } },
+						{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 						"样式改动只影响还没开写的章；已经开写的章按开写那一刻的样式；写好的章要改，用定点修改。",
 					),
 				)
@@ -3245,148 +3497,101 @@ export function GatePanel(props) {
 			? afkPreset !== null
 				? createElement(
 						"p",
-						{ style: { margin: "12px 0 0", fontSize: "12px", fontWeight: 600 }, "data-afk-preset-line": "1" },
+						{ style: { margin: `${TOKENS.space[12]}px 0 0`, fontSize: TOKENS.type.meta, fontWeight: TOKENS.weight.semibold }, "data-afk-preset-line": "1" },
 						afkPresetText,
 					)
 				: createElement(
 					"div",
 					{
 						style: {
-							marginTop: "12px",
-							padding: "8px 10px",
-							border: "1px solid var(--dsw-alias-border-l2)",
-							borderRadius: "8px",
-							background: "var(--dsw-alias-bg-layer-1)",
+							...S.subCard,
+							marginTop: TOKENS.space[12],
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "13px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontSize: TOKENS.type.body, fontWeight: TOKENS.weight.semibold } },
 						"这本书主要怎么学？",
 					),
-					createElement(
-						"label",
-						{ style: S.checkItem },
-						createElement("input", {
-							type: "radio",
-							name: "route",
-							checked: route === "human",
-							onChange: () => setRoute("human"),
-						}),
-						" 自己也要读",
-					),
-					createElement(
-						"label",
-						{ style: S.checkItem },
-						createElement("input", {
-							type: "radio",
-							name: "route",
-							checked: route === "blueprint",
-							onChange: () => setRoute("blueprint"),
-						}),
-						" 只让 AI 老师带着学",
+					...GATE_ROUTE_OPTIONS.map((option) =>
+						createElement(
+							"label",
+							{ key: option.id, style: S.checkItem },
+							createElement("input", {
+								type: "radio",
+								name: "route",
+								checked: route === option.id,
+								onChange: () => setRoute(option.id),
+								"data-wb": "check",
+							}),
+							` ${option.label}`,
+						),
 					),
 					createElement(
 						"p",
-						{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.8 } },
+						{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
 						// ⚠️ 措辞里⛔ 不写「第 N 关」（那是机器词，`test-wording-invariants` 判红）——
 						// 用这张卡自己的词「这一步」（同上面那句「这一步你定了，流程才继续」）。
 						"这一项拍板之后就定了，不再作为可改项出现；要改就驳回这一步重做。",
 					),
+					// 待定≠基线（提案推荐，或旧书取当前值）⇒ 不直接通过：提示并改走「按新路线重出」。
+					routeChanged
+						? createElement(
+								"p",
+								{
+									style: {
+										margin: `${TOKENS.space[8]}px 0 0`,
+										fontSize: TOKENS.type.meta,
+										color: "var(--wb-color-error)",
+									},
+									"data-gate-route-hint": "1",
+								},
+								`当前方案按「${routeLabel(routeBaseline)}」写成；按「${routeLabel(route)}」开工需要重出方案。`,
+							)
+						: null,
 					)
 			: null,
-		// ── 体式唯一权威那一轮：**第 2 关问「这本书用哪个体式？」** ──────────────────
-		// 选项＝服务端下发的体式目录（今天 novel／study-guide／exam-paper）＋「不选体式」；
-		// 默认值取 AI 提案交来的 `values.form`（没有就默认「不选」）。选中值随「通过」交
-		// `gate-decide` 的 `form`（「不选」交 `null`，服务端据此让决策件不长 `form` 键）。
-		// ⚠️ 有预选（`afkPreset !== null`）时整块不渲染：那一路由预选落实，⛔ 不改它的行为。
-		isStation5 && afkPreset === null
-			? createElement(
-					"div",
-					{
-						style: {
-							marginTop: "12px",
-							padding: "8px 10px",
-							border: "1px solid var(--dsw-alias-border-l2)",
-							borderRadius: "8px",
-							background: "var(--dsw-alias-bg-layer-1)",
-						},
-						"data-gate-form": "1",
-					},
-					createElement(
-						"p",
-						{ style: { margin: "0 0 6px", fontSize: "13px", fontWeight: 600 } },
-						"这本书用哪个体式？",
-					),
-					formOptions.map((one) =>
-						createElement(
-							"label",
-							{ key: one.id, style: S.checkItem },
-							createElement("input", {
-								type: "radio",
-								name: "gate-form",
-								checked: formChoice === one.id,
-								onChange: () => setFormChoice(one.id),
-							}),
-							` ${one.label ?? one.id}`,
-						),
-					),
-					createElement(
-						"label",
-						{ style: S.checkItem },
-						createElement("input", {
-							type: "radio",
-							name: "gate-form",
-							checked: formChoice === "",
-							onChange: () => setFormChoice(""),
-						}),
-						" 不选体式",
-					),
-					createElement(
-						"p",
-						{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.8 } },
-						"这一项拍板之后就定了，不再作为可改项出现；要改就驳回这一步重做。",
-					),
-				)
-			: null,
+		// 第 2 关的体裁改选已按 C 版型收进文末拍板区（「换体裁」文字键＋默认折的选项面板）——
+		// 见「其他选择」折口之后、拍板键之前那一块。
 		// ── **并发旋钮只在第 1 关、默认折**（spec §2.5 第 8 块）────────
 		// 一次性设定：之后要改走对话（`book-set-knobs` 仍可由 AI 改），不在每关重复摆。
 		// ⛔ 第 2／3 关整块不渲染（票面逐关断：路线与并发都只属于第 1 关）。
 		isStation4
 			? createElement(
 					"details",
-					{ style: { marginTop: "10px" } },
+					{ style: { marginTop: TOKENS.space[10] } },
 					createElement(
 						"summary",
-						{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.8 } },
+						{ style: { cursor: "pointer", ...CARD_META_STYLE } },
 						GATE_CONCURRENCY_FOLD_SUMMARY,
 					),
 					createElement(
 						"div",
 						{
 							style: {
-								marginTop: "6px",
-								padding: "8px 10px",
-								border: "1px solid var(--dsw-alias-border-l2)",
-								borderRadius: "8px",
-								background: "var(--dsw-alias-bg-layer-1)",
+								...S.subCard,
+								marginTop: TOKENS.space[6],
+								padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 							},
 						},
 						createElement(
 							"label",
-							{ style: { ...S.label, marginTop: "0" } },
-							"一次最多派几个小助手",
+							{ style: { ...S.label, marginTop: 0 } },
+							"一次最多派几路 AI",
 						),
 						createElement(
 							"select",
 							{
-								style: S.disabled({ ...S.input, margin: "4px 0 0" }, busy),
+								style: { ...S.input, margin: `${TOKENS.space[4]}px 0 0` },
 								value: String(maxConcurrentSubagents ?? DEFAULT_MAX_CONCURRENT_SUBAGENTS),
 								onChange: (e) => onSetKnobs?.({ maxConcurrentSubagents: Number(e.target.value) }),
 								disabled: busy,
 								// `book-set-knobs` 的可见控件是一个 `<select>`（**不是**按钮），
 								// 它不在走查器的可点面（D2）里 ⇒ 位置锚点只能靠这枚钩子找到它；点击/效果仍不归它。
 								"data-book-knobs": "1",
+								"aria-invalid": undefined,
+								"data-wb": "input",
 							},
 							Array.from({ length: MAX_CONCURRENT_SUBAGENTS_CEILING }, (_v, i) =>
 								createElement("option", { key: i + 1, value: String(i + 1) }, `${i + 1} 个`),
@@ -3394,7 +3599,7 @@ export function GatePanel(props) {
 						),
 						createElement(
 							"p",
-							{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.8 } },
+							{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE } },
 							`默认 ${DEFAULT_MAX_CONCURRENT_SUBAGENTS} 个。改完过程记录里会留一行，派单模板里也照这个数。`,
 						),
 					),
@@ -3409,25 +3614,25 @@ export function GatePanel(props) {
 			"details",
 			{
 				style: {
-					marginTop: "10px",
-					borderTop: "1px dashed var(--dsw-alias-border-l2)",
-					paddingTop: "8px",
+					marginTop: TOKENS.space[10],
+					borderTop: "1px dashed var(--wb-color-border-hairline)",
+					paddingTop: TOKENS.space[8],
 				},
 				// 原生开合驱动 React 状态（折叠态不挂内容，见 state 旁注释）。
 				onToggle: (e) => setOtherOpen(e.currentTarget.open === true),
 			},
 			createElement(
 				"summary",
-				{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.8 } },
+				{ style: { cursor: "pointer", ...CARD_META_STYLE } },
 				GATE_OTHER_FOLD_SUMMARY,
 			),
 			otherOpen
 				? createElement(
 				"div",
-				{ style: { marginTop: "6px" } },
+				{ style: { marginTop: TOKENS.space[6] } },
 				createElement(
 					"p",
-					{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.85 } },
+					{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
 					// 这段说明的**唯一出处**是 `GATE_SKIP_EFFECT`（契约的 `options[].effect`
 					// 取的也是它）——⛔ 别在这儿再写一遍原文。
 					GATE_SKIP_EFFECT,
@@ -3435,15 +3640,16 @@ export function GatePanel(props) {
 				createElement(
 					"button",
 					{
-						style: S.disabled({ ...S.smallLink, textDecoration: "none" }, busy),
+						style: { ...S.smallLink, textDecoration: "none" },
 						onClick: () => onSkipStep?.(),
 						disabled: busy,
+						"data-wb": "link",
 					},
 					GATE_SKIP_LABEL,
 				),
 				createElement(
 					"p",
-					{ style: { margin: "8px 0 6px", fontSize: "12px", opacity: 0.85 } },
+					{ style: { margin: `${TOKENS.space[8]}px 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
 					// 这段说明的唯一出处同样是 `GATE_ROLLBACK_EFFECT`。
 					GATE_ROLLBACK_EFFECT,
 				),
@@ -3456,8 +3662,9 @@ export function GatePanel(props) {
 							// 批 3 视觉权重三档：通过＝填色（主）、驳回＝描边（次）、回退＝灰色小链接（末）。
 							// 🎯 这颗**有意不禁用**（#2 的逐处复核）——
 							// 它只开确认层（与关卡卡那一颗同形）。
-							style: { ...S.smallLink, color: "inherit", opacity: 0.7 },
+							style: { ...S.smallLink, color: "inherit", opacity: TOKENS.opacity.muted },
 							onClick: () => setConfirmRollback(true),
+							"data-wb": "link",
 						},
 						GATE_ROLLBACK_LABEL,
 					),
@@ -3466,51 +3673,160 @@ export function GatePanel(props) {
 			)
 				: null,
 		),
+		// ── 第 2 关手动拍板卡 C 版型：文末「换体裁」（`ADR-0078`）──
+		// 位置：「其他选择」之后、通过／驳回之前。文字键点开才渲染选项面板（默认收起，收起时不渲染
+		// 面板，与「其他选择」同一条做法）。选项＝服务端目录全列＋「不选体裁」；按本书
+		// `route × selection` 不支持的那几份置灰禁用＋可见理由（只读下发的 `supports`，⛔ 不自己拼矩阵）。
+		isStation5 && afkPreset === null
+			? createElement(
+					"div",
+					{ style: { marginTop: TOKENS.space[10] } },
+					createElement(
+						"button",
+						{
+							style: { ...S.smallLink, textDecoration: "none" },
+							onClick: () => setFormOpen((open) => !open),
+							"aria-expanded": formOpen ? "true" : "false",
+							"data-gate-form-toggle": "1",
+							"data-wb": "link",
+						},
+						GATE_FORM_TOGGLE_LABEL,
+					),
+					formOpen
+						? createElement(
+								"div",
+								{
+									style: {
+										...S.subCard,
+										marginTop: TOKENS.space[6],
+										padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+									},
+									"data-gate-form": "1",
+								},
+								...formOptions.flatMap((one) => {
+									const reason = afkUnsupportedSupportNote(one?.supports, { route: bookRoute, selection: bookSelection });
+									const blocked = reason !== null;
+									return [
+										createElement(
+											"label",
+											{
+												key: one.id,
+												style: {
+													...S.checkItem,
+													...(blocked ? { opacity: TOKENS.opacity.muted, cursor: "not-allowed" } : {}),
+												},
+												title: blocked ? reason : undefined,
+											},
+											createElement("input", {
+												type: "radio",
+												name: "gate-form",
+												checked: formChoice === one.id,
+												disabled: blocked,
+												onChange: () => setFormChoice(one.id),
+												"data-wb": "check",
+											}),
+											` ${typeof one.label === "string" && one.label !== "" ? one.label : GATE_FORM_DISPLAY_FALLBACK}`,
+										),
+										blocked
+											? createElement(
+													"p",
+													{
+														key: `${one.id}-reason`,
+														style: { margin: `0 0 ${TOKENS.space[4]}px ${TOKENS.space[20]}px`, ...CARD_META_QUIET_STYLE },
+														"data-gate-form-reason": "1",
+													},
+													reason,
+												)
+											: null,
+									];
+								}),
+								createElement(
+									"label",
+									{ style: S.checkItem },
+									createElement("input", {
+										type: "radio",
+										name: "gate-form",
+										checked: formChoice === "",
+										onChange: () => setFormChoice(""),
+										"data-wb": "check",
+									}),
+									` ${GATE_FORM_NO_CHOICE_LABEL}`,
+								),
+								formChoice === ""
+									? createElement(
+											"p",
+											{
+												style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_STYLE },
+												"data-gate-form-no-choice-note": "1",
+											},
+											AFK_PRESET_NO_FORM_NOTE,
+										)
+									: null,
+							)
+						: null,
+					formChanged
+						? createElement(
+								"p",
+								{
+									style: {
+										margin: `${TOKENS.space[8]}px 0 0`,
+										fontSize: TOKENS.type.meta,
+										color: "var(--wb-color-error)",
+									},
+									"data-gate-form-hint": "1",
+								},
+								`当前方案按「${displayFormLabel(proposedForm)}」写成；按「${displayFormLabel(pendingForm)}」开工需要重出方案。`,
+							)
+						: null,
+				)
+			: null,
 		error !== null ? createElement("p", { style: S.error }, error) : null,
 		rejecting
 			? createElement(
 					"div",
 					{
 						style: {
-							marginTop: "10px",
-							borderTop: "1px dashed var(--dsw-alias-border-l2)",
-							paddingTop: "8px",
+							marginTop: TOKENS.space[10],
+							borderTop: "1px dashed var(--wb-color-border-hairline)",
+							paddingTop: TOKENS.space[8],
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 						"驳回原因（选一个，不必打字）",
 					),
 					createElement(
 						"div",
-						{ style: { margin: "8px 0" } },
+						{ style: { margin: `${TOKENS.space[8]}px 0` } },
 						createElement(
 							"label",
-							{ style: { display: "block", margin: "4px 0" } },
+							{ style: { display: "block", margin: `${TOKENS.space[4]}px 0` } },
 							createElement("input", {
 								type: "radio",
 								name: "mode",
 								checked: mode === "wrong",
 								onChange: () => setMode("wrong"),
+								"data-wb": "check",
 							}),
 							` ${GATE_REJECT_MODE_WRONG_LABEL}`,
 						),
 						createElement(
 							"label",
-							{ style: { display: "block", margin: "4px 0" } },
+							{ style: { display: "block", margin: `${TOKENS.space[4]}px 0` } },
 							createElement("input", {
 								type: "radio",
 								name: "mode",
 								checked: mode === "confused",
 								onChange: () => setMode("confused"),
+								"data-wb": "check",
 							}),
 							` ${GATE_REJECT_MODE_CONFUSED_LABEL}`,
 						),
 					),
 					createElement(
 						"p",
-						{ style: { margin: "6px 0 4px", fontWeight: 600 } },
+						{ style: { margin: `${TOKENS.space[6]}px 0 ${TOKENS.space[4]}px`, fontWeight: TOKENS.weight.semibold } },
 						"具体哪里不满意（可多选）",
 					),
 					REASONS.map((reason) =>
@@ -3521,6 +3837,7 @@ export function GatePanel(props) {
 								type: "checkbox",
 								checked: reasons.includes(reason),
 								onChange: () => toggleReason(reason),
+								"data-wb": "check",
 							}),
 							` ${reason}`,
 						),
@@ -3529,14 +3846,13 @@ export function GatePanel(props) {
 					reasons.includes("换个风格")
 						? createElement(
 								"div",
-								{ style: { marginTop: "4px" } },
+								{ style: { marginTop: TOKENS.space[4] } },
 								createElement(
 									"p",
 									{
 										style: {
-											margin: "0 0 4px",
-											fontSize: "12px",
-											opacity: 0.8,
+											margin: `0 0 ${TOKENS.space[4]}px`,
+											...CARD_META_STYLE,
 										},
 									},
 									"把你想要的风格/写法粘贴进来，AI 会把它记成这本书的自定义模式，修订时照着改：",
@@ -3544,12 +3860,14 @@ export function GatePanel(props) {
 								createElement("textarea", {
 									style: {
 										...S.textarea,
-										borderColor: "var(--dsw-alias-state-business-primary)",
+										borderColor: "var(--wb-color-accent)",
 									},
 									placeholder:
 										"例：每个知识点先给一个生活中的真实场景引出概念，再配一道由浅入深的例题……",
 									value: styleText,
 									onChange: (e) => setStyleText(e.target.value),
+									"aria-invalid": undefined,
+									"data-wb": "input",
 								}),
 							)
 						: null,
@@ -3558,13 +3876,15 @@ export function GatePanel(props) {
 						placeholder: "想多说一句？在这里写（可选）",
 						value: note,
 						onChange: (e) => setNote(e.target.value),
+						"aria-invalid": undefined,
+						"data-wb": "input",
 					}),
 					createElement(
 						"div",
-						{ style: { marginTop: "8px", display: "flex", gap: "8px" } },
+						{ style: { marginTop: TOKENS.space[8], display: "flex", gap: TOKENS.space[8] } },
 						createElement(
 							"button",
-							{ style: S.disabled(S.bigBtn(false), busy), onClick: submitReject, disabled: busy },
+							{ style: S.bigBtn(false), onClick: submitReject, disabled: busy, "data-wb": "btn-primary" },
 							"提交驳回",
 						),
 						createElement(
@@ -3575,6 +3895,7 @@ export function GatePanel(props) {
 									setRejecting(false);
 									setStyleText("");
 								},
+								"data-wb": "link",
 							},
 							"取消",
 						),
@@ -3585,31 +3906,59 @@ export function GatePanel(props) {
 					// ——后果并进了卡头事实句；契约里的 `effect` 文本仍是 `GATE_PASS_EFFECT`，只是不上屏。
 					// ⇒ 两颗键直接落在卡底（这一段设计上就只该有键排）。⛔ 别把那句说明加回来。
 					"div",
-					{ style: { marginTop: "12px" } },
+					{ style: { marginTop: TOKENS.space[12] } },
 					createElement(
 						"div",
-						{ style: { display: "flex", gap: "10px" } },
-						createElement(
-							"button",
-							{
-								style: S.disabled(S.bigBtn(true), busy),
-								// 第 1 关的「通过」把**这一项**一并拍定（`route` 随裁决交上去）。
-								// 其余两关不带这一格——它们那一步不问路线，带上就等于替用户又定了一次。
-								// 体式唯一权威那一轮：第 2 关的「通过」同理把**体式**一并拍定
-								// （`form`）；「不选体式」交 `null`（服务端让决策件不长 `form` 键）。
-								onClick: () => onDecide({
-									approved: true,
-									...(isStation4 ? { route } : {}),
-									...(isStation5 && afkPreset === null ? { form: formChoice === "" ? null : formChoice } : {}),
-								}),
-								disabled: busy,
-								// 关键键的语义钩子（三个设计关共用这一颗文案）。
-								"data-gate-pass": "1",
-							},
-							// 第三态（已跳过·未验）：这一下就是**补拍**，键上直说；通路与 payload
-							// 一个字不改（`onDecide({approved:true})`、`gate-decide` 照旧受理）。
-							gateSkipped ? GATE_PASS_MAKEUP_LABEL : GATE_PASS_LABEL,
-						),
+						{ style: { display: "flex", gap: TOKENS.space[10] } },
+						showRouteRebuild
+							? createElement(
+									"button",
+									{
+										style: S.bigBtn(true),
+										// 第 1 关改选路线＝按新路线重出方案（与第 2 关体裁同规则）：这一态
+										// **不渲染通过键**，主键走既有驳回路径并带上待定路线。
+										onClick: () => onDecide({ approved: false, route }),
+										disabled: busy,
+										"data-gate-route-rebuild": "1",
+										"data-wb": "btn-primary",
+									},
+									`按「${routeLabel(route)}」重出方案`,
+								)
+							: showFormRebuild
+							? createElement(
+									"button",
+									{
+										style: S.bigBtn(true),
+										// 改选＝重出方案（`ADR-0078` 决策 1）：
+										// 这一态**不渲染通过键**，主键走既有驳回路径并带上待定体裁。
+										onClick: () => onDecide({ approved: false, form: pendingForm }),
+										disabled: busy,
+										"data-gate-form-rebuild": "1",
+										"data-wb": "btn-primary",
+									},
+									`按「${displayFormLabel(pendingForm)}」重出方案`,
+								)
+							: createElement(
+									"button",
+									{
+										style: S.bigBtn(true),
+										// 第 1 关的「通过」把**这一项**一并拍定（`route` 随裁决交上去）。
+										// 其余两关不带这一格——它们那一步不问路线，带上就等于替用户又定了一次。
+										// 第 2 关的「通过」把体裁一并拍定（`form`）；「不选体裁」交 `null`。
+										onClick: () => onDecide({
+											approved: true,
+											...(isStation4 ? { route } : {}),
+											...(isStation5 && afkPreset === null ? { form: formChoice === "" ? null : formChoice } : {}),
+										}),
+										disabled: busy,
+										// 关键键的语义钩子（三个设计关共用这一颗文案）。
+										"data-gate-pass": "1",
+										"data-wb": "btn-primary",
+									},
+									// 第三态（已跳过·未验）：这一下就是**补拍**，键上直说；通路与 payload
+									// 一个字不改（`onDecide({approved:true})`、`gate-decide` 照旧受理）。
+									gateSkipped ? GATE_PASS_MAKEUP_LABEL : GATE_PASS_LABEL,
+								),
 						createElement(
 							"button",
 							{
@@ -3619,6 +3968,7 @@ export function GatePanel(props) {
 								// 它只 `setRejecting(true)`（展开这张卡自己的表单），提交那一笔在表单里。
 								style: S.ghostBtn(true),
 								onClick: () => setRejecting(true),
+								"data-wb": "btn-secondary",
 							},
 							GATE_REJECT_LABEL,
 						),
@@ -3642,7 +3992,7 @@ export function GatePanel(props) {
 // 把这张卡整块藏掉，而这一轮要求界面说出「来源：设置 / 环境变量」——那条信息必须在用户当时那一屏
 // 上（阶段一）读得到，不能只住在无书向导里。折成一行后它只占一句话，不再把首屏让给配置。
 /** 折叠口那一行（唯一出处）。⛔ 不再拼第二份：真书阶段一首屏上只该有这一句 MinerU 的话。 */
-export const MINERU_TOKEN_FOLD_SUMMARY = "🔑 还差一步：MinerU Token（点开填）";
+export const MINERU_TOKEN_FOLD_SUMMARY = "还差一步：MinerU Token（点开填）";
 
 /**
  * Token 来源的中文标签（commit 1c51a842）。
@@ -3686,7 +4036,7 @@ export function MineruTokenCard(props) {
 		const form = [
 			createElement(
 				"p",
-				{ style: { margin: "4px 0" } },
+				{ style: { margin: `${TOKENS.space[4]}px 0` } },
 				"材料转换需要 MinerU 的 Token（在 mineru.net 申请；免费额度以对方规则为准）。填在这里即可：",
 			),
 			createElement("input", {
@@ -3694,24 +4044,26 @@ export function MineruTokenCard(props) {
 				placeholder: "粘贴 MinerU Token",
 				value: mineruToken,
 				onChange: onTokenChange,
+				"aria-invalid": undefined,
+				"data-wb": "input",
 			}),
 			createElement(
 				"button",
-				{ style: S.disabled(S.bigBtn(true), busy), onClick: onSave, disabled: busy },
+				{ style: S.bigBtn(true), onClick: onSave, disabled: busy, "data-wb": "btn-primary" },
 				"保存 Token",
 			),
 		];
 		if (collapsed === true)
 			return createElement(
 				"details",
-				{ style: { margin: "0 0 10px" } },
+				{ style: { margin: `0 0 ${TOKENS.space[10]}px` } },
 				createElement(
 					"summary",
 					{
 						style: {
 							cursor: "pointer",
-							fontSize: "12px",
-							color: "var(--dsw-alias-state-error-primary)",
+							fontSize: TOKENS.type.meta,
+							color: "var(--wb-color-error)",
 						},
 					},
 					MINERU_TOKEN_FOLD_SUMMARY,
@@ -3721,8 +4073,8 @@ export function MineruTokenCard(props) {
 					{
 						style: {
 							...S.card,
-							borderColor: "var(--dsw-alias-state-error-primary)",
-							marginTop: "6px",
+							borderColor: "var(--wb-color-error)",
+							marginTop: TOKENS.space[6],
 						},
 					},
 					...form,
@@ -3730,11 +4082,11 @@ export function MineruTokenCard(props) {
 			);
 		return createElement(
 			"div",
-			{ style: { ...S.card, borderColor: "var(--dsw-alias-state-error-primary)" } },
+			{ style: { ...S.card, borderColor: "var(--wb-color-error)" } },
 			createElement(
 				"strong",
-				{ style: { color: "var(--dsw-alias-state-error-primary)" } },
-				"🔑 还差一步：MinerU Token",
+				{ style: { color: "var(--wb-color-error)" } },
+			"还差一步：MinerU Token",
 			),
 			...form,
 		);
@@ -3743,14 +4095,14 @@ export function MineruTokenCard(props) {
 	const masked =
 		typeof mineruMasked === "string" && mineruMasked !== "" ? mineruMasked : "••••";
 	const sourceLabel = mineruSourceLabel(mineruSource);
-	const setLine = `✅ MinerU Token 已设置（${masked}）`;
+	const setLine = `MinerU Token 已设置（${masked}）`;
 	// 空输入时保存键照样灰着：点了也只是 `saveMineruToken` 的早返回（四路都看不见后果）。
 	// 走查器对「空输入＋可点保存」一律判死键——灰着是真实状态，不是为消红放宽。
 	const resetDisabled = busy || mineruToken.trim() === "";
 	const resetForm = [
 		createElement(
 			"p",
-			{ style: { margin: "4px 0" } },
+			{ style: { margin: `${TOKENS.space[4]}px 0` } },
 			"填新的 Token 即可覆盖旧的：",
 		),
 		createElement("input", {
@@ -3758,23 +4110,25 @@ export function MineruTokenCard(props) {
 			placeholder: "粘贴新的 MinerU Token",
 			value: mineruToken,
 			onChange: onTokenChange,
+			"aria-invalid": undefined,
+			"data-wb": "input",
 		}),
 		createElement(
 			"button",
-			{ style: S.disabled(S.bigBtn(true), resetDisabled), onClick: onSave, disabled: resetDisabled },
+			{ style: S.bigBtn(true), onClick: onSave, disabled: resetDisabled, "data-wb": "btn-primary" },
 			"保存新 Token",
 		),
 	];
 	if (collapsed === true)
 		return createElement(
 			"div",
-			{ style: { margin: "0 0 10px" } },
+			{ style: { margin: `0 0 ${TOKENS.space[10]}px` } },
 			createElement(
 				"div",
 				{
 					style: {
 						display: "flex",
-						gap: "10px",
+						gap: TOKENS.space[10],
 						alignItems: "center",
 						flexWrap: "wrap",
 					},
@@ -3783,33 +4137,33 @@ export function MineruTokenCard(props) {
 					"span",
 					{
 						style: {
-							fontSize: "12px",
-							color: "var(--dsw-alias-state-success-primary)",
+							fontSize: TOKENS.type.meta,
+							color: "var(--wb-color-success)",
 						},
 					},
 					`${setLine}${sourceLabel === null ? "" : `，来源：${sourceLabel}`}`,
 				),
 				createElement(
 					"button",
-					{ style: S.smallLink, onClick: onToggleReset },
+					{ style: S.smallLink, onClick: onToggleReset, "data-wb": "link" },
 					"重新设置",
 				),
 			),
 			// ⚠️ 表单只在**点了「重新设置」之后**才渲染：这里没有原生 `<details>` 的收起态可借，
 			// 若一直渲染，屏上会多一颗不可见的保存键（走查器会把它读成死键）。
 			resetOpen
-				? createElement("div", { style: { marginTop: "6px" } }, ...resetForm)
+				? createElement("div", { style: { marginTop: TOKENS.space[6] } }, ...resetForm)
 				: null,
 		);
 	return createElement(
 		"div",
-		{ style: { ...S.card, borderColor: "var(--dsw-alias-state-success-primary)" } },
+		{ style: { ...S.card, borderColor: "var(--wb-color-success)" } },
 		createElement(
 			"div",
 			{
 				style: {
 					display: "flex",
-					gap: "10px",
+					gap: TOKENS.space[10],
 					alignItems: "center",
 					flexWrap: "wrap",
 				},
@@ -3819,17 +4173,15 @@ export function MineruTokenCard(props) {
 				? null
 				: createElement(
 						"span",
-						{ style: { fontSize: "12px", opacity: 0.65 } },
+						{ style: { ...CARD_META_QUIET_STYLE } },
 						`来源：${sourceLabel}`,
 					),
 			createElement(
 				"button",
-				{ style: S.smallLink, onClick: onToggleReset },
+				{ style: S.smallLink, onClick: onToggleReset, "data-wb": "link" },
 				"重新设置",
 			),
 		),
-		resetOpen ? createElement("div", { style: { marginTop: "6px" } }, ...resetForm) : null,
+		resetOpen ? createElement("div", { style: { marginTop: TOKENS.space[6] } }, ...resetForm) : null,
 	);
 }
-
-

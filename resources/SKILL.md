@@ -169,6 +169,7 @@ description: 当用户要造一本教材/教学蓝本，或说"按这套方法�
 | 探查 · 精读小助手（每份材料一路；只读一份、交「节点＋拓扑」两节） | `references/subagent-prompts/close-reading-prompt.md` |
 | 探查 · 跨材料对齐小助手（全部精读回来后派一路；跨材料的边＋「同一件事」合并） | `references/subagent-prompts/alignment-prompt.md` |
 | 探查 / 骨架前 · 知识点清单审校小助手（独立审一遍节点与拓扑的语义） | `references/subagent-prompts/graph-review-prompt.md` |
+| 探查后 · 选材判簇小助手（知识点图就绪后按选材＝文海拾贝派；只回交严格 JSON，人工与 AFK 自动路共用；该文件只住在开发板，不进 skill 发布包） | `references/subagent-prompts/excerpt-pick-prompt.md` |
 | 探查 → 骨架之间 · 合并《知识点清单》（何时做、以什么形状组织、如何去重与分配） | `references/knowledge-list-organization.md` |
 | 用户要「企业职员视角讲知识、全虚构」的小说体时（human 路线下的一种写法，不是第三条路线） | `references/forms/novel.md`、`references/stages/novel-gold.md` |
 | 设计期 板块语法起点 | `references/chapter-grammar-starter.md` |
@@ -184,10 +185,10 @@ description: 当用户要造一本教材/教学蓝本，或说"按这套方法�
 | 铺章 范例章（金标准）执笔 subagent prompt | `references/subagent-prompts/gold-writing-agent-prompt.md` |
 | 设计期 第 2 关 · 样式样例执笔 subagent prompt（按用户选中的风格／板块／体式卡与本章材料小节，写 600–1000 汉字的样例） | `references/subagent-prompts/style-sample-prompt.md` |
 | 设计期 组合形态 · 选卡 subagent prompt（按本书约束从候选清单组出章节形态；只交四格 JSON） | `references/subagent-prompts/pattern-select-prompt.md` |
-| 铺章 范例章（金标准）审计 subagent prompt |
+| 铺章 范例章（金标准）审计 subagent prompt | `references/subagent-prompts/gold-audit-prompt.md` |
 | 目标 · 写读者问卷题面（知识点清单拼好之后、发卷之前；条目清单由机器选好；只给带工作台机器面的那一侧用；该文件只住在开发板，不进 skill 发布包） | `references/subagent-prompts/questionnaire-author-prompt.md` |
-| 目标 · 读读者问卷回卷（回卷件落盘、拍板之后；交逐条判断；只给带工作台机器面的那一侧用；该文件只住在开发板，不进 skill 发布包） | `references/subagent-prompts/questionnaire-analyze-prompt.md` | `references/subagent-prompts/gold-audit-prompt.md` |
-| 审计派单模板（章级 L1-L3 与范例章两份模板的出处；复制后机械替换占位符，不许临场编 prompt） | `references/auditor-prompt-template.md` |
+| 目标 · 读读者问卷回卷（回卷件落盘、拍板之后；交逐条判断；只给带工作台机器面的那一侧用；该文件只住在开发板，不进 skill 发布包） | `references/subagent-prompts/questionnaire-analyze-prompt.md` |
+| 审计派单模板（skill 侧人工补派／手动填的模板；复制后机械替换占位符，不许临场编 prompt；dsh 工作台侧现行机器模板见 `audit-agent-prompt.md`／`gold-audit-prompt.md`，在 `subagent-prompts/`） | `references/auditor-prompt-template.md` |
 | 交付 | `references/delivery-checklist.md` |
 | 避坑 | `references/anti-patterns.md` |
 | 设计期 模式卡 · 概念锚定类（逐张判断「这个问题本书有没有」） | `references/patterns/concept-anchoring/precise-definition.md`、`references/patterns/concept-anchoring/misconception.md`、`references/patterns/concept-anchoring/socratic-questioning.md`、`references/patterns/concept-anchoring/fact-vs-judgment.md`、`references/patterns/concept-anchoring/depth-elaboration.md`、`references/patterns/concept-anchoring/predict-first.md` |

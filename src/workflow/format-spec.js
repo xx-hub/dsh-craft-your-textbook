@@ -39,8 +39,9 @@
  * ① **节标题只认 `## ` 起头且逐字前缀匹配**：`## 什么时候用`／`## 长什么样`／`## 机器面`；
  *    改名（「何时用」）就摘不出内容，块会退化成一个占位句——那会被预算判据照常量长度，
  *    ⛔ 不会静默消失。
- * ② **围栏只按行首 ``` 开关**（不解析 CommonMark 的嵌套/信息串规则）：卡里 ` ``` ` 的奇偶
- *    决定内外。今天 31 张卡这么读与肉眼一致；将来有卡在围栏里放**孤立的** ``` 行时会读错。
+ * ② **围栏按行首开关，但认嵌套**（最短集合：` ```` `／` ~~~ ` ≥3 起；关闭须同字符、不短于开启、
+ *    其余只许空白）：外层四反引号里的 ` ```python ` 不会被当成外层结束。⛔ 不解析完整
+ *    CommonMark（缩进代码块、信息串里的反引号转义不在面内）。
  * ③ **「用：」只认列表项里以「用」打头的那一条**：写成段落、写成「适用：」「什么时候用：」
  *    都不在面内（摘不出就退化占位句，见 ①）。
  * ④ **结构要点有三档 fallback**：先找 `结构要点` 打头的行、收它后面的列表项；没有就收
@@ -106,6 +107,27 @@ function bodyLinesOf(text) {
 }
 
 /**
+ * 行首围栏的开关状态。只认行首（允许前导空白）；开启＝行首 ≥3 个反引号或波浪线，关闭＝同字符、
+ * 不短于开启、其余只许空白。返回值：`null`＝围栏外，对象＝围栏内（同一对象贯穿围栏内部）。
+ *
+ * @param {string} line
+ * @param {{char: string, length: number}|null} open
+ * @returns {{char: string, length: number}|null}
+ */
+function fenceStateOf(line, open) {
+	const trimmed = String(line).trim()
+	if (open === null) {
+		const match = /^(`{3,}|~{3,})/u.exec(trimmed)
+		if (match === null) return null
+		return { char: match[1][0], length: match[1].length }
+	}
+	let count = 0
+	while (count < trimmed.length && trimmed[count] === open.char) count += 1
+	if (count >= open.length && trimmed.slice(count).trim() === '') return null
+	return open
+}
+
+/**
  * 切出一节：从**以 `headingPrefix` 起头**的那一行（围栏外的第一个）到下一个二级标题之前。
  *
  * @param {string[]} lines 正文行
@@ -113,15 +135,16 @@ function bodyLinesOf(text) {
  * @returns {string[]} 节内行（不含标题行）；没有这一节 ⇒ 空数组
  */
 function sectionLinesOf(lines, headingPrefix) {
-	const insideFence = { value: false }
+	let fence = null
 	let start = -1
 	for (let index = 0; index < lines.length; index += 1) {
 		const trimmed = lines[index].trim()
-		if (/^```/u.test(trimmed)) {
-			insideFence.value = !insideFence.value
+		const nextFence = fenceStateOf(trimmed, fence)
+		if (nextFence !== fence) {
+			fence = nextFence
 			continue
 		}
-		if (insideFence.value) continue
+		if (fence !== null) continue
 		if (start < 0) {
 			if (trimmed.startsWith(headingPrefix)) start = index
 			continue
@@ -220,14 +243,15 @@ function problemOf(lines) {
  */
 function structurePointsOf(lines) {
 	const visible = []
-	let insideFence = false
+	let fence = null
 	for (const line of lines) {
 		const trimmed = line.trim()
-		if (/^```/u.test(trimmed)) {
-			insideFence = !insideFence
+		const nextFence = fenceStateOf(trimmed, fence)
+		if (nextFence !== fence) {
+			fence = nextFence
 			continue
 		}
-		if (!insideFence) visible.push(line)
+		if (fence === null) visible.push(line)
 	}
 
 	const marker = visible.findIndex((line) => line.trim().startsWith(CARD_STRUCTURE_MARK))

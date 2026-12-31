@@ -1,7 +1,7 @@
 {
   "forms": [
-    { "id": "exam-paper", "routes": ["blueprint", "human"] },
-    { "id": "study-guide", "routes": ["human"] },
+    { "id": "exam-paper", "routes": ["blueprint"] },
+    { "id": "study-guide", "routes": ["human", "blueprint"] },
     { "id": "novel", "routes": ["human"] }
   ],
   "goals": [
@@ -15,14 +15,14 @@
     { "form": "exam-paper", "route": "blueprint", "goal": "concept", "status": "planned" },
     { "form": "exam-paper", "route": "blueprint", "goal": "skill", "status": "planned" },
     { "form": "exam-paper", "route": "blueprint", "goal": "lang", "status": "planned" },
-    { "form": "exam-paper", "route": "human", "goal": "cert", "status": "pack", "pack": "exam-paper-cert" },
-    { "form": "exam-paper", "route": "human", "goal": "concept", "status": "planned" },
-    { "form": "exam-paper", "route": "human", "goal": "skill", "status": "planned" },
-    { "form": "exam-paper", "route": "human", "goal": "lang", "status": "planned" },
-    { "form": "study-guide", "route": "blueprint", "goal": "cert", "status": "invalid" },
-    { "form": "study-guide", "route": "blueprint", "goal": "concept", "status": "invalid" },
-    { "form": "study-guide", "route": "blueprint", "goal": "skill", "status": "invalid" },
-    { "form": "study-guide", "route": "blueprint", "goal": "lang", "status": "invalid" },
+    { "form": "exam-paper", "route": "human", "goal": "cert", "status": "invalid" },
+    { "form": "exam-paper", "route": "human", "goal": "concept", "status": "invalid" },
+    { "form": "exam-paper", "route": "human", "goal": "skill", "status": "invalid" },
+    { "form": "exam-paper", "route": "human", "goal": "lang", "status": "invalid" },
+    { "form": "study-guide", "route": "blueprint", "goal": "cert", "status": "planned" },
+    { "form": "study-guide", "route": "blueprint", "goal": "concept", "status": "planned" },
+    { "form": "study-guide", "route": "blueprint", "goal": "skill", "status": "planned" },
+    { "form": "study-guide", "route": "blueprint", "goal": "lang", "status": "planned" },
     { "form": "study-guide", "route": "human", "goal": "cert", "status": "pack", "pack": "cert-exam" },
     { "form": "study-guide", "route": "human", "goal": "concept", "status": "planned" },
     { "form": "study-guide", "route": "human", "goal": "skill", "status": "planned" },

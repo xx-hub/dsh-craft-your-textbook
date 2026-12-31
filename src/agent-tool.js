@@ -50,6 +50,11 @@ import { valuesBoardsProblems } from './board-values-contract.js'
 import { formCellProblems, packValueProblems } from './form-asset.js'
 import { isNonEmptyText } from './plain-text.js'
 import { isPlainObject } from './plain-object.js'
+import {
+  ownUnavailableProjects,
+  selectableProjects,
+  unavailableStateLabel,
+} from './project-list-view.js'
 // 书里 `meta.route` 的默认出口只有一处（ADR-0066）：缺这一格时落 `human`。
 import { routeOf } from './workflow/route-default.js'
 
@@ -709,7 +714,9 @@ const ACTION_PARAM_RULES = Object.freeze({
   // ⚠️ 理由档那一格**叫 `verdictReason`**（映回载荷的 `reason`）：`reason` 今天归 `pause`，
   //    复用会把「中断原因」与「排除理由」记成同一个词（`GLOSSARY.md` 一号三用那条纪律）。
   'graph-opinion': {
-    required: ['key', 'verdict'],
+    // 两组载荷二选一：图上意见 `{key, verdict, verdictReason?}`；或选材判簇交回 `selectionResult`。
+    required: [],
+    optional: ['key', 'verdict', 'verdictReason', 'selectionResult'],
     fields: {
       key: { msg: '图上意见需要 key（知识地图上那张卡的卡键）', ...textField('key') },
       verdict: {
@@ -722,6 +729,17 @@ const ACTION_PARAM_RULES = Object.freeze({
         // 可选：不写＝服务端按缺省那一档（`不需要`）记；代笔那一跳**必须**显式写 `已经会`。
         write(body, args) {
           if (isNonEmptyText(args.verdictReason)) body.reason = args.verdictReason.trim()
+        },
+      },
+      selectionResult: {
+        // 选材判簇（ADR-0070）：主笔把子助手交回的严格 JSON 走这一格交回，机器校验后落盘。
+        write(body, args) {
+          if (args.selectionResult === undefined) return
+          const value = args.selectionResult
+          if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+            throw new Error('selectionResult（选材判簇 JSON）需要对象（⛔ 不是字符串/数组；不交就整格别带）')
+          }
+          body.selectionResult = value
         },
       },
     },
@@ -744,7 +762,13 @@ function runParamRow(fields, row, body, args) {
 function actionParamsBody(actionName, args) {
   const rule = ACTION_PARAM_RULES[actionName]
   if (rule === undefined) throw new Error(`参数规则表里没有登记的动作: ${actionName}`)
-  return runParamRow(rule.fields, rule, {}, args)
+  const body = runParamRow(rule.fields, rule, {}, args)
+  if (actionName === 'graph-opinion' && args.selectionResult === undefined) {
+    // 老载荷（图上意见）照旧必填 key／verdict；选材判簇那一组只交 selectionResult。
+    if (!isNonEmptyText(args.key)) throw new Error(rule.fields.key.msg)
+    if (!isNonEmptyText(args.verdict)) throw new Error(rule.fields.verdict.msg)
+  }
+  return body
 }
 
 /** 组 `stage-submit` 的 body：先 `stage`（必填），再按 stage 那一行取字段（同一张表的第二层）。 */
@@ -935,7 +959,7 @@ function renderText(args, value) {
 const STATUS_SLICE = Object.freeze([
   { key: 'sources', phases: [1, 2], why: '材料清单只在材料准备／读材料挑重点这两段要用来派精读；后面几段的交办说明自己带 `materials`' },
   { key: 'pendingReviews', phases: [5], why: '要销号的工序是章交工（写完整本），机器也只在这一步按 status 为 pending 的那批拦' },
-  { key: 'styleNotes', phases: [6], why: '要交代去向的工序是最后检查，机器也只在这一步按 status 为 active 的那批拦' },
+  { key: 'styleNotes', phases: [5, 6], why: '写完整本要转达、最后检查要交代去向，两段都按 status 为 active 的那批给' },
 ])
 
 /** 当前阶段用不用某个切片键。表里没有登记的键一律当常驻键（漏登记＝照旧给，不是照旧不给）。 */
@@ -1014,6 +1038,24 @@ async function fetchProjectDetail(fetchImpl, base, sessionId, projectId) {
 }
 
 /**
+ * `/textbook/projects` 的**本会话视图**（判据的唯一出处是 `project-list-view.js`）：
+ * 可用书才参与「当前书／点名」的选择，本会话自己的不可用桩单独拿来做一句明确提示。
+ */
+function projectsViewOf(payload, sessionId) {
+  return {
+    projects: selectableProjects(payload),
+    unavailable: ownUnavailableProjects(payload, sessionId),
+  }
+}
+
+/** 本会话自己的书夹失效时，给 AI 的那一句人话（⛔ 不把别的会话／无归属的桩算进来）。 */
+function unavailableBookMessage(entry) {
+  const state = unavailableStateLabel(entry?.unavailable)
+  const reason = typeof entry?.unavailable?.reason === 'string' ? entry.unavailable.reason : 'unknown'
+  return `这个会话的${state}：${entry.id}（${reason}）。先让用户把书夹放回原位或删掉这条登记，再继续。`
+}
+
+/**
  * 取「本会话的那本书 ＋ 它的书夹绝对路径」——只读产物工具的唯一入口事实。
  *
  * `book` 参数是可选的**指认**（书号／书名／文件夹名），不是检索通道：一个会话只有一本书，
@@ -1023,7 +1065,7 @@ async function fetchProjectDetail(fetchImpl, base, sessionId, projectId) {
  */
 async function bookContextOf(fetchImpl, base, sessionId, book) {
   const list = await fetchJson(fetchImpl, `${base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
-  const projects = Array.isArray(list.projects) ? list.projects : []
+  const projects = projectsViewOf(list, sessionId).projects
   if (projects.length === 0) return null
   // 2026-12-12 会话收口那一轮：default 取「当前书」（`current` 由服务端一处判定），⛔ 不再默认第一行。
   let project = projects.find((candidate) => candidate.current === true) ?? projects[0]
@@ -1082,7 +1124,7 @@ function apply(ctx, config, deps) {
 
   ctx.tools.register(defineToolLocal({
     name: 'workbench_status',
-    description: '查看造书工作台当前的真实状态：有没有书、进行到第几步、机器在等谁、当前交给你 AI 的任务（pendingStage）、是否在等你拍板、抽查意见、各章进度、书文件夹在哪。回答用户关于"现在进行到哪一步/面板上是什么"的问题前必查（尤其交工前查一遍有没有新抽查意见），不要凭记忆猜。⚠️ 返回按**当前工序**切片：sources 只在材料准备／读材料挑重点给，pendingReviews 只在写完整本给，styleNotes 只在最后检查给——某个键缺席说明这一段用不到它，不是读取失败，也不要为了找它反复调本工具。gate.detail 是指针（{path, chars}），要方案全文自己 read 那个 path。',
+    description: '查看造书工作台当前的真实状态：有没有书、进行到第几步、机器在等谁、当前交给你 AI 的任务（pendingStage）、是否在等你拍板、抽查意见、各章进度、书文件夹在哪。回答用户关于"现在进行到哪一步/面板上是什么"的问题前必查（尤其交工前查一遍有没有新抽查意见），不要凭记忆猜。⚠️ 返回按**当前工序**切片：sources 只在材料准备／读材料挑重点给，pendingReviews 只在写完整本给，styleNotes 在全章写作与最后检查给——某个键缺席说明这一段用不到它，不是读取失败，也不要为了找它反复调本工具。gate.detail 是指针（{path, chars}），要方案全文自己 read 那个 path。',
     parameters: {
       project: {
         type: 'string',
@@ -1098,9 +1140,25 @@ function apply(ctx, config, deps) {
       const link = resolveLink(ctx, config, baseUrlAtApply, deps)
       debugLog({ stage: 'status-start', base: link.base, inProcess: link.inProcess, sessionId, agent: exec?.agent?.id ?? exec?.agent?.session?.id })
       const list = await fetchJson(link.transport, `${link.base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
-      const projects = list.projects ?? []
+      const view = projectsViewOf(list, sessionId)
+      const projects = view.projects
       debugLog({ stage: 'status-projects', count: projects.length })
       if (projects.length === 0) {
+        if (view.unavailable.length > 0) {
+          const gone = view.unavailable[0]
+          const out = {
+            hasBook: false,
+            sessionId,
+            unavailable: {
+              id: gone.id,
+              state: gone.unavailable.state ?? null,
+              reason: gone.unavailable.reason ?? null,
+            },
+            message: unavailableBookMessage(gone),
+          }
+          debugLog({ stage: 'status-return', out })
+          return out
+        }
         const out = { hasBook: false, sessionId, message: '这个会话还没有书，工作台已打开建档向导（书名 + 学习目标必填），引导用户在向导里建书或先建演示书。' }
         debugLog({ stage: 'status-return', out })
         return out
@@ -1148,7 +1206,7 @@ function apply(ctx, config, deps) {
             converted: convertedState(source),
           })),
         } : {}),
-        // 机器在等谁：pendingStage != null → 等你 AI 动手；awaiting-explore/awaiting-gold/awaiting-chapters-review/awaiting-final-approval → 等用户；关卡 awaiting → 等用户拍板。
+        // 机器在等谁：pendingStage != null → 等你 AI 动手；awaiting-explore/awaiting-gold/awaiting-chapters-review/awaiting-final-approval/awaiting-final-decision → 等用户；关卡 awaiting → 等用户拍板。
         // ⚠️ 关卡那一支还要**再减一格** `skipped`：AFK 代拍跳过某一关时 `afk-takeover.takeGate()`
         // **不落 `textbook/gate-decision`**（走 `markUnverified`），`foldGate` 于是永远折出
         // `status:'awaiting'`——不加这一格，主笔会一直等一个**不会来的**用户拍板
@@ -1156,7 +1214,7 @@ function apply(ctx, config, deps) {
         pendingStage: detail.pendingStage ?? null,
         pendingGate: detail.pendingGate ?? null,
         stageLabel: detail.pendingStage ?? null,
-        awaitingUser: ['awaiting-explore', 'awaiting-gold', 'awaiting-chapters-review', 'awaiting-final-approval'].includes(meta.status)
+        awaitingUser: ['awaiting-explore', 'awaiting-gold', 'awaiting-chapters-review', 'awaiting-final-approval', 'awaiting-final-decision'].includes(meta.status)
           || (gate !== null && gate.status === 'awaiting' && gate.skipped !== true),
         gate: gate === null ? null : {
           gate: gate.gate,
@@ -1351,13 +1409,13 @@ function apply(ctx, config, deps) {
       },
       chaptersJson: { type: 'string', description: 'outline：[{title,outline,source,targetWords,points,volumeReason,boards?}]；boards 是这一章在全书基线之外追加的板块编号平表（⛔ 不写中文名；不交就整格别带）' },
       goldChapter: { type: 'number', description: '交工 outline：样例章号（1 基）；outline-confirm：改选章号' },
-      goldChapterReason: { type: 'string', description: '交工 outline：一句选章理由' },
+      goldChapterReason: { type: 'string', description: 'outline：一句选章理由' },
       // ⚠️ 「交工 chapters 时机器现算 passed／验脚手架／数字数」那一段**故意不写进描述**（2026-11-25 收口）：
       //     等价处是 `engine.js` 的 chapters brief（「字数兜底下限」「审不过就停」那几条）与 stage-submit 的 400 报错
       //     （拒收时逐条点名哪一项没过）——错的时候看得到，不必每轮请求都背 152 字符。
       // ⚠️ `chapter` 仍是 `number`：拼章可以**省略**这一格（＝批量拼过期章，票
       //    `retro-2026-12-09/05`），但没有第二种类型——schema 与冻结基线逐项对齐。
-      chapter: { type: 'number', description: '章号（1 基）：交工 chapters/outline、拼章（省略＝全部过期）、agent-assign writing/audit、progress' },
+      chapter: { type: 'number', description: '章号（1 基）：交工 chapters/outline、拼章、agent-assign writing/audit、progress' },
       shard: { type: 'number', description: 'agent-assign(writing)：分片号（1 基，默认 1；非法即 400）' },
       material: { type: 'number', description: 'agent-assign(close-reading)：材料序号（1 基）' },
       scope: { type: 'number', description: 'agent-assign(final-check)：分查路号（1 基）' },
@@ -1442,6 +1500,7 @@ function apply(ctx, config, deps) {
       // ⚠️ 同一笔让位：括注「（代笔落回卷件一律填「已经会」）」删掉——它逐字重复顶层说明 ③
       //    （「代笔只用 graph-opinion 落回卷件勾「已经会」的条目」），同一句话不付两次恒载。
       verdictReason: { type: 'string', description: 'graph-opinion：不需要|已经会' },
+      selectionResult: { type: 'object', description: 'graph-opinion：选材判簇 JSON' },
       // -- 协作动作 --
       text: { type: 'string', description: 'style-note/intervene/nudge：内容或催办语' },
       source: { type: 'string', description: 'style-note：wizard|ui|chat；intervene：ask_user_question（代记提问卡答案，不算人开口、不停自动跑；用户自己的话不写）' },
@@ -1482,7 +1541,7 @@ function apply(ctx, config, deps) {
       reason: { type: 'string', description: 'pause：中断原因' },
       target: { type: 'string', description: 'intervene：留言指向（如「第4章」）' },
       kind: { type: 'string', description: 'gold-opinion：dislike|drop|change' },
-      dispatchKind: { type: 'string', description: `agent-assign：${DISPATCH_KIND_ENUM}；机器按模板代填` },
+      dispatchKind: { type: 'string', description: `${DISPATCH_KIND_ENUM}` },
       // 那一轮（ADR-0061 决策 4）：skill 名做**一致性闸**，不替换 `dispatchKind`——
       // `final-check` 的 shapeRel 指向共享文档，没有一一对应的独立模板。传了就必须等于该档的
       // 语料 skill 名，不等当场 400（服务端是唯一判定点；工具面只转发）。
@@ -1525,10 +1584,14 @@ function apply(ctx, config, deps) {
       // 第三来源宿主 `webApp` 见那一轮）。
       const link = resolveLink(ctx, config, baseUrlAtApply, deps)
       const projects = await fetchJson(link.transport, `${link.base}/textbook/projects?session=${encodeURIComponent(sessionId)}`)
-      const meta = (projects.projects ?? [])[0]
+      const projectView = projectsViewOf(projects, sessionId)
+      const meta = projectView.projects[0]
       // 建书是主笔 AI 能调的动作里唯一不需要已有书的那一个（目录的 projectScope 事实）。
       const createsBook = action?.projectScope === 'no-book'
       if (!createsBook && meta === undefined) {
+        if (projectView.unavailable.length > 0) {
+          throw new Error(unavailableBookMessage(projectView.unavailable[0]))
+        }
         throw new Error('这个会话还没有书：要么先让用户在工作台建书，要么用 create 直接建')
       }
       const project = createsBook ? undefined : meta.id

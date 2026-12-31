@@ -248,7 +248,7 @@ export function afkPresetProblems(values, { texts = readFormAssetTexts() } = {})
     problems.push('路线只能是「人读」或「只让 AI 老师带着学」')
   }
   if (!AFK_PRESET_SELECTION_VALUES.includes(values.selection)) {
-    problems.push('选材今天只支持「整本」——「文海拾贝」还没开放')
+    problems.push('选材只能是「整本」（full）或「文海拾贝」（excerpt）')
   }
   if (!Object.hasOwn(values, 'form')) return problems
   // 体裁那一格：存在性 ＋ 路线×选材由 `formSelectionProblems` 判（形状那一半也归它）。
@@ -363,6 +363,13 @@ export function setAfk(projectId, { on, reason, preset } = {}, now = () => new D
     // 路线与预选**同一次**写（spec 决定 4）：对 AFK 书，「预选即锁」取代「站 4 拍板即锁」。
     const route = nextPreset?.values?.route
     if (on === true && AFK_PRESET_ROUTE_VALUES.includes(route)) state.route = route
+    // 选材轴（ADR-0070 决策 2／3）：AFK 在站 1 预选时就把 `meta.selection` 写上，同时保留
+    // `meta.afk.preset.values.selection` 作为预选那一刻的证据。非法值不写（预选写点已 400）。
+    const selection = nextPreset?.values?.selection
+    // 只在「这一次确实带预选」时写选材（开／关开关本身不重写；否则重开旧预选书会把已锁的选材改回去）。
+    if (on === true && isPlainObject(preset) && AFK_PRESET_SELECTION_VALUES.includes(selection)) {
+      state.selection = selection
+    }
   })
   return readAfk(written)
 }

@@ -14,6 +14,9 @@
  *   整行短加粗标签可无冒号）即红；表格行**只在冒充板块名时**算块头
  *   （2026-11-01 维护者裁决：正文允许表格）；引用行退出形状表。
  *   扫描面是**正文**（教学区之前）：手册的块名只属于手册内部。
+ *   另有一个**声明面派生的白名单**：本书声明过的「板内小节标签」（入参 `sectionLabels`）落在正文里时，
+ *   那一行既不算形状块头、也不由英文迁移护栏咬（第 ⑩ 条）。⛔ 本模块不持有任何词表——
+ *   声明从哪读、怎么读，归调用点（`engine.js` 的 `chapterHandbookReading`）。
  *   拒收文案按形状**分类计数**（表格 N 张／命中 N 行、引用行 N 行、其它块头 N 处），
  *   并给最早一张表的本章行号与最近 H2 板块；⛔ 不再把三类合成一个「N 处」。
  *
@@ -32,6 +35,7 @@
  *    长度 12+，不当作表单块头；表单式 `### 定义：` 长度 5，当场红。更长的中文块名**判据看不见**。
  * ④ **英文词表只作迁移护栏**：`Definition:`／`Common Misconception`／`Concept Check`／`Exercises`／
  *    `Think Deeper` 命中就红（只在正文；手册内部允许）。中文块名靠形状那一半，不靠词表。
+ *    例外只有一处：这一行的英文块名**全都在** `sectionLabels` 声明里 ⇒ 放行（第 ⑩ 条）。
  * ⑤ **围栏只挡形状表，不挡英文块名**：围栏代码块里的「冒号块头」不判（那是示例，不是正文结构）；
  *    `englishBlockNamesIn()` 的英文迁移护栏**不看围栏**（代码块里连分隔行上的 `Definition` 也咬，
  *    与改前同一口径）。围栏里不建表格分组：那里的 `> Definition:` 归「引用行」、
@@ -54,6 +58,15 @@
  *    最早**有命中行**的表，不是正文第一张表；同一行同时命中形状与英文块名时只算**一处**
  *    （旧实现按命中次数重复计数）；围栏里不建表格分组（`> Definition:` 归「引用行」、
  *    `| Definition |` 归「其它块头」）。
+ * ⑩ **板内小节标签的白名单只认「调用方喂进来的那一份声明」**：`sectionLabels` 是本书声明面
+ *    （写作规范第 2 项的 `板内小节标签：…` 那一行，读点在 `engine.js`）派生的名字集合；
+ *    本模块只判「这一行的行首标签在不在集合里」，⛔ 不认识 `Definition`／`读题` 这类词本身
+ *    （硬编码词表就成第二份会漂的出处）。两半分开记，别合成一句：**形状那一半**按行首标签整行放行；
+ *    **英文那一半逐词判**——这一行的英文块名**全都在**声明里才不咬（只声明 `读题` 而同一行还写着
+ *    `Exercises` ⇒ 照旧红）。三条窄处：① 行首标签只认 `normalizeBoardName()` 剥完装饰、截到首个
+ *    冒号之前的那一截，句中出现的英文块名不在放行面里；② **围栏行与表格行不放行**（围栏是示例不是
+ *    正文结构，表格只在冒充板块名时才算块头）；③ 声明**读不出** ⇒ 集合为空 ⇒ 退回今天这条口径
+ *    （没声明不等于默认放行）。
  */
 // 「非空 trimmed 文本」谓词住零依赖叶子 `src/plain-text.js`
 // （本文件原先那一份是 `src/**` 里 11 份逐字同构抄件之一；判据＝`test-book-shape.mjs` 的
@@ -287,6 +300,20 @@ function declaredBoardNames(boards) {
   return new Set((Array.isArray(boards) ? boards : []).map((board) => normalizedHeadingName(board)).filter((name) => name !== ''))
 }
 
+/**
+ * 声明的**板内小节标签**（归一化后非空的集合；第 ⑩ 条）。
+ *
+ * ⚠️ 这是**声明面派生的白名单**，不是词表：`Definition`／`读题` 这些名字今天能不能放行，只由
+ * 本书写作规范有没有把它们写进 `板内小节标签：…` 决定（读点住 `engine.js` 的
+ * `chapterHandbookReading`，与「禁用词：」「脚手架标题：」同一族声明行）。
+ *
+ * @param {unknown} labels 调用方从声明面读到的标签（`null`／非数组 ⇒ 空集）
+ * @returns {Set<string>}
+ */
+function declaredSectionLabels(labels) {
+  return new Set((Array.isArray(labels) ? labels : []).map((label) => normalizedHeadingName(label)).filter((name) => name !== ''))
+}
+
 /** 首个 H2 之前的正文：反推不出板块名时照实写的降级名（别猜）。 */
 const BEFORE_FIRST_H2 = '章首（第一个 H2 之前）'
 
@@ -341,6 +368,11 @@ function g3RejectionMessage(hits) {
   return `正文（教学区之前）出现板块表之外的块头：${parts.join('；')}。`
     + '可以这样改：把这几行改写成完整段落——表格里任何单元格都不要用板块名开头、也不要出现英文块名'
     + '（表头和数据行都一样），加粗／纯标签块头并进句子，正文里的英文块名一律换成中文；板块名只在带读手册内部用。'
+    // 声明面出口：板内小节标签不是「野块头」，但机器只认**本书自己声明过**的那些（第 ⑩ 条）。
+    // ⛔ 别把这一句写成词表（「Definition 和读题可以写」）——那等于在文案里再硬编码一份。
+    + '如果这几行是**板块内部的小节标签**（`### Definition: 术语名`、`**读题**：…` 这一类，不是并列板块），'
+    + '把它们写进写作规范第 2 项的 `板内小节标签：…` 声明行（顿号分隔，如 `板内小节标签：读题、定思路、写步骤、核验、答案`），'
+    + '机器就按声明放行；没写进那一行的块头照旧拒收。'
 }
 
 /**
@@ -350,19 +382,22 @@ function g3RejectionMessage(hits) {
  * 「这本书给谁看」不改变机器判什么。留着这一格是为了不让调用点因为一次退役而改形状
  * （`readings.route` 仍如实回给调用方）。
  *
- * @param {{chapterText?: string, route?: string|null, boards?: string[], position?: {fromEnd?: number, fromStart?: number}|null}} input
+ * @param {{chapterText?: string, route?: string|null, boards?: string[], sectionLabels?: string[],
+ *   position?: {fromEnd?: number, fromStart?: number}|null, enabled?: boolean}} input
+ *   `sectionLabels` ＝ 本书**声明面**给的板内小节标签（第 ⑩ 条）；缺省／空 ⇒ 只用板块表与形状表。
  * @returns {{problems: {code: string, name: string, message: string}[], readings: object}}
  */
 export function handbookProblems(input = {}) {
   const text = typeof input.chapterText === 'string' ? input.chapterText : ''
   const boards = Array.isArray(input.boards) ? input.boards.filter(isNonEmptyText) : []
   const boardNames = declaredBoardNames(boards)
+  const sectionLabels = declaredSectionLabels(input.sectionLabels)
   const route = isNonEmptyText(input.route) ? input.route.trim() : null
   const sections = h2Sections(text)
   const index = sections.findIndex((section) => isTeachingAreaTitle(section.title))
   const problems = []
   const add = (code, message) => problems.push({ code, name: HANDBOOK_CHECK_NAMES[code], message })
-  const readings = { enabled: input.enabled !== false, sections: sections.length, boards: boards.length, route, teachingArea: index, fromEnd: null, handbookChars: 0, bodyChars: 0 }
+  const readings = { enabled: input.enabled !== false, sections: sections.length, boards: boards.length, sectionLabels: sectionLabels.size, route, teachingArea: index, fromEnd: null, handbookChars: 0, bodyChars: 0 }
 
   // **书有没有采纳手册板块**：这是一条「板块内容级」判据，基线是本书 style-spec 声明的板块表。
   // 没声明（老书／夹具书／还没写 style-spec 的书）⇒ 两条都不判，⛔ 不误杀。
@@ -412,8 +447,13 @@ export function handbookProblems(input = {}) {
   let inFence = false
   const bodyLines = body.split(/\r?\n/)
   // 英文块名是迁移护栏，走**同一段**词表扫描（`englishBlockNamesIn()`）：它不看围栏，
-  // 所以先把命中的行号收成集合，逐行扫描时只按行号并入（同一行只算一处，⛔ 不重复计数）。
-  const englishLines = new Set(englishBlockNamesIn(body).map((hit) => hit.lineNumber))
+  // 所以先把「行号 → 这一行的英文块名」收成一份，逐行扫描时只按行号并入（同一行只算一处，⛔ 不重复计数）。
+  // ⚠️ 收**名字**而不只是行号：声明过的板内小节标签要逐词判（第 ⑩ 条窄处 ① 之外的那一半）。
+  const englishByLine = new Map()
+  for (const hit of englishBlockNamesIn(body)) {
+    if (!englishByLine.has(hit.lineNumber)) englishByLine.set(hit.lineNumber, [])
+    englishByLine.get(hit.lineNumber).push(hit.name)
+  }
   // 「最近 H2」用 `h2Sections()` 的**同一份结果**（按字符下标推进），⛔ 不在这里另写一条 `##` 正则。
   let sectionAt = -1
   let lineOffset = 0
@@ -424,7 +464,8 @@ export function handbookProblems(input = {}) {
     lineOffset += raw.length + 1
     while (sectionAt + 1 < sections.length && sections[sectionAt + 1].start <= lineStart) sectionAt += 1
     const section = sectionAt === -1 ? null : sections[sectionAt].title
-    const hasEnglishName = englishLines.has(lineNumber)
+    const englishNames = englishByLine.get(lineNumber) ?? []
+    const hasEnglishName = englishNames.length > 0
     if (/^\s*```/.test(raw)) {
       // 围栏**分隔行本身**也在旧 `englishBlockNamesIn()` 的面里（比如 ```Definition 这种行旧的也咬）；
       // 围栏只挡形状表与表格分组，不挡英文块名。
@@ -446,14 +487,22 @@ export function handbookProblems(input = {}) {
     }
     const shape = blockHeadShape(raw, boardNames)
     let hitShape = shape
+    // 声明的**板内小节标签**（两半分开判，见文件头第 ⑩ 条）：
+    //   · 形状那一半：行首标签在集合里 ⇒ 这一行不算形状块头；
+    //   · 英文那一半：这一行的英文块名**全在**集合里 ⇒ 迁移护栏不咬（逐词判，⛔ 不是整行豁免）。
+    // ⚠️ 只认行首那一截（`normalizeBoardName` 剥装饰后取首个冒号之前）——句中的英文块名照旧咬；
+    // 表格行与围栏行不进这一档（它们在上面已经各自 continue 或按表格归组）。
+    const headLabel = isTableRow ? '' : normalizedHeadingName(raw)
+    const declaredLabel = headLabel !== '' && sectionLabels.has(headLabel)
+    const englishNamesDeclared = !isTableRow && hasEnglishName && englishNames.every((name) => sectionLabels.has(normalizedHeadingName(name)))
     // 标题行／加粗行／纯标签行若命中的是本书声明的板块名，放行（板块表就是白名单）。
     // ⛔ 表格行**不走**这条白名单：它只在「冒充板块名」时才成为命中，冒充了就不该再放行。
     if (hitShape !== null && hitShape !== '表格行') {
       const name = normalizedHeadingName(raw.replace(/^#{2,6}\s+/, ''))
-      if (isDeclaredBoardName(name, boardNames)) hitShape = null
+      if (isDeclaredBoardName(name, boardNames) || declaredLabel) hitShape = null
     }
-    // 英文块名是迁移护栏，独立于形状白名单。
-    if (hitShape === null && hasEnglishName) hitShape = '英文块名'
+    // 英文块名是迁移护栏，独立于形状白名单；唯一例外是这一行的英文块名全都在声明里（第 ⑩ 条）。
+    if (hitShape === null && hasEnglishName && !englishNamesDeclared) hitShape = '英文块名'
     if (hitShape === null) continue
     if (table !== null) {
       // 表格里的命中（冒充板块名，或表格里出现英文块名）按**张**归组，行号记进这张表。

@@ -291,134 +291,114 @@ export function hasPendingReview(pendingReviews, n) {
 	);
 }
 
-// 章级徽章（F17 四态 + F35 五态）：优先级 doneSet（章级「交工通过」事件，F40 语义最高）
-// → 主 AI 上报的流水线阶段（chapterPipeline）→ **有没有在跑的小助手认领它**→ 不给徽章。
+// ── 章级状态与主按钮：**一个纯函数、一个出口**（2026-12-28 用户裁决）──────────────
 //
-// ⚠️ （判定一 #1/#2，2026-09-23）：徽章**一律「状态词 · 在做什么」**——状态词只取
-// GLOSSARY.md「工作台状态词」那三个（轮到你 / 我正在做 / 已完成），后半句才是这一章在干哪道工序。
-// 原来这里有四套并行说法（「执笔中」「审计中」「写好了，审计中」「写完·审过·AI 把过关」），
-// 既违反「状态词只此三个」，又把机器词「审计」摆到人眼上（判定三 #7）。后半句统一说「检查」
-// （内部词→界面词的同一份译法见 view-rules.CHECK_UI / domain-rules.stageLabelHuman）。
-// 「有意见待 AI 修订」保持不变：它是本词表认可的界面词（GLOSSARY.md「意见」词条）。
+// 章节卡右侧只回答「这一章现在能不能审」。它**不是**工作台三词（轮到你／AI 正在做／已完成）
+// 的展位：「轮到你」只留给整本书真在等用户的地方；章卡上不出现「轮到你」。逐章归属栏
+// （写作／检查／复核小助手）撤下——用户可见处不叫小助手。
 //
-// ⚠️ （2026-09-29 真机走查）：「已完成 · 审过」原先只看**账本里有过交工事件**，
-// 于是「交工之后正文又被改过、没重新审计」的章照样亮「审过」——那一轮 3 章里 2 章的徽章是按**旧稿**
-// 给的，而「已完成 3/3 章」正是按这个徽章算出来的。界面上那句「比正文旧，属于旧稿」**已经算出来了**
-// （同一份服务端事实），只是没人拿它卡住徽章。⇒ 第 5 个入参 `auditStale` 就是那份事实的判据形态
-// （`view-rules.chapterAuditIsStale`，与那句文案取同一条 fact），**不是**客户端重比的 mtime。
-// 这一格**不许**回落成「我正在做 · 执笔/检查」——那是在说一件没人做的事（那个病）；
-// 「轮到你」按 GLOSSARY.md「出错了不单列，归入轮到你」的既有口径：它得有人推一把才会重新长好。
+// 状态优先级（票面状态表，取第一条命中）：
+//   1 还没写出来 2 已完成 3 有未处置意见 4 正在检查 5 正在写／改 6 检查通过且新鲜（不写提醒，去审稿）
+//   7 检查没过 8 检查记录缺失或比正文旧。演示书不派生「AI 正在…」；老服务端／缺字段按本地事实保守说。
 //
-// ⚠️⚠️ （2026-09-30 用户裁决 · 状态来源换掉，不是词不够细）：**「我正在做」只留给真在做的事**。
-// 病根：徽章原先是按「清单里有这一章、且它还没定稿」**推导**出来的，于是走查那一屏三章
-// 逐字一样地亮「⏳ 我正在做 · 执笔」，而盘上只有第 1 章的正文、只有 1 个小助手在跑（跑的是第 1 章）。
-// 现在「我正在做」这一支的**唯一**前置是 `claimed`——由 `view-rules.indexRunningChapterClaims`
-// 按「该章产物在不在」＋「名额（＝在跑的小助手数）够不够」判出来；**两者都缺 ⇒ 不显示「我正在做」**。
-// ⇒ 兜底那一支从 `我正在做 · 执笔` 变成 **null（这一格不出声）**：`row.written/audited` 说的是
-// 「产物在不在盘上」，它**不表达「有人在写它」**（在步清单那侧已按同一条理由改过一次：
-// 有产物但没交工说「还没完成」，不给「我正在做」）。产物那一行本来就逐章显示在卡上，
-// 用户看得见这一章写到哪；**说一件没人做的事则收不回来**。
-// 返回 null 时调用方**整颗徽章不渲染**——不是渲染一颗空徽章，也不是拿别的词顶上。
-const CHAPTER_OPERATION = Object.freeze({
-	writing: { icon: "⏳", tone: "var(--dsw-alias-state-warn-label)", text: "执笔", agent: "写作小助手" },
-	auditing: { icon: "🔍", tone: "var(--dsw-alias-state-business-primary)", text: "检查", agent: "检查小助手" },
-	audited: { icon: "🔎", tone: "var(--dsw-alias-state-business-primary)", text: "等复核", agent: "复核小助手" },
-	finalizing: { icon: "👁", tone: "var(--dsw-alias-label-secondary)", text: "复核", agent: "复核小助手" },
-});
-
-/** 归属栏那一份图标与色：与徽章**故意不同**——它是次要信息，不与状态抢眼睛。 */
-const CHAPTER_ATTRIBUTION_ICON = "🛠️";
-const CHAPTER_ATTRIBUTION_TONE = "var(--dsw-alias-label-secondary)";
-
-/**
- * 章级徽章。`claimed` 认不认这一章（「有没有在跑的小助手认领它」，判据在 `view-rules`）。
- *
- * 第 7 个入参 `serverDone` 是**服务端 `chapterStatus[].done`**
- * （与「已完成 N/M 章」、交付闸同一份派生）。传了它就**以它为准**：`false` 时徽章不许再说
- * 「已完成 · 审过」——否则同一屏会出现「计数说 1/2，徽章说那一章已完成」的自相矛盾。
- * 不传（`null`）时逐字退回这一轮之前的本地判据（老服务端／样张）。
- *
- * @param {boolean} auditStale 检查记录是否比正文旧（`view-rules.chapterAuditIsStale`）
- * @param {boolean} claimed 这一章此刻有没有在跑的小助手认领它
- * @param {boolean|null} serverDone 服务端 `chapterStatus[].done`；`null` ＝没下发
- * @returns {{icon: string, text: string, tone: string} | null} **null ＝这一章此刻没有状态可报**
- */
-export function chapterBadge(
-	row,
-	pendingReviews,
-	doneSet,
-	pipelineStage,
-	auditStale = false,
-	claimed = false,
-	serverDone = null,
-) {
-	const hasReview = hasPendingReview(pendingReviews, row.n);
-	// 「该章已完成」的两个来源（doneSet 交工事件 / 主 AI 上报 done）走同一句。
-	const settled = () =>
-		hasReview
-			? { icon: "📝", text: "轮到你：有意见待修订", tone: "var(--dsw-alias-state-error-primary)" }
-			: auditStale
-				? { icon: "⚠️", text: "轮到你：还没审过", tone: "var(--dsw-alias-state-warn-label)" }
-				: serverDone === false
-					? { icon: "⚠️", text: "轮到你：还没完成", tone: "var(--dsw-alias-state-warn-label)" }
-					: { icon: "🛡️", text: "已完成，审过", tone: "var(--dsw-alias-state-success-primary)" };
-	// 服务端说这一章完成了 ⇒ 徽章照它说（与计数、交付闸同一份）。新鲜度/意见两项仍优先。
-	if (serverDone === true) return settled();
-	// 新鲜度先于任何「说它完了」的来源（交工事件 / 有检查记录这一事实）。
-	// 后两者说的是**过去某一刻**发生过什么，这一条说的是**此刻这份正文**有没有被审过。
-	if (auditStale && (doneSet.has(row.n) || row.audited === true)) return settled();
-	if (doneSet.has(row.n)) {
-		// 服务端说**还没完成**时，账本里的旧交工事件不许把它
-		// 洗成「已完成 · 审过」；但**有人认领**时也不许盖掉「我正在做」——那一章正在被返工，
-		// 说「轮到你」同样是在说一件没发生的事，所以让下面那一支照实说「我在写」。
-		if (serverDone !== false || !claimed) return settled();
-	}
-	// ⚠️ 当时（2026-10-10 裁决）：**「已完成 · 审过」只认机器事实**——就是上面
-	// 那一支（账本里机器记下的章级交工；过目闸门与「已完成 X/Y 章」用的是同一份判据）。此前 **AI 自报**
-	// `chapterPipeline.stage === 'done'` 也能单独说出这句话，而服务端只校验那个枚举、**不验产物**
-	// ⇒「自报 done 而这一章其实还没交工」时，徽章替机器说了一句它没说过的话（「早宣告」在宣告面上的第三处）。
-	// ⇒ 自报 `done` 现在**只**撑得起「轮到你」那一支（有未处置意见／正文还没被审过）；
-	// 其余情况落回认领那一支：有人认领说「我正在做」，没人认领整颗不出声。⛔ 自报不是结论。
-	if (pipelineStage === "done" && (hasReview || auditStale || serverDone === false)) return settled();
-	// **只有被认领的章才说「我正在做」**。工序取自 AI 自报的流水线阶段；
-	// 说不出是哪一道工序（没上报 / 不认识的态）就只说状态词那半截，**不猜**。
-	if (claimed) {
-		const operation = CHAPTER_OPERATION[pipelineStage];
-		return operation === undefined
-			? { icon: "⏳", text: "我正在做", tone: "var(--dsw-alias-state-warn-label)" }
-			: { icon: operation.icon, text: `我正在做：${operation.text}`, tone: operation.tone };
-	}
-	// 没人在写它：这一格整颗不出声（票面 :98/:104「实跑 1 章时只该有 1 行我正在做」）。
-	return null;
-}
-
-/**
- * **归属**栏（与状态拆成两件不同的事，票面 :57/:87 裁决）：「谁在写这一章」。
- *
- * 与 `chapterBadge` 同形（`{ icon, text, tone } | null`）——两栏的字与色都由本模块出，
- * 组件里不留展示字面量。
- *
- * ⚠️ **这一栏说的是「名额落在这一章上」，不是「我们看见了那个小助手」**：宿主没给
- * 「哪个小助手在写哪一章」的逐个归属（会话摘要只有 `id`/`parentId`/`origin`/`running`，
- * 见 `docs/reference/dsh-session-contracts.md` §1），所以「谁」由认领判据**推**出来。
- * 要逐个归属得先有一条宿主契约——那是另开一票的事，不许在这里拿标题去猜。
- *
- * 没有在跑的小助手认领就返回 **null**——调用方整格不渲染。
- * ⚠️ 空着就是空着：**不许**退回成「排队中」或任何别的话（票面 :99「那正是把计划说成事实的另一种写法」）。
- * 它也**不是**状态词（不占 GLOSSARY.md「工作台状态词」那三个词的名额）：它答的是「谁」，不是「走到哪了」。
- *
- * @param {boolean} claimed 这一章此刻有没有在跑的小助手认领它
- * @param {string | null} pipelineStage AI 自报的章级流水线阶段（决定是哪一道工序的小助手）
- * @returns {{ icon: string, text: string, tone: string } | null}
- */
-export function chapterAttribution(claimed, pipelineStage) {
-	if (claimed !== true) return null;
-	const operation = CHAPTER_OPERATION[pipelineStage];
-	return {
-		icon: CHAPTER_ATTRIBUTION_ICON,
-		text: operation === undefined ? "小助手" : operation.agent,
-		tone: CHAPTER_ATTRIBUTION_TONE,
+// ⚠️ 我的枚举面比现实窄在哪里：
+//   · 只认 `gate.reason` ∈ artifact/stale/review/submit/audit 与 `gate.cause` ∈ absent/stale/open/ledger；
+//     其它原因值一律落到第 8 条（保守「还没检查完」），不猜。
+//   · 老服务端没有 `chapterGate` 时只剩本地 `localDone`／`audited`／`auditStale` 三项，
+//     判不出「检查通过且新鲜」就说「还没检查完」，⛔ 不说「已完成」或「去审稿」。
+//   · `activeKind` 只认 'writing'（写／改）与 'auditing'（检查），且由 `view-rules.activeChapterDispatches`
+//     从「未结算派发 ＋ 宿主会话摘要 running ＋ updatedAt 在门槛内 ＋ 书未暂停」算出；缺
+//     `updatedAt`／判不出时 `activeKind` 为 null ⇒ 只说保守话，⛔ 不退回只看 running 位。
+//   · 演示书没有真 AI 在写／检查／改，`activeKind` 恒 null；只剩产物事实那几句。
+//
+// @param {object} facts
+// @param {boolean} [facts.written] 章正文产物在盘上
+// @param {boolean} [facts.audited] 有检查记录（老服务端／无 gate 时的本地事实）
+// @param {boolean|null} [facts.serverDone] 服务端 `chapterStatus[].done`；null＝没下发
+// @param {object|null} [facts.gate] 服务端 `chapterGate`（{reason, cause}）
+// @param {boolean} [facts.pending] 该章有未处置意见
+// @param {'writing'|'auditing'|null} [facts.activeKind] 活跃的章级派发档（写档／检查档）
+// @param {boolean} [facts.demo] 演示书
+// @param {boolean} [facts.localDone] 老服务端本地「章已完成」判据（`chapterIsDone`）
+// @param {boolean} [facts.auditStale] 老服务端本地「检查记录比正文旧」判据
+// @param {boolean} [facts.hasAuditRecord] 有既往检查记录（含未通过）
+// @returns {{icon: string|null, text: string|null, tone: string|null, action: 'hidden'|'open'|'review', reviewable: boolean}}
+export function chapterReviewState(facts = {}) {
+	const f = facts !== null && typeof facts === "object" ? facts : {};
+	const demo = f.demo === true;
+	const written = f.written === true;
+	const pending = f.pending === true;
+	const serverDone = typeof f.serverDone === "boolean" ? f.serverDone : null;
+	const gate = f.gate !== null && typeof f.gate === "object" ? f.gate : null;
+	const gateReason = gate !== null && typeof gate.reason === "string" ? gate.reason : null;
+	const gateCause = gate !== null && typeof gate.cause === "string" ? gate.cause : null;
+	const activeKind =
+		!demo && (f.activeKind === "writing" || f.activeKind === "auditing") ? f.activeKind : null;
+	const auditStale = f.auditStale === true;
+	const audited = f.audited === true;
+	const localDone = f.localDone === true;
+	const TONE = {
+		warn: "var(--wb-color-warn)",
+		accent: "var(--wb-color-accent)",
+		success: "var(--wb-color-success)",
+		error: "var(--wb-color-error)",
 	};
+	const state = (icon, text, tone, action) => ({
+		icon,
+		text,
+		tone,
+		action,
+		reviewable: action === "review",
+	});
+	const quietReview = { icon: null, text: null, tone: null, action: "review", reviewable: true };
+
+	const hasGate = gate !== null;
+	// 检查通过且对应当前正文（不包含是否已交工、是否还有意见）。
+	const passedFresh = hasGate
+		? gateReason === null || gateReason === "submit" || gateReason === "review"
+		: !auditStale && (audited || localDone);
+	// 已完成：服务端 done 为真，且闸门（若可读）说检查记录对应当前正文。
+	const doneNow = hasGate
+		? gateReason === null && serverDone !== false
+		: (serverDone === true || (serverDone === null && localDone)) && !auditStale;
+	const auditFailed =
+		hasGate &&
+		gateReason === "audit" &&
+		(gateCause === "open" || gateCause === "ledger");
+	const hasAuditRecord = hasGate
+		? gateReason !== "artifact" &&
+			!(gateReason === "audit" && gateCause === "absent")
+		: audited || auditStale || f.hasAuditRecord === true;
+
+	// 1 还没写出来：不摆打开键；写意见由调用方按同一份事实置灰。
+	if (!written) return state("clock", "AI 还没写这一章", TONE.warn, "hidden");
+	// 2 已完成（检查新鲜度可读时必须是 current，由 doneNow 守住）。
+	if (doneNow) return state("shield", "已完成，AI 检查通过", TONE.success, "open");
+	// 10 演示书：没有真 AI，不派生「AI 正在…」，只按产物事实出保守状态。
+	if (demo) {
+		if (passedFresh && !pending) return quietReview;
+		return state("search", "AI 还没检查完这一章", TONE.warn, "open");
+	}
+	// 3 有未处置意见：按活跃写档分「正在改／还没改完」。
+	if (pending) {
+		return activeKind === "writing"
+			? state("edit", "AI 正在改你的意见", TONE.accent, "open")
+			: state("edit", "AI 还没改完你的意见", TONE.error, "open");
+	}
+	// 4 正在检查。
+	if (activeKind === "auditing") return state("search", "AI 正在检查这一章", TONE.accent, "open");
+	// 5 正在写／改：有既往检查记录说「正在改这一章」，从未检查过说「正在写这一章」。
+	if (activeKind === "writing") {
+		return hasAuditRecord
+			? state("clock", "AI 正在改这一章", TONE.warn, "open")
+			: state("clock", "AI 正在写这一章", TONE.warn, "open");
+	}
+	// 6 检查通过且新鲜、无意见、无活跃 AI（done 之外的 submit 缺口或服务端 done:false）→ 去审稿。
+	if (passedFresh) return quietReview;
+	// 7 检查没过（当前检查记录未通过）：没有活跃 AI 时说「还没改完」。
+	if (auditFailed) return state("clock", "AI 还没改完这一章", TONE.warn, "open");
+	// 8 检查记录缺失或比正文旧。
+	return state("search", "AI 还没检查完这一章", TONE.warn, "open");
 }
 
 // 已交工通过的章（纯账本推导，当时口径）：该章有机器记下的章级 `agent-end` 且 `outcome==='ok'`
@@ -485,9 +465,9 @@ export function chapterIsDone(chapterStatus, doneSet, pendingReviews, n) {
  * （它随当时的回放域搬迁从 `event-cards.js` 到了 `replay-list.js`。）
  */
 export const REVIEW_KIND_TEXT = {
-	dislike: "😕 不喜欢这种写法",
-	drop: "🗑 这类内容不需要",
-	change: "✏️ 要改成",
+	dislike: "不喜欢这种写法",
+	drop: "这类内容不需要",
+	change: "要改成",
 };
 
 /** 一条抽查意见在界面上的人话正文：整章意见有 `comment`，段落意见只有 `kind` + `wish`。 */
@@ -613,7 +593,7 @@ export function paragraphHint(para) {
 //
 // 判据两级，两级都要求那一层**从输入元素上方开始**（`top < 元素自身 top`）且**有真实盒子**
 // （宽高非 0——宿主 `display:contents` 那层 rect 全 0，拿它当锚点会把工作台压成 0 高）：
-//   ① 圆角 + 不透明底：宿主作曲家那张卡（实测 `border-radius: 22px` + `rgb(255,255,255)`）；
+//   ① 圆角 + 不透明底：宿主作曲家那张卡（实测 `border-radius: 22px` + 不透明白底）；
 //   ② 兜底：宿主换了皮（不再圆角/不再不透明）时，取最近那层从输入元素上方开始的盒子。
 // 找不到（输入框上面确实什么都没有）返回 `null`，调用方退回「输入元素自身 top」的现行为。
 
@@ -708,7 +688,7 @@ function isRoundedOpaqueBox(box) {
 	const rgba = bg.match(/^rgba?\(([^)]+)\)$/);
 	if (rgba === null) return true; // 命名色等一律当作不透明
 	const parts = rgba[1].split(",").map((part) => parseFloat(part));
-	if (parts.length < 4) return true; // rgb(...) 没有 alpha 通道
+	if (parts.length < 4) return true; // rgb 三元组没有 alpha 通道
 	return Number.isFinite(parts[3]) ? parts[3] > 0 : true;
 }
 
@@ -895,12 +875,17 @@ export function contextOccupancySentence(percent) {
 // 「多格式兼容」的诉求，但**不许让用户以为每一个都是验过的**——所以未标定的那几种
 // 在界面上要点名出来，而不是只在代码注释里说一句。
 
-import { MATERIAL_FORMATS, MATERIAL_FORMAT_OFF_CHANNEL, DIRECT_TEXT_FORMATS } from "../domain-rules.js";
+import {
+	MATERIAL_FORMATS,
+	MATERIAL_FORMAT_OFF_CHANNEL,
+	DIRECT_TEXT_FORMATS,
+	LOCAL_CONVERT_FORMATS,
+} from "../domain-rules.js";
 
 /** 上传区那一行：支持哪些形状（按 family 归并，顺序取自名单；单一扩展名不套括号）。 */
 export function materialFormatHint() {
 	const groups = [];
-	for (const { ext, family } of [...MATERIAL_FORMATS, ...DIRECT_TEXT_FORMATS]) {
+	for (const { ext, family } of [...MATERIAL_FORMATS, ...DIRECT_TEXT_FORMATS, ...LOCAL_CONVERT_FORMATS]) {
 		const last = groups[groups.length - 1];
 		if (last !== undefined && last.family === family) last.exts.push(ext);
 		else groups.push({ family, exts: [ext] });
@@ -915,8 +900,8 @@ export function materialFormatHint() {
 /**
  * 上传区「支持格式」下面另起的那一行：**云端通道不收、但有出路**的那几档。
  *
- * 为什么必须常显、不能只在选到它时才说：文件选择器的 `accept` **本来就列不出** `.epub`
- * （那是云端通道的事实，不能为了提示去放开选择面）——只靠「选到才提示」，用户连选都选不到，
+ * 为什么必须常显、不能只在选到它时才说：文件选择器的 `accept` **本来就列不出**这两个格式
+ * （它们不在受理面里，不能为了提示去放开选择面）——只靠「选到才提示」，用户往往连选都选不到，
  * 提示等于永远不出现。而票面「现象」那一句说的正是「只列白名单让人自己猜」。
  *
  * ⚠️ 句子**逐字取自** `MATERIAL_FORMAT_OFF_CHANNEL[].hint`（不在这里另写一份）：那一行短、

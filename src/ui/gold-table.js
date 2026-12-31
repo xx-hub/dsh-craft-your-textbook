@@ -5,11 +5,14 @@
  * 定稿沉淀、总装（稿页签 + 读/对比 + 意见单 + 定稿区）。
  */
 
+import { TOKENS } from "./tokens.js";
 import { createElement, useEffect, useState } from "react";
+import { CARD_META_STYLE, CARD_META_QUIET_STYLE } from "./event-cards.js";
 // 产物正文的取数口（身份 → rel 与挂载三态的唯一归属；错误呈现仍归本卡）。
 import { useProductText } from "./product-text.js";
 import { defineCardView } from "./card-view.js";
 import { S } from "./styles.js";
+import { Icon } from "./icons.js";
 // 两屏的卡头问句＋派生事实句复用当时落的共用卡头行小件。
 // ⚠️ 问句那一行必须在本文件里用 `<strong>` 字面量构造好再传进去（理由见 `card-head.js` 文件头：
 // `test-context-vocabulary` 的焦点区卡标题取证面只认卡片自己文件里的 `<strong>` 字面量）。
@@ -188,12 +191,12 @@ export function GoldOpinionList(props) {
 	if (list.length === 0) {
 		return createElement(
 			"div",
-			{ style: { ...S.card, opacity: 0.85 } },
+			{ style: { ...S.subCard, opacity: TOKENS.opacity.strong } },
 			createElement(
 				"p",
-				{ style: { margin: "0" } },
+				{ style: { margin: 0 } },
 				// 空态也不许用「本稿」限定——这份清单是历次累积的。
-				"📋 意见单还空着：读下面的稿子随手标记，或用最底下的「笼统提一条」。",
+				"意见单还空着：读下面的稿子随手标记，或用最底下的「笼统提一条」。",
 			),
 		);
 	}
@@ -208,10 +211,10 @@ export function GoldOpinionList(props) {
 				{
 					key: o.id,
 					style: {
-						...S.card,
-						opacity: 0.45,
+						...S.subCard,
+						opacity: TOKENS.opacity.disabled,
 						textDecoration: "line-through",
-						marginBottom: "6px",
+						marginBottom: TOKENS.space[6],
 					},
 				},
 				`${REVIEW_REVOKED_TEXT}${kindText === null ? "" : `：${kindText}`}${o.wish ? ` ${o.wish}` : ""}`,
@@ -228,36 +231,36 @@ export function GoldOpinionList(props) {
 		if (o.status === "applied") {
 			return createElement(
 				"details",
-				{ key: o.id, style: { ...S.card, marginBottom: "6px" } },
+				{ key: o.id, style: { ...S.subCard, marginBottom: TOKENS.space[6] } },
 				createElement(
 					"summary",
-					{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.75 } },
+					{ style: { cursor: "pointer", ...CARD_META_QUIET_STYLE } },
 					`#${seq}${kindText === null ? "" : ` ${kindText}`}${o.wish ? `，${o.wish}` : ""} —— AI 已改`,
 				),
 				createElement(
 					"div",
 					{
 						style: {
-							marginTop: "6px",
+							marginTop: TOKENS.space[6],
 							display: "flex",
-							gap: "8px",
+							gap: TOKENS.space[8],
 							alignItems: "baseline",
 							flexWrap: "wrap",
 						},
 					},
 					createElement(
 						"span",
-						{ style: { opacity: 0.75, fontSize: "12px" } },
+						{ style: CARD_META_QUIET_STYLE },
 						target,
 					),
 					createElement(
 						"button",
-						{ style: S.disabled(S.smallLink, busy), onClick: () => onRevoke(o.id), disabled: busy },
+						{ style: S.smallLink, onClick: () => onRevoke(o.id), disabled: busy, "data-wb": "link" },
 						"撤回这条意见",
 					),
 					createElement(
 						"span",
-						{ style: { fontSize: "12px", opacity: 0.7 } },
+						{ style: CARD_META_QUIET_STYLE },
 						"撤回只作废这条意见（定稿时不生效），不回滚已经改好的正文",
 					),
 				),
@@ -265,13 +268,13 @@ export function GoldOpinionList(props) {
 		}
 		return createElement(
 			"div",
-			{ key: o.id, style: { ...S.card, marginBottom: "6px" } },
+			{ key: o.id, style: { ...S.subCard, marginBottom: TOKENS.space[6] } },
 			createElement(
 				"div",
 				{
 					style: {
 						display: "flex",
-						gap: "8px",
+						gap: TOKENS.space[8],
 						alignItems: "baseline",
 						flexWrap: "wrap",
 					},
@@ -280,7 +283,7 @@ export function GoldOpinionList(props) {
 				createElement("span", null, kindText),
 				createElement(
 					"span",
-					{ style: { opacity: 0.75, fontSize: "12px" } },
+					{ style: CARD_META_QUIET_STYLE },
 					target,
 				),
 				o.wish ? createElement("span", null, o.wish) : null,
@@ -289,8 +292,8 @@ export function GoldOpinionList(props) {
 					{
 						style: {
 							marginLeft: "auto",
-							fontSize: "12px",
 							whiteSpace: "nowrap",
+							...CARD_META_STYLE,
 						},
 					},
 					opinionStatusText(o.status, { draftLanded }),
@@ -298,9 +301,10 @@ export function GoldOpinionList(props) {
 					createElement(
 						"button",
 						{
-							style: S.disabled(S.smallLink, busy),
+							style: S.smallLink,
 							onClick: () => onRevoke(o.id),
 							disabled: busy,
+							"data-wb": "link",
 						},
 						"撤销",
 					),
@@ -316,21 +320,21 @@ export function GoldOpinionList(props) {
 		null,
 		createElement(
 			"p",
-			{ style: { margin: "0 0 6px", fontWeight: 600 } },
+			{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 			// 标题改成如实说法——`meta.goldOpinions` 是**全书累积**、
 			// 不分稿的（`gold-revise` 只追加、不记稿号），写「本稿」是名不副实，
 			// 也正是"最新版还带着上一轮意见单"的直接来源。
-			`📋 历次意见（${activeCount} 条${pendingCount > 0 ? `，${pendingCount} 条待处理` : ""}）`,
+				`历次意见（${activeCount} 条${pendingCount > 0 ? `，${pendingCount} 条待处理` : ""}）`,
 		),
 		...rows,
 		onRevise !== undefined
 			? createElement(
 					"div",
-					{ style: { margin: "8px 0" } },
+					{ style: { margin: `${TOKENS.space[8]}px 0` } },
 					createElement(
 						"button",
 						{
-							style: S.disabled(S.bigBtn(true), busy || pendingCount === 0 || displayPeriod !== null),
+							style: S.ghostBtn(false),
 							onClick: onRevise,
 							// 当时（展示期的闸）：这一颗**会作废在跑的工作**——
 							// `gold-revise` 先把 `chapter-NN.md`/`style-spec.md`/`audit-NN.md` 三份归档挪走、
@@ -339,10 +343,12 @@ export function GoldOpinionList(props) {
 							// 拦法与裁决甲给定稿键定的那条同形：**禁用 ＋ 把理由写在脸上**（此刻禁着，
 							// 所以理由那一句（`DISPLAY_PERIOD_PENDING_HINT`）说的是「等检查收工就能点」）。
 							disabled: busy || pendingCount === 0 || displayPeriod !== null,
+							"data-wb": "btn-secondary",
 						},
+						createElement(Icon, { name: "refresh", style: { marginRight: TOKENS.space[4] } }),
 						pendingCount > 0
-							? `🔁 让 AI 照这些改（${pendingCount} 条）`
-							: "🔁 让 AI 照这些改",
+							? `让 AI 照这些改（${pendingCount} 条）`
+							: "让 AI 照这些改",
 					),
 					// 提示按**真实状态**分四种说法（意见ActionHint），
 					// 只有真的空手（连一条都没有）才说「先标记至少一条意见」。
@@ -350,7 +356,7 @@ export function GoldOpinionList(props) {
 						? createElement(
 								"span",
 								{
-									style: { marginLeft: "8px", fontSize: "12px", opacity: 0.7 },
+									style: { marginLeft: TOKENS.space[8], ...CARD_META_QUIET_STYLE },
 								},
 								hint,
 							)
@@ -383,7 +389,6 @@ export function GoldReader(props) {
 		// `smoke-test.mjs` 里那些只喂正文的渲染点照旧说真书的话，一个字未变）。
 		meta,
 	} = props;
-	const [hover, setHover] = useState(null);
 	const [formPara, setFormPara] = useState(null);
 	const [wishText, setWishText] = useState("");
 	const [wishError, setWishError] = useState(null);
@@ -411,7 +416,7 @@ export function GoldReader(props) {
 		if (o.target != null && Number.isSafeInteger(o.target.para)) {
 			const arr = marked.get(o.target.para) ?? [];
 			arr.push(
-				`#${seq} ${o.kind === "dislike" ? "😕" : o.kind === "drop" ? "🗑" : "✏️"}`,
+				`#${seq} ${o.kind === "dislike" ? "不喜欢" : o.kind === "drop" ? "不需要" : "要改"}`,
 			);
 			marked.set(o.target.para, arr);
 		}
@@ -462,10 +467,11 @@ export function GoldReader(props) {
 	};
 	// 确认层那句里的 kind 词同走兜底出口（未登记 ⇒ 不印机器值）。
 	const markConfirmKind = markConfirm === null ? null : fallbackWord(REVIEW_KIND_TEXT, markConfirm.kind);
-	// 左右留白：右 68px 给三键浮出腾地方，左 34px 给段号/已标标签的装订线腾地方。
+	// 左右留白：各走 TOKENS.space[24]；段号装订线与段旁三键都用绝对定位挂在留白边上，
+	// 不占正文宽度（尺度收口后右留白是 24，三键的 right 偏移随之收成同一档，不越出容器）。
 	return createElement(
 		"div",
-		{ style: { paddingLeft: "34px", paddingRight: "68px" } },
+		{ style: { paddingLeft: TOKENS.space[24], paddingRight: TOKENS.space[24] } },
 		// 确认层摆在正文**顶部**（不是贴着被点的那一段）——用户读的是一整章，
 		// 刚点的那段可能在第 188 段，贴着它弹等于弹到屏幕外。
 		markConfirm !== null
@@ -473,19 +479,18 @@ export function GoldReader(props) {
 					"div",
 					{
 						style: {
-							...S.card,
-							borderColor: "var(--dsw-alias-state-business-primary)",
-							margin: "0 0 10px",
+							...S.subCard,
+							margin: `0 0 ${TOKENS.space[10]}px`,
 						},
 					},
 					createElement(
 						"p",
-						{ style: { margin: "0 0 4px", fontWeight: 600 } },
+						{ style: { margin: `0 0 ${TOKENS.space[4]}px`, fontWeight: TOKENS.weight.semibold } },
 						`确认：把第 ${markConfirm.para} 段${markConfirmKind === null ? "记一条意见" : `记成「${markConfirmKind}」`}？`,
 					),
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.85 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE } },
 						// 真书那一句（＝出口里的 `PARA_MARK_CONFIRM_NOTE`）是**兑现的**、不是承诺
 						// （`GLOSSARY.md`「承诺过度」那条账）：AI 真的会照这条改这一章（这段意见随交办
 						// 任务送给主笔 AI），这一章交工前也真的必须先处置它（交工校验会直接拒收没处置的
@@ -503,22 +508,24 @@ export function GoldReader(props) {
 						placeholder: "想说为什么就写一句（可以不填）",
 						value: markWish,
 						onChange: (e) => setMarkWish(e.target.value),
+						"aria-invalid": undefined,
+						"data-wb": "input",
 					}),
 					createElement(
 						"div",
 						{
 							style: {
 								display: "flex",
-								gap: "8px",
+								gap: TOKENS.space[8],
 								alignItems: "center",
-								marginTop: "6px",
+								marginTop: TOKENS.space[6],
 							},
 						},
 						// 两个热区各干一件事：提交＝发动作；再想想＝纯收起（不发任何东西）。
 						createElement(
 							"button",
-							{ style: S.disabled(S.bigBtn(true), busy), onClick: submitMark, disabled: busy },
-							"✅ 提交这条",
+							{ style: S.ghostBtn(false), onClick: submitMark, disabled: busy, "data-wb": "btn-secondary" },
+							"提交这条",
 						),
 						createElement(
 							"button",
@@ -526,7 +533,7 @@ export function GoldReader(props) {
 							// `onClick` 只收起这张表单（`closeMarkConfirm()`＝两个 setState），**不发任何东西**，
 							// 所以 `busy` 里挡住它只会造出一个「看着能点却点不动」的键（先例见 `event-cards.js`
 							// 的「❌ 不满意，让 AI 改」上方）。逐处理由登记在 `D-禁用不给理由.md` 的「当时 #2」那一节。
-							{ style: S.smallLink, onClick: closeMarkConfirm },
+							{ style: S.smallLink, onClick: closeMarkConfirm, "data-wb": "link" },
 							"再想想",
 						),
 					),
@@ -541,10 +548,8 @@ export function GoldReader(props) {
 					key: n,
 					// 段容器相对定位：装订线、三键浮出都以它为参照，正文不占这些位置。
 					style: { position: "relative" },
-					onMouseEnter: () => setHover(n),
-					onMouseLeave: () => setHover((cur) => (cur === n ? null : cur)),
 				},
-				// 左侧装订线：段号 + 已标 #N 标签（不指段时淡出到 0.35，指到时亮起）。
+				// 左侧装订线：段号 + 已标 #N 标签（常显淡态由语义色表达，不再用 opacity 压暗）。
 				createElement(
 					"span",
 					{
@@ -552,12 +557,10 @@ export function GoldReader(props) {
 							position: "absolute",
 							left: "-34px",
 							top: "0",
-							fontSize: "12px",
-							lineHeight: 1.6,
+							fontSize: TOKENS.type.meta,
+							lineHeight: TOKENS.leading.reading,
 							whiteSpace: "nowrap",
-							color: "var(--dsw-alias-state-business-primary)",
-							opacity: hover === n ? 1 : 0.35,
-							transition: "opacity 250ms ease-out",
+							color: TOKENS.color.accent,
 						},
 					},
 					String(n),
@@ -574,7 +577,7 @@ export function GoldReader(props) {
 				formPara === n
 					? createElement(
 							"div",
-							{ style: { margin: "-4px 0 8px" } },
+							{ style: { margin: `-${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px` } },
 							createElement("textarea", {
 								style: { ...S.input, width: "100%", boxSizing: "border-box" },
 								rows: 2,
@@ -585,20 +588,23 @@ export function GoldReader(props) {
 									setWishText(e.target.value);
 									setWishError(null);
 								},
+								"aria-invalid": wishError !== null ? "true" : undefined,
+								"data-wb": "input",
 							}),
 							createElement(
 								"div",
 								{
-									style: { display: "flex", gap: "8px", alignItems: "center" },
+									style: { display: "flex", gap: TOKENS.space[8], alignItems: "center" },
 								},
 								createElement(
 									"button",
 									{
-										style: S.disabled(S.bigBtn(true), busy),
+										style: S.ghostBtn(false),
 										onClick: submitWish,
 										disabled: busy,
+										"data-wb": "btn-secondary",
 									},
-									"✅ 记下这条",
+									"记下这条",
 								),
 								createElement(
 									"button",
@@ -608,6 +614,7 @@ export function GoldReader(props) {
 											setFormPara(null);
 											setWishError(null);
 										},
+										"data-wb": "link",
 									},
 									"收起",
 								),
@@ -626,11 +633,9 @@ export function GoldReader(props) {
 								style: {
 									position: "absolute",
 									top: "-2px",
-									right: "-64px",
+									right: `-${TOKENS.space[24]}px`,
 									display: "flex",
-									gap: "2px",
-									opacity: hover === n ? 1 : 0.55,
-									transition: "opacity 250ms ease-out",
+									gap: TOKENS.space[2],
 									pointerEvents: "auto",
 								},
 							},
@@ -644,63 +649,79 @@ export function GoldReader(props) {
 											o.kind === kind,
 									);
 								// toggle=true 的两态键：同段同类型已有未撤销意见 -> 再点=revoke（防误触，F14 裁决）。
-								// ✏️ 传 toggle=false：点开的是改写框、本身不落账、无误触问题，行为不变（F14 裁决第 3 条）。
-								const keyWith = (
-									label,
-									kind,
-									title,
-									onClick,
-									toggle = true,
-								) => {
-									const active = toggle ? activeOf(kind) : null;
-									// aria-label 与 title 同文案：让读屏用户也知道「再点=撤销」。
-									const labelText =
-										active != null ? `${title}（已标：再点一次=撤销）` : title;
-									return createElement(
-										"button",
-										{
-											key: label,
-											"aria-label": labelText,
-											style: S.disabled({
-												...S.smallLink,
-												fontSize: "13px",
-												padding: "2px 4px",
-												whiteSpace: "nowrap",
-												...(active != null
-													? {
-															background: "var(--dsw-alias-state-business-tertiary)",
-															borderRadius: "6px",
-														}
-													: {}),
-											}, busy),
-											title: labelText,
-											onClick: () => {
-												if (active != null) onRevokeOpinion(active.id);
-												else onClick();
-											},
-											disabled: busy,
-										},
-										label,
-									);
-								};
+								// ✏️ change 键传 toggle=false：点开的是改写框、本身不落账、无误触问题，行为不变（F14 裁决第 3 条）。
+								// ⚠️ aria-label 写成字面量（图标按钮可读名字判据只认静态字面量）；
+								//    激活态的「再点=撤销」提示在动态 title 里（读屏与悬停都拿得到）。
+								const keyStyle = (active) => ({
+									...S.smallLink,
+									fontSize: TOKENS.type.body,
+									padding: `${TOKENS.space[2]}px ${TOKENS.space[4]}px`,
+									whiteSpace: "nowrap",
+									...(active != null
+										? {
+												background: TOKENS.color.accentSoft,
+												borderRadius: TOKENS.radius[8],
+											}
+										: {}),
+								});
+								const dislikeActive = activeOf("dislike");
+								const dropActive = activeOf("drop");
 								return [
 									// 这两个键**不再一击直发**——只打开确认层；确认层里点「提交这条」
 								// 才真正调 `onOpinion`（理由可留空，留空发空串＝今天的行为）。
-								keyWith("😕", "dislike", "这种写法不喜欢", () =>
-										openMarkConfirm("dislike", n, para),
-									),
-									keyWith("🗑", "drop", "这类内容不需要", () =>
-										openMarkConfirm("drop", n, para),
-									),
-									keyWith(
-										"✏️",
-										"change",
-										"要改成（写一句话）",
-										() => {
-											setFormPara(n);
-											setWishText("");
+									createElement(
+										"button",
+										{
+											key: "x",
+											"aria-label": "这种写法不喜欢",
+											style: keyStyle(dislikeActive),
+											title:
+												dislikeActive != null
+													? "这种写法不喜欢（已标：再点一次=撤销）"
+													: "这种写法不喜欢",
+											onClick: () => {
+												if (dislikeActive != null) onRevokeOpinion(dislikeActive.id);
+												else openMarkConfirm("dislike", n, para);
+											},
+											disabled: busy,
+											"data-wb": "link",
 										},
-										false,
+										createElement(Icon, { name: "x" }),
+									),
+									createElement(
+										"button",
+										{
+											key: "trash",
+											"aria-label": "这类内容不需要",
+											style: keyStyle(dropActive),
+											title:
+												dropActive !== null
+													? "这类内容不需要（已标：再点一次=撤销）"
+													: "这类内容不需要",
+											onClick: () => {
+												if (dropActive != null) onRevokeOpinion(dropActive.id);
+												else openMarkConfirm("drop", n, para);
+											},
+											disabled: busy,
+											"data-wb": "link",
+										},
+										createElement(Icon, { name: "trash" }),
+									),
+									createElement(
+										"button",
+										{
+											key: "edit",
+											"aria-label": "要改成（写一句话）",
+											style: keyStyle(null),
+											title: "要改成（写一句话）",
+											onClick: () => {
+												setFormPara(n);
+												setWishText("");
+											},
+											disabled: busy,
+											"data-wb": "link",
+										},
+										createElement(Icon, { name: "edit" }),
 									),
 								];
 							})(),
@@ -713,16 +734,16 @@ export function GoldReader(props) {
 					"div",
 					{
 						style: {
-							...S.card,
+							...S.subCard,
 							display: "flex",
-							gap: "8px",
+							gap: TOKENS.space[8],
 							alignItems: "center",
 							flexWrap: "wrap",
 						},
 					},
 					createElement(
 						"span",
-						{ style: { fontSize: "12px", opacity: 0.75 } },
+						{ style: CARD_META_QUIET_STYLE },
 						"笼统提一条（不指哪段也行）：",
 					),
 					["dislike", "drop", "change"].map((k) =>
@@ -730,9 +751,11 @@ export function GoldReader(props) {
 							"button",
 							{
 								key: k,
-								style: S.disabled(S.projectBtn(generalKind === k), busy),
+								style: S.projectBtn(generalKind === k),
 								onClick: () => setGeneralKind(k),
 								disabled: busy,
+								"data-selected": generalKind === k ? "1" : undefined,
+								"data-wb": "seg",
 							},
 							REVIEW_KIND_TEXT[k],
 						),
@@ -745,10 +768,12 @@ export function GoldReader(props) {
 							setGeneralText(e.target.value);
 							setGeneralError(null);
 						},
+						"aria-invalid": generalError !== null ? "true" : undefined,
+						"data-wb": "input",
 					}),
 					createElement(
 						"button",
-						{ style: S.disabled(S.bigBtn(true), busy), onClick: submitGeneral, disabled: busy },
+						{ style: S.ghostBtn(false), onClick: submitGeneral, disabled: busy, "data-wb": "btn-secondary" },
 						"笼统提一条",
 					),
 					generalError !== null
@@ -785,9 +810,9 @@ export function GoldCompare(props) {
 			{
 				key: `c${n}`,
 				style: {
-					fontWeight: 700,
-					marginRight: "6px",
-					color: "var(--dsw-alias-state-business-primary)",
+					fontWeight: TOKENS.weight.bold,
+					marginRight: TOKENS.space[6],
+					color: TOKENS.color.accent,
 					whiteSpace: "nowrap",
 				},
 			},
@@ -802,8 +827,8 @@ export function GoldCompare(props) {
 					style: {
 						...READER_PARA_STYLE,
 						textDecoration: "line-through",
-						background: "var(--dsw-alias-file-diff-deleted-bg)",
-						opacity: 0.75,
+						background: "var(--wb-color-error-soft)",
+						opacity: TOKENS.opacity.muted,
 					},
 				},
 				oldParas[op.old],
@@ -820,8 +845,8 @@ export function GoldCompare(props) {
 					op.type === "add"
 						? {
 								...READER_PARA_STYLE,
-								background: "var(--dsw-alias-state-success-tertiary)",
-								borderColor: "var(--dsw-alias-state-success-primary)",
+								background: TOKENS.color.successSoft,
+								borderColor: TOKENS.color.success,
 							}
 						: READER_PARA_STYLE,
 			},
@@ -835,7 +860,7 @@ export function GoldCompare(props) {
 		null,
 		createElement(
 			"p",
-			{ style: { margin: "0 0 8px", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `0 0 ${TOKENS.space[8]}px`, ...CARD_META_QUIET_STYLE } },
 			// （判定四③）：原句 96 字压到 90 字内——「AI 会对号入座」属客套（意见单里就写着哪条
 			// 是哪条），删掉后只留三种颜色/编号各自什么意思。
 			`对照方式：红底划掉的是旧稿删掉的；绿底是新稿改成的；#号对应意见单里的第几条${generalCount > 0 ? `（另有 ${generalCount} 条笼统意见）` : ""}。`,
@@ -854,7 +879,7 @@ export function GoldCompare(props) {
  * 保存键改名后，句子里点名的键名跟着改（否则指向一颗不存在的键）。
  */
 export const DRAFT_CHANGED_HINT =
-	"这一稿换了，体量得重拍一次（改完字数再点一次「💾 保存各章字数」；不改也走得下去——机器不拦）。";
+	"这一稿换了，体量得重拍一次（改完字数再点一次「保存各章字数」；不改也走得下去——机器不拦）。";
 
 // ── 谈判桌两站那几颗键与后果句的**文案出口**────────────────────
 //
@@ -950,9 +975,12 @@ export function GoldFinalize(props) {
 		);
 	}, [targetSignature]);
 
+	// 单章书（commit d8d11a56）：唯一那一章就是范例章，没有「其余各章」可标定 ⇒ 它自己可改。
+	// 多章书照旧把范例章排除在外（它是标尺，服务端也仍是 400）。
+	const singleChapter = chapters.length === 1;
 	const editableRows = chapters
 		.map((chapter, index) => ({ chapter, n: index + 1 }))
-		.filter(({ n }) => n !== goldNo);
+		.filter(({ n }) => n !== goldNo || singleChapter);
 	const targetRowsOk = editableRows.every(({ n }) => {
 		const raw = String(targetDrafts[n] ?? "").trim();
 		if (raw === "") return true;
@@ -983,7 +1011,7 @@ export function GoldFinalize(props) {
 					setError("AI 建议没有带回逐章建议，请再试一次");
 					return;
 				}
-				const perChapter = result.perChapter.filter((item) => Number(item?.n) !== goldNo);
+				const perChapter = result.perChapter.filter((item) => Number(item?.n) !== goldNo || singleChapter);
 				setTargetDrafts((prev) => {
 					const next = { ...prev };
 					for (const item of perChapter) {
@@ -1023,26 +1051,31 @@ export function GoldFinalize(props) {
 	// 但界面不再编辑、不再单独显示那一行、也不再随定稿一起发出去。
 	return createElement(
 		"div",
-		{ style: S.card },
+		{ style: S.subCard },
 		createElement(
 			"p",
-			{ style: { margin: "0 0 6px", fontWeight: 600 } },
+			{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontWeight: TOKENS.weight.semibold } },
 			// （判定一 #4）：「样板」是界面词表外的第三套叫法，统一成「最佳范例章」。
 			// 抬头从「满意了就定稿」改成**站 9** 的名字——
 			// 「这一稿行不行」已经在上一屏拍过（`GoldDraftStage`），这一屏只管**体量**。
-			"📐 定体量（这一章就是全书的最佳范例章）",
+			"定体量（这一章就是全书的最佳范例章）",
 		),
 		createElement(
 			"div",
-			{ style: { display: "flex", gap: "8px", alignItems: "center", margin: "0 0 6px", flexWrap: "wrap" } },
+			{ style: { display: "flex", gap: TOKENS.space[8], alignItems: "center", margin: `0 0 ${TOKENS.space[6]}px`, flexWrap: "wrap" } },
 			// 当时 §2：站 9 屏**不放全文**；要看正文走这个入口——它点开的就是站 8 那一套
 			// 读／对比区（⛔ 不复制正文，一个入口而已）。
-			createElement("button", { style: S.smallLink, onClick: onReviewDraft }, "📖 回看这一稿"),
+			createElement(
+				"button",
+				{ style: S.smallLink, onClick: onReviewDraft, "data-wb": "link" },
+				createElement(Icon, { name: "arrow-left", style: { marginRight: TOKENS.space[4] } }),
+				"回看这一稿",
+			),
 		),
 		draftChanged
 			? createElement(
 					"p",
-					{ style: { ...S.hint, margin: "0 0 6px" } },
+					{ style: { ...S.hint, margin: `0 0 ${TOKENS.space[6]}px` } },
 					// ⚠️ **软提示，机器不给硬边**（§4，Q14 甲）：站 8 重拍之后站 9 那份结论
 					// 在界面上只是提醒重拍一次，⛔ 不打回、不拦（「重做上游把下游打回」那一档已裁不做）。
 					DRAFT_CHANGED_HINT,
@@ -1050,7 +1083,7 @@ export function GoldFinalize(props) {
 			: null,
 		createElement(
 			"div",
-			{ style: { margin: "6px 0" } },
+			{ style: { margin: `${TOKENS.space[6]}px 0` } },
 			// ADR-0026：那句点破「实测」与「逐章目标」关系的话独立占一整行，
 			// 不塞进下面输入区的标题（那是「只在样章后报一次」的那一次，塞进去会像输入框的标签）。
 			// 读不到标定所需数据时 calibratedLine 为 null ⇒ 退回旧两行，不留空句。
@@ -1059,12 +1092,10 @@ export function GoldFinalize(props) {
 						"p",
 						{
 							style: {
-								margin: "0 0 6px",
-								padding: "6px 8px",
-								background: "var(--dsw-alias-bg-layer-1)",
-								borderRadius: "8px",
-								border: "1px solid var(--dsw-alias-border-l2)",
-								fontSize: "12px",
+								...S.subCard,
+								margin: `0 0 ${TOKENS.space[6]}px`,
+								padding: `${TOKENS.space[6]}px ${TOKENS.space[8]}px`,
+								...CARD_META_STYLE,
 							},
 						},
 						calibratedLine,
@@ -1072,7 +1103,7 @@ export function GoldFinalize(props) {
 				: null,
 			createElement(
 				"p",
-				{ style: { margin: "0 0 4px", fontSize: "12px", opacity: 0.8 } },
+				{ style: { margin: `0 0 ${TOKENS.space[4]}px`, ...CARD_META_STYLE } },
 				"逐章至少写到（单位：汉字；来自章节安排，只在写完整本开始前可调。这是最低线，写多不限——最后检查只判有没有达到，不判超了多少）：",
 			),
 			chapters.map((chapter, index) => {
@@ -1094,19 +1125,19 @@ export function GoldFinalize(props) {
 					{
 						key: n,
 						style: {
-							fontSize: "12px",
-							margin: "2px 0",
+							fontSize: TOKENS.type.meta,
+							margin: `${TOKENS.space[2]}px 0`,
 							display: "flex",
-							gap: "6px",
+							gap: TOKENS.space[6],
 							alignItems: "center",
 							flexWrap: "wrap",
 						},
 					},
 					createElement("span", null, `${n}. ${chapter.title ?? ""}`),
-					isGold
+					isGold && !singleChapter
 						? createElement(
 								"strong",
-								{ style: { color: "var(--dsw-alias-state-business-primary)" } },
+								{ style: { color: TOKENS.color.accent } },
 								`${original}${measured}`,
 							)
 						: canEditTargets
@@ -1114,7 +1145,7 @@ export function GoldFinalize(props) {
 									"input",
 									{
 										"aria-label": `第 ${n} 章目标汉字数`,
-										style: S.disabled({ ...S.input, width: "92px" }, busy || writing),
+										style: { ...S.input, width: "92px" },
 										type: "number",
 										min: 500,
 										max: 50000,
@@ -1125,22 +1156,29 @@ export function GoldFinalize(props) {
 											setTargetDrafts((prev) => ({ ...prev, [n]: e.target.value }));
 											setSuggestion(null);
 										},
+										"aria-invalid": undefined,
+										"data-wb": "input",
 									},
 								)
 							: createElement(
 									"span",
-									{ style: { opacity: 0.6 } },
+									{ style: { opacity: TOKENS.opacity.subtle } },
 									Number.isFinite(chapter.targetWords)
 										? `目标 ${chapter.targetWords} 汉字`
 										: "目标未定",
 								),
-					!isGold && canEditTargets
-						? createElement("span", { style: { opacity: 0.6 } }, "汉字")
+					(!isGold || singleChapter) && canEditTargets
+						? createElement("span", { style: { color: TOKENS.color.text.muted } }, "汉字")
+						: null,
+					// 单章书：那一行从只读事实改成可改输入，但「原定／实测」这件事实照旧摆着
+					// （ADR-0026 的旧两行，⛔ 不能因为多了一个输入框就把实测从屏上抹掉）。
+					isGold && singleChapter && canEditTargets
+						? createElement("span", { style: { opacity: TOKENS.opacity.subtle } }, `${original}${measured}`)
 						: null,
 					chapter.volumeReason
 						? createElement(
 								"span",
-								{ style: { opacity: 0.5 } },
+								{ style: { opacity: TOKENS.opacity.subtle } },
 								`（${chapter.volumeReason}）`,
 							)
 						: null,
@@ -1154,39 +1192,41 @@ export function GoldFinalize(props) {
 						{
 							style: {
 								display: "flex",
-								gap: "8px",
+								gap: TOKENS.space[8],
 								alignItems: "center",
-								marginTop: "6px",
+								marginTop: TOKENS.space[6],
 								flexWrap: "wrap",
 							},
 						},
 						createElement(
 							"button",
 							{
-								style: S.disabled({ ...S.bigBtn(true), padding: "6px 12px" }, busy || writing || !targetRowsOk || targetsToWrite.length === 0),
+								style: { ...S.ghostBtn(false), padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px` },
 								onClick: writeTargets,
 								disabled: busy || writing || !targetRowsOk || targetsToWrite.length === 0,
+								"data-wb": "btn-secondary",
 							},
 							writing ? "正在保存…" : GOLD_WRITE_TARGETS_LABEL,
 						),
 						createElement(
 							"button",
 							{
-								style: S.disabled({ ...S.bigBtn(true), padding: "6px 12px" }, suggesting || writing || busy),
+								style: { ...S.ghostBtn(false), padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px` },
 								onClick: requestSuggestion,
 								disabled: suggesting || writing || busy,
+								"data-wb": "btn-secondary",
 							},
-							suggesting ? "AI 思考中…" : "✨ AI 建议",
+							suggesting ? "AI 思考中…" : "AI 建议",
 						),
 						createElement(
 							"span",
-							{ style: { fontSize: "12px", opacity: 0.65 } },
+							{ style: CARD_META_QUIET_STYLE },
 							GOLD_WRITE_TARGETS_HINT,
 						),
 					)
 				: createElement(
 						"p",
-						{ style: { ...S.hint, margin: "6px 0 0" } },
+						{ style: { ...S.hint, margin: `${TOKENS.space[6]}px 0 0` } },
 						// 当时复审：文案按**真实状态**说，别把「不可编辑」
 						// 一律说成「写完整本已经开始」——阶段 4 改稿、刚定稿那几态铺章都还没开始。
 						targetEditHint,
@@ -1196,20 +1236,20 @@ export function GoldFinalize(props) {
 			suggestion !== null
 				? createElement(
 						"details",
-						{ style: { margin: "6px 0 0" } },
+						{ style: { margin: `${TOKENS.space[6]}px 0 0` } },
 						createElement(
 							"summary",
-							{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.8 } },
+							{ style: { cursor: "pointer", ...CARD_META_STYLE } },
 							// 建议结果〔折〕的折叠口文案（新写）。
-							"🤖 AI 建议结果（还没保存）",
+							"AI 建议结果（还没保存）",
 						),
 						createElement(
 							"div",
-							{ style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.8 } },
+							{ style: { margin: `${TOKENS.space[4]}px 0 0`, ...CARD_META_STYLE } },
 							createElement(
 								"p",
-								{ style: { margin: "0 0 4px" } },
-								`🤖 AI 建议已预填，还没保存：整体每章约 ${suggestion.suggested} 汉字（${suggestion.range ?? ""}）。${suggestion.reason ?? ""}`,
+								{ style: { margin: `0 0 ${TOKENS.space[4]}px` } },
+								`AI 建议已预填，还没保存：整体每章约 ${suggestion.suggested} 汉字（${suggestion.range ?? ""}）。${suggestion.reason ?? ""}`,
 							),
 							(suggestion.perChapter ?? []).length > 0
 								? createElement(
@@ -1218,7 +1258,7 @@ export function GoldFinalize(props) {
 										(suggestion.perChapter ?? []).map((item) =>
 											createElement(
 												"div",
-												{ key: item.n, style: { margin: "1px 0" } },
+												{ key: item.n, style: { margin: `${TOKENS.space[2]}px 0` } },
 												`${item.n}. ${item.title ?? ""}：${Number.isFinite(item.words) ? `约 ${item.words} 汉字` : "未定，AI 写整本时自定"}${item.reason ? `（${item.reason}）` : ""}`,
 											),
 										),
@@ -1239,15 +1279,15 @@ export function GoldFinalize(props) {
 		// 按 spec §2.8 第 11 块）：未拍板提示整句删除——写回键自身可用
 		// 就是软提示（设计稿 §7.7#5）。`GOLD_STATION9_NOT_DECIDED` 只给契约面（`blocked.reason`）。
 		error !== null
-			? createElement("p", { style: S.error }, `⚠️ ${error}`)
+			? createElement("p", { style: S.error }, `${error}`)
 			: null,
 		createElement(
 			"div",
 			{
 				style: {
 					display: "flex",
-					gap: "8px",
-					marginTop: "8px",
+					gap: TOKENS.space[8],
+					marginTop: TOKENS.space[8],
 					alignItems: "center",
 				},
 			},
@@ -1258,11 +1298,12 @@ export function GoldFinalize(props) {
 					// 外加同一条路的安全网「没有未保存的改动」。
 					// 按 spec §2.8 第 14 块）：**定稿键直接生效**——
 					// 不再弹确认层（代价已由设计稿 §7.6#6 登记：有未处置意见时那句预告不再出现）。
-					style: S.disabled(S.bigBtn(true), busy || writing || !targetRowsOk || targetsDirty || !station9Decided),
+					style: S.bigBtn(true),
 					onClick: () => onApprove(true, null),
 					disabled: busy || writing || !targetRowsOk || targetsDirty || !station9Decided,
 					// 关键键的语义钩子（站 9 定稿／六闸门之一）。
 					"data-gold-seal": "1",
+					"data-wb": "btn-primary",
 				},
 				GOLD_SEAL_LABEL,
 			),
@@ -1294,11 +1335,11 @@ export function auditBadgeText(auditText) {
 	// 与下一格（`null` ＝「这一稿还没有检查记录」）仍是两种可分辨的事实：
 	// 这一格是「还不知道有没有」，那一格是「这一稿没有」——⛔ 不许合并（合并＝替文件下断言）。
 	switch (auditDisplayState(auditText)) {
-		case "unknown": return "🧪 检查记录：未知";
-		case "missing": return "🧪 检查：这一稿还没有检查记录";
-		case "passed": return "🧪 检查：通过（没有待完善项）";
-		case "issues": return "🧪 检查：有几处待完善（可以让 AI 改）";
-		default: return "🧪 检查：记录格式待完善";
+		case "unknown": return "检查记录：未知";
+		case "missing": return "检查：这一稿还没有检查记录";
+		case "passed": return "检查：通过（没有待完善项）";
+		case "issues": return "检查：有几处待完善（可以让 AI 改）";
+		default: return "检查：记录格式待完善";
 	}
 }
 
@@ -1696,6 +1737,8 @@ export function GoldDraftStage(props) {
 				key: v,
 				style: S.projectBtn(view.tab === v),
 				onClick: () => setView({ tab: v, mode: "read" }),
+				"data-selected": view.tab === v ? "1" : undefined,
+				"data-wb": "seg",
 			},
 			`第 ${v} 稿${v === goldDraftVersion ? "（最新）" : ""}`,
 		);
@@ -1709,12 +1752,10 @@ export function GoldDraftStage(props) {
 					"p",
 					{
 						style: {
-							margin: "0 0 6px",
-							padding: "4px 8px",
-							background: "var(--dsw-alias-bg-layer-1)",
-							borderRadius: "8px",
-							border: "1px solid var(--dsw-alias-border-l2)",
-							fontSize: "12px",
+							...S.subCard,
+							margin: `0 0 ${TOKENS.space[6]}px`,
+							padding: `${TOKENS.space[4]}px ${TOKENS.space[8]}px`,
+							...CARD_META_STYLE,
 						},
 					},
 					displayPeriod.factLine,
@@ -1726,9 +1767,9 @@ export function GoldDraftStage(props) {
 					{
 						style: {
 							display: "flex",
-							gap: "6px",
+							gap: TOKENS.space[6],
 							flexWrap: "wrap",
-							marginBottom: "6px",
+							marginBottom: TOKENS.space[6],
 						},
 					},
 					Array.from({ length: goldDraftVersion }, (_, i) => tabBtn(i + 1)),
@@ -1742,6 +1783,7 @@ export function GoldDraftStage(props) {
 											tab: showTab,
 											mode: view.mode === "compare" ? "read" : "compare",
 										}),
+									"data-wb": "link",
 								},
 								view.mode === "compare"
 									? "只看这一稿"
@@ -1756,6 +1798,7 @@ export function GoldDraftStage(props) {
 											tab: showTab,
 											mode: view.mode === "compare" ? "read" : "compare",
 										}),
+									"data-wb": "link",
 								},
 								view.mode === "compare"
 									? "只看这一稿"
@@ -1768,7 +1811,7 @@ export function GoldDraftStage(props) {
 			: null,
 		createElement(
 			"div",
-			{ style: { margin: "6px 0" } },
+			{ style: { margin: `${TOKENS.space[6]}px 0` } },
 			showText === null
 				? createElement("p", { style: S.hint }, "加载中…")
 				: view.mode === "compare" && compareText !== null
@@ -1801,7 +1844,7 @@ export function GoldDraftStage(props) {
 			showTab !== goldDraftVersion && view.mode === "read"
 				? createElement(
 						"p",
-						{ style: { fontSize: "12px", opacity: 0.7, margin: "4px 0" } },
+						{ style: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[4]}px 0` } },
 						// （判定四①）：与上面「想在这一稿上继续挑毛病？点『只看这一稿』」是同一件事
 						// 的两种说法（一条讲怎么改、一条讲为什么不能改），收敛成这一句——它信息量大
 						// （说清了"旧稿只能回顾"这个原因）。两处不会同屏（mode 互斥），故只留一份字。
@@ -1828,7 +1871,7 @@ export function GoldDraftStage(props) {
 		// ⚠️ **有意付的代价**照实说在界面上（§8 末）：拆开之后要两屏各点一下。
 		createElement(
 			"p",
-			{ style: { ...S.hint, margin: "8px 0 0" } },
+			{ style: { ...S.hint, margin: `${TOKENS.space[8]}px 0 0` } },
 			"「这一稿行」只表态这一稿可以；字数还要在下一屏另拍一次。",
 		),
 		// ── 站 8 的两颗键（§3；⛔ 文案不带「定稿」二字——定稿是站 9 之后那一下）──────────
@@ -1850,8 +1893,8 @@ export function GoldDraftStage(props) {
 			{ style: {
 					...S.stickyActions,
 					display: "flex",
-					gap: "8px",
-					marginTop: "8px",
+					gap: TOKENS.space[8],
+					marginTop: TOKENS.space[8],
 					alignItems: "center",
 					flexWrap: "wrap",
 					// **居中**——这张卡内容区的可点键住在**右缘**
@@ -1862,28 +1905,27 @@ export function GoldDraftStage(props) {
 			createElement(
 				"button",
 				{
-					style: S.disabled(S.bigBtn(true), busy || displayPeriod !== null),
+					style: S.bigBtn(true),
 					onClick: () => void postAction({ action: "gold-draft-approve", approved: true }),
 					disabled: busy || displayPeriod !== null,
 					// 关键键的语义钩子（站 8 这一稿行不行）。
 					"data-gold-approve": "1",
+					"data-wb": "btn-primary",
 				},
 				GOLD_DRAFT_ACCEPT_LABEL,
 			),
 			createElement(
 				"button",
 				{
-					style: S.disabled(
-						{
+					style: {
 							...S.bigBtn(true),
 							background: "transparent",
-							color: "var(--dsw-alias-state-error-primary)",
-							padding: "8px 10px",
+							color: TOKENS.color.error,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
-						busy || displayPeriod !== null,
-					),
 					onClick: () => setConfirming("rewrite"),
 					disabled: busy || displayPeriod !== null,
+					"data-wb": "btn-secondary",
 				},
 				GOLD_DRAFT_REWRITE_LABEL,
 			),
@@ -1895,47 +1937,45 @@ export function GoldDraftStage(props) {
 					"div",
 					{
 						style: {
-							...S.card,
-							borderColor: "var(--dsw-alias-state-error-primary)",
-							marginTop: "8px",
+							...S.subCard,
+							borderTop: `1px solid ${TOKENS.color.error}`,
+							marginTop: TOKENS.space[8],
 						},
 					},
 					createElement(
 						"p",
-						{ style: { ...S.hint, margin: "0 0 6px" } },
+						{ style: { ...S.hint, margin: `0 0 ${TOKENS.space[6]}px` } },
 						// （承诺账 A2）＋两取值，出口＝`view-rules.goldRewriteHint`。
 						goldRewriteHint(meta),
 					),
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px" } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px` } },
 						// （承诺账 A2）：归档是「尽力」语义，「不丢」是全集承诺——收掉。
 						// 演示取值只把「AI」换成「演示书自己」（重写真发生）。
 						goldRewriteConfirmNote(meta),
 					),
 					createElement(
 						"div",
-						{ style: { display: "flex", gap: "8px" } },
+						{ style: { display: "flex", gap: TOKENS.space[8] } },
 						createElement(
 							"button",
 							{
-								style: S.disabled(
-									{
+								style: {
 										...S.bigBtn(true),
 										background: "transparent",
-										color: "var(--dsw-alias-state-error-primary)",
+										color: TOKENS.color.error,
 									},
-									busy || displayPeriod !== null,
-								),
 								onClick: () => void postAction({ action: "gold-draft-approve", approved: false }),
 								// 展示期里确认层这颗与外面那颗同一件事实（`rewriteReason`）。
 								disabled: busy || displayPeriod !== null,
+								"data-wb": "btn-secondary",
 							},
 							"确认重写",
 						),
 						createElement(
 							"button",
-							{ style: S.smallLink, onClick: () => setConfirming(null) },
+							{ style: S.smallLink, onClick: () => setConfirming(null), "data-wb": "link" },
 							"再想想",
 						),
 					),
@@ -2035,10 +2075,10 @@ export function GoldTable(props) {
 			{
 				style: {
 					display: "flex",
-					gap: "8px",
+					gap: TOKENS.space[8],
 					alignItems: "center",
 					flexWrap: "wrap",
-					marginBottom: "6px",
+					marginBottom: TOKENS.space[6],
 				},
 			},
 			// ⚠️ **这一段是纯字面量、⛔ 不许写成条件表达式、也不许在实参里夹注释**：
@@ -2046,15 +2086,15 @@ export function GoldTable(props) {
 			// ——它认的是「`<strong>` 的最后一个实参是**一个**字符串字面量」且祖先是卡根（`S.focus`）。
 			// 写成 `cond ? "a" : "b"`、或在实参里夹一句注释，这一串就从清单里消失（那一格当场红）。
 			// 「现在是哪一屏」另起一格说（下面那个 span）。
-			createElement("strong", { style: { fontSize: "13px" } }, "🤝 最佳范例章：一起定风格"),
+			createElement("strong", { style: { fontSize: TOKENS.type.body } }, "最佳范例章：一起定风格"),
 			createElement(
 				"span",
-				{ style: { fontSize: "12px", opacity: 0.8 } },
+				{ style: CARD_META_STYLE },
 				showStation9 ? "定字数" : "这一稿行不行",
 			),
 			createElement(
 				"span",
-				{ style: { fontSize: "12px", opacity: 0.8 } },
+				{ style: CARD_META_STYLE },
 				auditBadgeText(auditText),
 			),
 		),

@@ -15,7 +15,7 @@
  * | 2 | 一份材料都没转成 | **物理不可能**（没有可用材料就没有可写的书）：保持停，文案说清「再传一份能转成功的材料」 | `meta.sources` 全 `failed` 且有源 |
  * | 3 | 交付闸门当场重跑红 | 机器把成品按各章正文重拼再交（`DELIVERY_REPAIR`）；修不动的交给主笔，**不停** | `final-approve` 非 200（`afk-takeover.js` 的 `takeFinalApprove`） |
  * | 4 | 卡死判定触发 | **有界催办**（`STALL_NUDGE`，每次窗口拉长），催满仍无进展才停 | {@link stallVerdict} |
- * | 5 | 章级审计到轮数上限仍未通过 | 机器把本书的 `auditRoundsMax` 调高（`AUDIT_ROUNDS_RAISE`，⛔ 不超 20） | `chapter-audit-rounds.js` 的 `settleAuditRound()` |
+ * | 5 | 章级审计到轮数上限仍未通过 | ⛔ 不自动调高（2026-12-29 撤掉自动加轮）：按既有打包停站路径停下交回人 | `chapter-audit-rounds.js` 的 `settleAuditRound()` |
  *
  * 另有三处同族（不住本文件，但共用同一张预算表）：站 7 选卡重派（`PATTERN_RESELECT`）、
  * 站 9 范例章定稿重拼（`GOLD_RETRY`）、站 5 预选体裁代选（`PRESET_RESELECT`）。
@@ -49,6 +49,7 @@ import {
   appendEvent,
   countRunningSubagents,
   deliverWake,
+  listProjects,
   noticeMessage,
   readEvents,
   readMeta,
@@ -60,8 +61,8 @@ import {
 // `afk-stop.js → actions/collab-signals.js`：对面只在**调用时**用本文件的 `pauseAfkOnUserVoice`
 // （函数声明，不进模块初始化路径），所以这条环不会在加载期求值到未初始化的绑定。
 import { stopRunningWorkflowJobs } from './actions/collab-signals.js'
-// 催办与停手正文的唯一出处（纯函数、零 import）；形状契约量它。
-import { afkStopNoticeText, afkNudgeText, injectionShapeProblems, wakeFailureReasonText } from './notice-text.js'
+// 催办、停手与末轮未动作再叫醒的正文唯一出处（纯函数、零 import）；形状契约量它。
+import { afkStopNoticeText, afkNudgeText, injectionShapeProblems, noActionNoticeText, wakeFailureReasonText } from './notice-text.js'
 // 材料三态的唯一读法（老书布尔只读归一）——⛔ 不在这里手写第二份判据。
 import { convertedState } from '../domain-rules.js'
 import { AFK_EVENT_SOURCE, AFK_NO_JUDGE_REASON, AFK_SKIP_REASON, afkEventField, afkLeaseActive, afkOn, setAfk } from './afk.js'
@@ -307,6 +308,172 @@ export function nudgeOnce(ctx, projectId, meta, now = () => Date.now()) {
 }
 
 /**
+ * 主 AI 的「拿到派单 → 结束本轮」观察面（2026-12-25 试跑现场）。
+ *
+ * 病：AFK 开着时，工作台把一站交办以 `tb-task` 提示 `steer` 进主 AI 正在跑的回合；
+ * 主 AI 没动手（一个工具调用都没有）就结束了本轮。派单已经进过对话流，没有任何调度
+ * 在等这一站，于是书停住直到外层看门狗判 stalled。这里补的是**同一次派单的再叫醒**：
+ * 主 AI 结束本轮时，若上一轮拿到派单之后没有调用过任何工具，就按既有 `wakeMainAI`
+ * 把同一站再叫一次。⛔ 不 `handoff`、不重派小助手、不碰审计轮次上限与 AFK 停因。
+ *
+ * 判据只活在进程里（`noActionWatch`）：主会话 → 一张还没被「动手」的派单。
+ *   · `user/message` 的 id 以 `tb-task-` 开头 ⇒ 记下这一张派单（`messageSeq`／当站／`wakeToken`）；
+ *   · `tool/call` 且 `seq > messageSeq` ⇒ 这张派单已经被主 AI 动过手，本轮结束不叫醒；
+ *   · `turn/end` 且 `reason.kind === 'completed'` 且没动过手 ⇒ 排一次再叫醒
+ *     （必须在 `queueMicrotask` 里做：宿主明写「session append 不能在发布中重入」，
+ *     观察者跑在 `entry.appending === true` 期间，当场 `steer` 会撞那条闸）。
+ *
+ * ⚠️ 叫醒**有界**：次数走 `afk-escape.js` 的 `NO_ACTION_WAKE` 预算（每次 AFK 开启内有限），
+ * 花完就只留原样等外层看门狗；⛔ 不在这里再叫一次、也不新造一个停因。
+ * ⚠️ 整段 try/catch：它是挂了 `session/event` 的观察者，失败不许拖垮宿主的 append，
+ * 也不许拖垮同一批事件里的其它书。
+ *
+ * @param {object} ctx
+ * @param {{id?: string}|null|undefined} session 主会话（工作台的 `meta.session`）
+ * @param {{type?: string, seq?: number, data?: object}} event 宿主 durable 事件
+ * @returns {boolean} 是否命中本观察面
+ */
+export function observeAfkNoActionTurnEnd(ctx, session, event) {
+  try {
+    const sessionId = typeof session?.id === 'string' ? session.id : ''
+    if (sessionId === '') return false
+    const type = event?.type
+    if (type === 'user/message') return armNoActionWatch(sessionId, event)
+    if (type === 'tool/call') return noteNoActionToolCall(sessionId, event)
+    if (type === 'turn/end') return scheduleNoActionWake(ctx, sessionId, event)
+    return false
+  } catch {
+    return false
+  }
+}
+
+/** 派单提示的 id 前缀（`wakeMainAI` 的默认 `tb-task` 与重启续跑共用）。 */
+const TASK_WAKE_MESSAGE_PREFIX = 'tb-task-'
+/** 再叫醒自己的前缀：⛔ 不能以 `tb-task-` 开头，否则观察面会把它当成新派单重记。 */
+const NO_ACTION_WAKE_MESSAGE_PREFIX = 'tb-afk-wake'
+
+/** 主会话 → 一张还没过「动手」这一步的派单。只在进程内活（重启后由启动恢复链接手）。 */
+const noActionWatch = new Map()
+
+function wakeTokenOf(meta) {
+  return Number.isSafeInteger(meta?.wakeToken) ? meta.wakeToken : 0
+}
+
+function noActionWakeApplies(meta) {
+  if (meta === null || meta === undefined) return false
+  if (afkOn(meta) === false) return false
+  if (meta.demo === true) return false
+  if (meta.pause !== null && meta.pause !== undefined) return false
+  return true
+}
+
+function armNoActionWatch(sessionId, event) {
+  const data = event?.data ?? {}
+  const messageId = typeof data.id === 'string' ? data.id : ''
+  if (messageId.startsWith(TASK_WAKE_MESSAGE_PREFIX) === false) return false
+  const seq = Number(event?.seq)
+  if (Number.isSafeInteger(seq) === false) return false
+  let projectId = typeof data.projectId === 'string' ? data.projectId : ''
+  if (projectId === '') {
+    try {
+      projectId = listProjects(sessionId).find((row) => row?.pendingStage !== null && row?.pendingStage !== undefined)?.id ?? ''
+    } catch { projectId = '' }
+  }
+  if (projectId === '') return false
+  let meta
+  try { meta = readMeta(projectId) } catch { return false }
+  if (meta === null || meta.session !== sessionId) return false
+  if (noActionWakeApplies(meta) === false) return false
+  const stage = typeof meta.pendingStage === 'string' && meta.pendingStage !== '' ? meta.pendingStage : null
+  if (stage === null) return false
+  noActionWatch.set(sessionId, {
+    projectId,
+    messageId,
+    messageSeq: seq,
+    token: wakeTokenOf(meta),
+    stage,
+    actedSeq: null,
+    wakeScheduled: false,
+  })
+  return true
+}
+
+function noteNoActionToolCall(sessionId, event) {
+  const entry = noActionWatch.get(sessionId)
+  if (entry === undefined) return false
+  const seq = Number(event?.seq)
+  if (Number.isSafeInteger(seq) === false || seq <= entry.messageSeq) return false
+  if (entry.actedSeq !== null) return false
+  entry.actedSeq = seq
+  return true
+}
+
+function scheduleNoActionWake(ctx, sessionId, event) {
+  const entry = noActionWatch.get(sessionId)
+  if (entry === undefined) return false
+  if (event?.data?.reason?.kind !== 'completed') {
+    noActionWatch.delete(sessionId)
+    return false
+  }
+  if (entry.actedSeq !== null) {
+    noActionWatch.delete(sessionId)
+    return false
+  }
+  if (entry.wakeScheduled === true) return true
+  entry.wakeScheduled = true
+  // 宿主在 `entry.appending === true` 期间调观察者；当场 steer 会撞「append 不能重入」那条闸。
+  // 转成微任务，等这一次 append 发布完再投——空闲时它会起一个新回合，在跑时落到下一个步边界。
+  queueMicrotask(() => {
+    entry.wakeScheduled = false
+    try {
+      driveNoActionWake(ctx, sessionId, entry)
+    } catch (error) {
+      try {
+        ctx?.logger?.warn?.(`textbook: 主 AI 末轮未动作再叫醒失败: ${String(error instanceof Error ? error.message : error)}`)
+      } catch { /* 日志出口坏了也不外泄 */ }
+    }
+  })
+  return true
+}
+
+function driveNoActionWake(ctx, sessionId, entry) {
+  // 微任务之间状态可能已经变了（新派单、主 AI 已经动手、AFK 被关）：每次现读、现判。
+  if (noActionWatch.get(sessionId) !== entry) return false
+  let meta
+  try { meta = readMeta(entry.projectId) } catch { return false }
+  if (meta === null || meta.session !== sessionId || noActionWakeApplies(meta) === false) {
+    noActionWatch.delete(sessionId)
+    return false
+  }
+  if (meta.pendingStage !== entry.stage || wakeTokenOf(meta) !== entry.token) {
+    noActionWatch.delete(sessionId)
+    return false
+  }
+  if (entry.actedSeq !== null) {
+    noActionWatch.delete(sessionId)
+    return false
+  }
+  const budget = afkEscapeReading(meta, AFK_ESCAPE.NO_ACTION_WAKE)
+  if (budget.remaining <= 0) {
+    noActionWatch.delete(sessionId)
+    return false
+  }
+  const wake = wakeMainAI(ctx, entry.projectId, {
+    text: noActionNoticeText(meta.name),
+    summary: '工作台：上一轮结束了却没动手，再叫一次',
+    idPrefix: NO_ACTION_WAKE_MESSAGE_PREFIX,
+  })
+  if (wake.woke !== true) return false
+  const spent = spendAfkEscape(entry.projectId, AFK_ESCAPE.NO_ACTION_WAKE, {
+    scope: '',
+    what: '主 AI 结束了本轮却没动手，再叫醒它一次',
+    detail: `还没执行刚交办的派单（这一站：${entry.stage}；上一轮结束时没有工具调用）`,
+  })
+  if (spent.allowed !== true || spent.remaining <= 0) noActionWatch.delete(sessionId)
+  return true
+}
+
+/**
  * **停**（三个动作一次落齐）。这是本版**唯一**的「停」实现：`afk-takeover.js` 的交付闸门红那一支
  * 也调它（⛔ 不各写一份）。
  *
@@ -390,7 +557,8 @@ export function stopAfk(projectId, {
  *   2. 一份材料都没转成；
  *   4. 卡死判定（先催办一次，催完仍无进展才停）；
  *   5. 章级审计到轮数上限：由审计结算那一跳（`chapter-audit-rounds.js` 的 `settleAuditRound()`）
- *      判出来后调 {@link stopAfk}——与条件 1 同形，由**事件发生处**判，不在本函数轮询。
+ *      判出来后调 {@link stopAfk}——与条件 1 同形，由**事件发生处**判，不在本函数轮询；
+ *      AFK 开着也一样停下交回人（⛔ 不自动调高 `auditRoundsMax`，2026-12-29 撤掉自动加轮）。
  *
  * @param {object} ctx
  * @param {string} projectId
@@ -550,7 +718,7 @@ export async function pauseAfkOnUserVoice(projectId, { source = 'user-voice', ct
       }
       wake = wakeMainAI(ctx, projectId, {
         text,
-        summary: '工作台：不再替你拍板了，先按 §十二 处置在跑的小助手',
+        summary: '工作台：不再替你拍板了，先按 §十二 处置在跑的 AI',
         idPrefix: 'tb-afk-stop',
       })
     } catch (e) {
@@ -561,17 +729,17 @@ export async function pauseAfkOnUserVoice(projectId, { source = 'user-voice', ct
   // ⑤ 账本：不新开事件类型（`EVENT_TYPES` 面不动），仍是 `textbook/hint`。三档说实话：
   // 已叫醒／没叫醒／没有可叫醒的主笔（`wakeMainAI` 的失败原因里那四条都属第三档）。
   const runningPhrase = typeof runningSubagents === 'number'
-    ? `停手那一刻有 ${runningSubagents} 个小助手在跑`
-    : '停手那一刻在跑的小助手没数出来（不知道几个，不是 0）'
+    ? `停手那一刻有 ${runningSubagents} 路 AI 在忙`
+    : '停手那一刻在跑的 AI 没数出来（不知道几个，不是 0）'
   const noMainAgent = wake.reason === 'no-meta' || wake.reason === 'demo'
     || wake.reason === 'no-session' || wake.reason === 'no-agent'
   const recallPhrase = !hostReady
-    ? '这台工作台没拿到宿主能力，没有可叫醒的主笔——收回小助手仍归主笔'
+    ? '这台工作台没拿到宿主能力，没有可叫醒的主笔——收回 AI 仍归主笔'
     : (wake.woke === true
       ? '已经叫醒主笔，让它按 §十二 收回会写产物的（只读的让它跑完）'
       : (noMainAgent
-        ? `没有可叫醒的主笔（${wakeFailureReasonText(wake.reason)}），收回小助手仍归主笔`
-        : `没能叫醒主笔（${wakeFailureReasonText(wake.reason)}），收回小助手仍归主笔`))
+        ? `没有可叫醒的主笔（${wakeFailureReasonText(wake.reason)}），收回 AI 仍归主笔`
+        : `没能叫醒主笔（${wakeFailureReasonText(wake.reason)}），收回 AI 仍归主笔`))
   appendEvent(projectId, 'textbook/hint', {
     text: `⏸ 你开口之后这里不再替你拍板：之后的确认点交回给你，这条意见已经记下，不会丢。`
       + `${runningPhrase}，${recallPhrase}；`

@@ -140,6 +140,9 @@ export { magnitudeReading };
 // ——本模块⛔ 不手抄第二份字面量（「已经会」／「不需要」两个字都只从那儿来）。
 import { EXCLUSION_REASON_ALREADY_KNOWN, EXCLUSION_REASON_NOT_NEEDED } from "../domain-rules.js";
 import { S } from "./styles.js";
+import { TOKENS } from "./tokens.js";
+import { Icon } from "./icons.js";
+import { CARD_META_STYLE, CARD_META_QUIET_STYLE } from "./event-cards.js";
 
 // ── 四态配色 / 边线型（取值照原型 06 的 CSS 变量，一字不改）─────────────────────
 
@@ -150,42 +153,43 @@ import { S } from "./styles.js";
  * 亮暗两套的计算色与对比度见git 历史里那一轮的 `## Answer`；两条边界的卡都沾时按下沿算（`stateOf` 的优先级），所以同一张卡不会既深绿又蓝。
  * ⚠️ 这一轮**只画不改**（此后）⇒ 真书今天产不出「已否」那一档（划掉归那一轮落盘）；它的取值
  * 仍在这里定义，由**图例**（`KG_LEGEND_ORDER`）与组件测试的 `dropped` 入参两条路看得见、量得到。
- * 四态只走宿主 `--dsw-alias-*` 语义槽位、不再自带 hex 调色板；
- * 明暗两套取值由宿主主题给，本文件不再写死对比度。
+ * 四态只走 `TOKENS.color.*` 语义槽（ADR-0073）——不再自带 hex 调色板、也不另抄一份
+ * 宿主 alias 原文；明暗两套取值由宿主主题给，本文件不再写死对比度。
  */
 export const KG_CARD_TONES = Object.freeze({
 	keep: Object.freeze({
 		label: "要讲",
-		background: "var(--dsw-alias-state-success-tertiary)",
-		border: "var(--dsw-alias-state-success-secondary)",
-		color: "var(--dsw-alias-state-success-primary)",
+		background: TOKENS.color.successSoft,
+		// 成功描边直接用 `success`（次级成功槽已在 brand-canvas-theme/01 收口删除），
+		// 颜色只从 `TOKENS.color` 语义槽取，⛔ 不写裸颜色。
+		border: TOKENS.color.success,
+		color: TOKENS.color.success,
 		borderStyle: "solid",
 		strike: false,
 	}),
 	frontier: Object.freeze({
 		label: "现在轮到",
-		background: "var(--dsw-alias-state-success-primary)",
-		border: "var(--dsw-alias-state-success-secondary)",
-		color: "var(--dsw-alias-label-primary-foreground)",
+		background: TOKENS.color.success,
+		border: TOKENS.color.success,
+		color: TOKENS.color.text.onAccent,
 		borderStyle: "solid",
 		strike: false,
 	}),
 	upper: Object.freeze({
 		label: "最靠后",
-		// 蓝底 ＋ 正文色 `label-primary`。⛔ 不用 `business-primary` 做底——那一档在亮色下
-		// 配白字只有 4.23:1、低于既有那把尺子的 4.39 地板；这一组是一份**机器可量**的对比度读数
-		// （亮 16.04／暗 9.79），颜色仍只走宿主 alias 槽位、⛔ 不新造 hex。
-		background: "var(--dsw-alias-state-business-tertiary)",
-		border: "var(--dsw-alias-state-business-primary)",
-		color: "var(--dsw-alias-label-primary)",
+		// `accentSoft` 底 ＋ 正文色。⛔ 不用 `accent` 做底——那一档在亮色下配白字对比不足；
+		// 颜色仍只走语义槽、⛔ 不新造 hex。
+		background: TOKENS.color.accentSoft,
+		border: TOKENS.color.accent,
+		color: TOKENS.color.text.primary,
 		borderStyle: "solid",
 		strike: false,
 	}),
 	dropped: Object.freeze({
 		label: "已否",
-		background: "var(--dsw-alias-bg-skeleton)",
-		border: "var(--dsw-alias-border-l2)",
-		color: "var(--dsw-alias-label-secondary)",
+		background: TOKENS.color.surface.skeleton,
+		border: TOKENS.color.border.hairline,
+		color: TOKENS.color.text.secondary,
 		borderStyle: "dashed",
 		strike: true,
 	}),
@@ -215,9 +219,9 @@ export const KG_VERDICTS = Object.freeze({ drop: "不讲", keep: "要讲" });
  * · `dropped`：`restore`。
  */
 export const KG_DIALOG_KEYS = Object.freeze({
-	drop: "🗑 这部分不造进书里",
+	drop: "这部分不造进书里",
 	hold: "先不动它",
-	restore: "↩ 放回来（要讲）",
+	restore: "放回来（要讲）",
 	close: "关闭",
 });
 
@@ -251,8 +255,8 @@ export const KG_DIALOG_KEYS = Object.freeze({
  * 不是一条前沿）。这个退化形态照实实现（读数见 `lowerBoundaryReading`），⛔ 不假装它是一条顺序。
  */
 export const KG_SCRAPER = Object.freeze({
-	arm: "✂ 这些读者已经会了，划掉",
-	disarm: "✂ 收起（点卡照旧弹「要不要讲」）",
+	arm: "这些读者已经会了，划掉",
+	disarm: "收起（点卡照旧弹「要不要讲」）",
 });
 
 /**
@@ -271,17 +275,11 @@ const NO_KEYS = Object.freeze([]);
  * （`edgeStrokeOf` 的 `??`），而夹具与实现共用同一个旧字面量 ⇒ 那样改也照样绿。
  * 反证在 `test-knowledge-map-gate.mjs`（改一次声明，这张表的键与取到的线型必须一起变）。
  */
-const KG_EDGE_STYLE_BY_LEVEL = Object.freeze({
-	strong: Object.freeze({ stroke: "#475569", width: 1.5, dash: null, opacity: 1 }),
-	middle: Object.freeze({ stroke: "#94a3b8", width: 1.1, dash: "6 4", opacity: 1 }),
-	pending: Object.freeze({ stroke: "#f59e0b", width: 1.3, dash: "2 3", opacity: 0.6 }),
-});
-
-/** 键＝三档的**名字**（从声明派生）；值＝上面那三支样式。 */
+/** 键＝三档的**名字**（从声明派生）；值＝那三支线型（语义槽直取，⛔ 不再另起一张中间色板）。 */
 export const KG_EDGE_STROKES = Object.freeze({
-	[KNOWLEDGE_CONFIDENCE_LEVELS[0]]: KG_EDGE_STYLE_BY_LEVEL.strong,
-	[KNOWLEDGE_CONFIDENCE_LEVELS[1]]: KG_EDGE_STYLE_BY_LEVEL.middle,
-	[KNOWLEDGE_CONFIDENCE_LEVELS[2]]: KG_EDGE_STYLE_BY_LEVEL.pending,
+	[KNOWLEDGE_CONFIDENCE_LEVELS[0]]: Object.freeze({ stroke: TOKENS.color.success, width: 1.5, dash: null, opacity: TOKENS.opacity.full }),
+	[KNOWLEDGE_CONFIDENCE_LEVELS[1]]: Object.freeze({ stroke: TOKENS.color.accent, width: 1.1, dash: "6 4", opacity: TOKENS.opacity.full }),
+	[KNOWLEDGE_CONFIDENCE_LEVELS[2]]: Object.freeze({ stroke: TOKENS.color.idle, width: 1.3, dash: "2 3", opacity: TOKENS.opacity.subtle }),
 });
 
 /**
@@ -292,28 +290,35 @@ export const KG_EDGE_STROKES = Object.freeze({
  * 再抄一遍当键。语义归属是图算法（`src/workflow/knowledge-graph.js`），界面只按位置取。
  */
 export const KG_KIND_STROKES = Object.freeze({
-	[EDGE_KINDS[1]]: Object.freeze({ stroke: "#a855f7", width: 1.5, dash: "2 3", opacity: 0.7 }),
-	[EDGE_KINDS[2]]: Object.freeze({ stroke: "#a8a29e", width: 1, dash: "1 4", opacity: 0.45 }),
+	[EDGE_KINDS[1]]: Object.freeze({ stroke: TOKENS.color.done, width: 1.5, dash: "2 3", opacity: TOKENS.opacity.muted }),
+	[EDGE_KINDS[2]]: Object.freeze({ stroke: TOKENS.color.text.muted, width: 1, dash: "1 4", opacity: TOKENS.opacity.disabled }),
 });
 
-/** 链高亮的颜色（与三种状态都不同的蓝，免得跟「深绿＝轮到」「灰＝已否」混）。 */
-export const KG_CHAIN_INK = "#2563eb";
+/**
+ * 选中时的三级层次：卡上文字不做整卡 opacity 压暗（对比度要过 AA）。
+ * 高亮由选中卡的边框／阴影、链上卡的强调边框与边的线型（`KG_EDGE_STROKES`／`KG_KIND_STROKES`）区分，
+ * 不再保留整卡透明度分档常量。
+ */
 
-/** 选中时的三级层次（原型实测：1 ／ .62（链上）／ .26（其余））。 */
-export const KG_CHAIN_OPACITY = Object.freeze({ selected: 1, chain: 0.62, other: 0.26 });
-
-/** 尺寸（原型 `layout()` 的逐字参数；⚠️ 改这里就是改编排规则，先问维护者）。 */
+/**
+ * 尺寸（原型 `layout()` 的几何参数；⚠️ 改这里就是改编排规则，先问维护者）。
+ * 字号／行高／间距走 `TOKENS` 的尺度值（数字，布局算高要「数」不是 CSS 字符串）：
+ * · 字号＝`TOKENS.type.meta`（12）；行高＝字号 × `TOKENS.leading.tight`（12 × 1.25＝15px）；
+ * · 间距＝`TOKENS.space[16]`（16）／`TOKENS.space[10]`（10）／`TOKENS.space[24] × 2 + TOKENS.space[4]`（52，
+ *   行间留白；尺度最大档是 24，52 由两档拼出，原型实测值不变）。
+ * · 卡片宽／最小宽／兜底宽／量字宽参数是几何常数，尺度表里没有同档值，保持原值。
+ */
 export const KG_LAYOUT = Object.freeze({
 	cardW: 190,
 	minW: 170,
-	gapX: 16,
-	gapY: 52,
-	pad: 10,
+	gapX: TOKENS.space[16],
+	gapY: TOKENS.space[24] * 2 + TOKENS.space[4],
+	pad: TOKENS.space[10],
 	// 判据 8：标题从 10.5px 提到三档里的 12px；lineHeight 同时是**布局算高**的输入
 	// （`headPx + maxLines * lineHeight`），所以 13→15 会让每张卡变高——改后必须跑 gallery smoke。
-	lineHeight: 15,
-	headPx: 32,
-	titleFontPx: 12,
+	lineHeight: TOKENS.type.meta * TOKENS.leading.tight,
+	headPx: TOKENS.space[16] * 2,
+	titleFontPx: TOKENS.type.meta,
 	// 量不到宽度时按 712 算——那是 1280 右栏收起时的真机宽度
 	// （出处：`src/ui/chapters-map.js` 的 `NARROW_MAIN_WIDTH` 注释）。写 0 会让布局退化成每行 1 张。
 	fallbackWidth: 712,
@@ -588,7 +593,11 @@ export function knowledgeGraphLayout(input) {
 	const cols = Math.max(1, Math.floor((avail + KG_LAYOUT.gapX) / (KG_LAYOUT.minW + KG_LAYOUT.gapX)));
 	const cardW = Math.min(KG_LAYOUT.cardW, (avail - (cols - 1) * KG_LAYOUT.gapX) / cols);
 	const canvasW = KG_LAYOUT.pad * 2 + cols * cardW + (cols - 1) * KG_LAYOUT.gapX;
-	const linesAvail = Math.max(30, cardW - 18 - 2);
+	// 折行可用宽：上下/左右尺度同样走 token（30＝24＋6；18＝8×2＋2，再留 2 的余量）。
+	const linesAvail = Math.max(
+		TOKENS.space[24] + TOKENS.space[6],
+		cardW - (TOKENS.space[8] * 2 + TOKENS.space[2]) - TOKENS.space[2],
+	);
 	const lines = {};
 	for (const card of cards) lines[card.key] = wrapTitle(card.name, linesAvail, perChar);
 	const layers = layerOfCards(cards, model);
@@ -615,7 +624,7 @@ export function knowledgeGraphLayout(input) {
 			maxLines = Math.max(maxLines, (lines[card.key] ?? [""]).length);
 			measured = Math.max(measured, minHeights?.[card.key] ?? 0);
 		}
-		const estimated = KG_LAYOUT.headPx + maxLines * Math.max(12, KG_LAYOUT.lineHeight);
+		const estimated = KG_LAYOUT.headPx + maxLines * Math.max(TOKENS.type.meta, KG_LAYOUT.lineHeight);
 		const height = Math.max(estimated, measured);
 		slice.forEach((card, column) => {
 			position[card.key] = {
@@ -756,13 +765,13 @@ export function exclusionSplitReading({ dropped, kept }) {
 export function exclusionStaleReading(stale) {
 	const n = Number.isSafeInteger(stale) && stale > 0 ? stale : 0;
 	if (n === 0) return null;
-	return `⚠️ 有 ${n} 条裁决已失效（重造探查之后那张卡没了、或它的标题变了），本次不生效——其余照旧算数`;
+	return `有 ${n} 条裁决已失效（重造探查之后那张卡没了、或它的标题变了），本次不生效——其余照旧算数`;
 }
 
 /** 假前沿那句如实说明（条数为 0 时返回 `null`——没这回事就别摆一句话）。 */
 export function fakeFrontierReading(frontierCount, fakeCount) {
 	if (!(fakeCount > 0)) return null;
-	return `⚠️ 这一批「现在轮到」的 ${frontierCount} 张里，有 ${fakeCount} 张连一条前置箭头都没有：`
+	return `这一批「现在轮到」的 ${frontierCount} 张里，有 ${fakeCount} 张连一条前置箭头都没有：`
 		+ `它们不是「前面都判过了」，而是这份图还不知道它们前面是什么。`;
 }
 
@@ -807,7 +816,7 @@ export function lowerBoundaryReading(boundary) {
 	const count = Number.isSafeInteger(boundary?.count) ? boundary.count : 0;
 	if (boundary?.form === "set") {
 		return `下沿（这本书上一条算数的前置边都没有 ⇒ 它是一个集合、不是一条前沿）：剩下 ${count} 条`
-			+ "——这批卡之间没有「谁在前、谁在后」，⛔ 别把它读成一条顺序。";
+		+ "——这批卡之间没有「谁在前、谁在后」，别把它读成一条顺序。";
 	}
 	return `下沿（划剩下的最前沿）：${count} 张`;
 }
@@ -847,7 +856,7 @@ export function upperBoundaryReading(boundary) {
 	const count = Number.isSafeInteger(boundary?.count) ? boundary.count : 0;
 	if (boundary?.form === "set") {
 		return `上沿（这本书上一条算数的门槛边都没有 ⇒ 它是一个集合、不是一条前沿）：剩下 ${count} 条`
-			+ "——这批叶子卡不一定是真的上端，只是没人给它写过后继；⛔ 别把它读成一条顺序。";
+		+ "——这批叶子卡不一定是真的上端，只是没人给它写过后继；别把它读成一条顺序。";
 	}
 	return `上沿（反向前沿：未判、而它的后继都已定）：${count} 张`;
 }
@@ -864,7 +873,7 @@ export function upperBoundaryReading(boundary) {
  */
 export function fakeUpperFrontierReading(upperCount, fakeCount) {
 	if (!(fakeCount > 0)) return null;
-	return `⚠️ 这一批「上端」的 ${upperCount} 张里，有 ${fakeCount} 张连一条后继箭头都没有：`
+	return `这一批「上端」的 ${upperCount} 张里，有 ${fakeCount} 张连一条后继箭头都没有：`
 		+ "它们不一定是真的上端，只是没人给它写过后继。";
 }
 
@@ -1064,10 +1073,10 @@ export function KnowledgeGraphBlock(props) {
 
 	return createElement(
 		"div",
-		{ style: { margin: "4px 0 8px" }, "data-kg-block": "1" },
+		{ style: { margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px` }, "data-kg-block": "1" },
 		createElement(
 			"button",
-			{ style: S.smallLink, onClick: () => setOpen(!open), "aria-expanded": open },
+			{ style: S.smallLink, onClick: () => setOpen(!open), "aria-expanded": open, "data-wb": "link" },
 			open
 				? `▾ 收起知识点图（${model.cards.length} 张卡，${model.edges.length} 条箭头）`
 				: `▸ 知识点图（${model.cards.length} 张卡，${model.edges.length} 条箭头，点开看）`,
@@ -1077,21 +1086,19 @@ export function KnowledgeGraphBlock(props) {
 			"div",
 			{
 				style: {
-					marginTop: "6px",
-					padding: "8px 10px",
-					background: "var(--dsw-alias-bg-layer-1)",
-					borderRadius: "8px",
-					border: "1px solid var(--dsw-alias-border-l2)",
+					...S.subCard,
+					marginTop: TOKENS.space[6],
+					padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 				},
 			},
 			createElement(
 				"div",
-				{ style: { fontSize: "12px", margin: "2px 0" }, "data-kg-reading": "edge-scan" },
+				{ style: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[2]}px 0` }, "data-kg-reading": "edge-scan" },
 				`· ${readings.text}`,
 			),
 			createElement(
 				"div",
-				{ style: { fontSize: "12px", margin: "2px 0" }, "data-kg-reading": "magnitude" },
+				{ style: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[2]}px 0` }, "data-kg-reading": "magnitude" },
 				`· ${magnitude}`,
 			),
 			// 并列的两条读数（spec §9 逐字）。⛔ 只在调用方把那份集合
@@ -1100,14 +1107,14 @@ export function KnowledgeGraphBlock(props) {
 				? null
 				: createElement(
 					"div",
-					{ style: { fontSize: "12px", margin: "2px 0" }, "data-kg-reading": "exclusion-split" },
+					{ style: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[2]}px 0` }, "data-kg-reading": "exclusion-split" },
 					`· ${splitNote}`,
 				),
 			staleNote === null
 				? null
 				: createElement(
 					"div",
-					{ style: { fontSize: "12px", margin: "2px 0" }, "data-kg-reading": "exclusion-stale" },
+					{ style: { ...CARD_META_QUIET_STYLE, margin: `${TOKENS.space[2]}px 0` }, "data-kg-reading": "exclusion-stale" },
 					`· ${staleNote}`,
 				),
 		),
@@ -1137,9 +1144,12 @@ export function KnowledgeGraphBlock(props) {
  *   问卷／分组面的结果先画到图上的那几条卡键；照「已经会」那一档画，人在图上再调（只读投影）。
  * @param {(key: string, verdict: string, reason?: string) => Promise<boolean>} [props.onVerdict] 见 `KnowledgeGraphBlock`
  * @param {boolean} [props.busy] 通路正在飞（动作键置灰，防连点）
+ * @param {{memberKeys?: string[], outsideLabel?: string}|null} [props.selectionLayer]
+ *   文海拾贝选材结果图层（ADR-0070 决策 2／8）：`memberKeys` 是选中簇成员卡键（高亮），
+ *   其余卡按 `outsideLabel` 标成「不造进书里」（只渲染，⛔ 不写人的剔除件）。
  */
 export function KnowledgeGraphView(props) {
-	const { cards, edges, dropped, predrawn, onVerdict, busy } = props;
+	const { cards, edges, dropped, predrawn, onVerdict, busy, selectionLayer } = props;
 	// 盘上／本会话的划痕 ∪ **预画的下沿**，合成图上那一片
 	// 「已经不讲」的卡。⚠️ 预画那一族是**只读投影**（问卷／分组面画上来的），它进模型只为让
 	// 「划剩下的最前沿」这句话在图上成立；⛔ 本模块不替它落盘。
@@ -1305,19 +1315,18 @@ export function KnowledgeGraphView(props) {
 			"data-kg-predrawn": String(predrawnKeys.length),
 			"data-kg-scraper": armed ? "armed" : "idle",
 			"data-kg-selected": selected ?? "",
+			"data-kg-selection": selectionLayer === null || selectionLayer === undefined ? "" : "active",
 			"data-kg-chain-cards": chain === null ? "" : String(chain.cards.length),
 			"data-kg-chain-edges": chain === null ? "" : String(chain.edges),
 			"data-kg-dimmed": chain === null ? "" : String(dimmedCount),
 			style: {
-				marginTop: "6px",
+				marginTop: TOKENS.space[6],
 				// 宽度已按**滚动盒实宽**量（`measureKgViewportWidth()`）⇒
 				// ⛔ 不再借卡的内边距（旧写法那对 `-bleed` 负 margin 正是横向滚动条的来路），
 				// 也显式禁横滚——纵向仍由站 2 那个内滚盒负责（920 上限／最多 6 层卡）。
 				overflowX: "hidden",
-				padding: "8px 0",
-				background: "var(--dsw-alias-bg-layer-1)",
-				borderRadius: "8px",
-				border: "1px solid var(--dsw-alias-border-l2)",
+				padding: `${TOKENS.space[8]}px 0`,
+				borderTop: `1px solid ${TOKENS.color.border.hairline}`,
 			},
 		},
 		createElement(Legend, { tones: KG_CARD_TONES }),
@@ -1327,7 +1336,7 @@ export function KnowledgeGraphView(props) {
 			{
 				"data-kg-boundary": boundary.form,
 				"data-kg-boundary-count": String(boundary.count),
-				style: { fontSize: "12px", opacity: 0.85, padding: "0 10px 6px" },
+				style: { ...CARD_META_STYLE, padding: `0 ${TOKENS.space[10]}px ${TOKENS.space[6]}px` },
 			},
 			lowerBoundaryReading(boundary),
 		),
@@ -1337,7 +1346,7 @@ export function KnowledgeGraphView(props) {
 			{
 				"data-kg-upper-boundary": upper.form,
 				"data-kg-upper-boundary-count": String(upper.count),
-				style: { fontSize: "12px", opacity: 0.85, padding: "0 10px 6px" },
+				style: { ...CARD_META_STYLE, padding: `0 ${TOKENS.space[10]}px ${TOKENS.space[6]}px` },
 			},
 			upperBoundaryReading(upper),
 		),
@@ -1357,14 +1366,14 @@ export function KnowledgeGraphView(props) {
 					"data-kg-scraper-bar": "1",
 					style: {
 						display: "flex",
-						gap: "8px",
+						gap: TOKENS.space[8],
 						alignItems: "baseline",
 						flexWrap: "wrap",
-						margin: "0 10px 6px",
-						padding: "5px 8px",
-						borderRadius: "6px",
-						border: `1px ${armed ? "solid" : "dashed"} var(--dsw-alias-border-l2)`,
-						background: armed ? "var(--dsw-alias-state-business-tertiary)" : "transparent",
+						margin: `0 ${TOKENS.space[10]}px ${TOKENS.space[6]}px`,
+						padding: `${TOKENS.space[4]}px ${TOKENS.space[8]}px`,
+						borderRadius: TOKENS.radius[8],
+						border: `1px ${armed ? "solid" : "dashed"} ${TOKENS.color.border.hairline}`,
+						background: armed ? TOKENS.color.accentSoft : "transparent",
 					},
 				},
 				createElement(
@@ -1373,8 +1382,9 @@ export function KnowledgeGraphView(props) {
 						type: "button",
 						"data-kg-scraper-key": "1",
 						"aria-pressed": armed,
-						style: { ...S.smallLink, fontWeight: armed ? 600 : 400 },
+						style: { ...S.smallLink, fontWeight: armed ? TOKENS.weight.semibold : TOKENS.weight.regular },
 						onClick: () => setArmed(!armed),
+						"data-wb": "link",
 					},
 					armed ? KG_SCRAPER.disarm : KG_SCRAPER.arm,
 				),
@@ -1389,7 +1399,7 @@ export function KnowledgeGraphView(props) {
 						"data-kg-receipt-count": String(receipt.floated.length),
 						// 按 spec §3·2）：机器卡键只进悬停提示，正文里只有名字。
 						title: floatReceiptTitle(receipt.floated),
-						style: { fontSize: "12px", margin: "0 10px 6px", padding: "5px 8px", borderRadius: "4px", background: "var(--dsw-alias-bg-layer-2)" },
+						style: { ...CARD_META_STYLE, margin: `0 ${TOKENS.space[10]}px ${TOKENS.space[6]}px`, padding: `${TOKENS.space[4]}px ${TOKENS.space[8]}px`, borderRadius: TOKENS.radius[4], background: TOKENS.color.surface.chrome },
 					},
 					floatReceiptText(receipt.floated, model.byKey),
 				),
@@ -1402,6 +1412,7 @@ export function KnowledgeGraphView(props) {
 			frontierOrder,
 			upperOrder,
 			onSelect: select,
+			selectionLayer,
 		}),
 		selected === null ? null : createElement(Dialog, {
 			card: model.byKey.get(selected),
@@ -1417,7 +1428,7 @@ export function KnowledgeGraphView(props) {
 function Legend({ tones }) {
 	return createElement(
 		"div",
-		{ style: { display: "flex", flexWrap: "wrap", gap: "10px", padding: "2px 10px 6px" } },
+		{ style: { display: "flex", flexWrap: "wrap", gap: TOKENS.space[10], padding: `${TOKENS.space[2]}px ${TOKENS.space[10]}px ${TOKENS.space[6]}px` } },
 		...KG_LEGEND_ORDER.map((state) => {
 			const tone = tones[state];
 			return createElement(
@@ -1427,12 +1438,12 @@ function Legend({ tones }) {
 					"data-kg-legend": state,
 					style: {
 						display: "inline-block",
-						padding: "2px 8px",
-						borderRadius: "6px",
-						fontSize: "12px",
+						padding: `${TOKENS.space[2]}px ${TOKENS.space[8]}px`,
+						borderRadius: TOKENS.radius[8],
+						fontSize: TOKENS.type.meta,
 						background: tone.background,
 						border: `1px ${tone.borderStyle} ${tone.border}`,
-						color: tone.color,
+						...(tone.color === undefined ? {} : { color: tone.color }),
 						textDecoration: tone.strike ? "line-through" : "none",
 					},
 				},
@@ -1443,7 +1454,11 @@ function Legend({ tones }) {
 }
 
 /** 画布：一层 SVG（边）＋ 绝对定位的卡（HTML 卡，为了拿到真排版出来的文字高度）。 */
-function Canvas({ model, layout, canvasStyle, selected, chainSet, frontierOrder, upperOrder, onSelect }) {
+function Canvas({ model, layout, canvasStyle, selected, chainSet, frontierOrder, upperOrder, onSelect, selectionLayer }) {
+	const pickKeys = selectionLayer === null || selectionLayer === undefined
+		? null
+		: new Set(Array.isArray(selectionLayer.memberKeys) ? selectionLayer.memberKeys : []);
+	const outsideLabel = typeof selectionLayer?.outsideLabel === "string" ? selectionLayer.outsideLabel : "";
 	const prereqShown = new Set(model.gateEdges);
 	const drawable = model.edges.filter((edge) => layout.pos[edge.from] !== undefined && layout.pos[edge.to] !== undefined);
 	return createElement(
@@ -1469,10 +1484,10 @@ function Canvas({ model, layout, canvasStyle, selected, chainSet, frontierOrder,
 					"data-kg-edge": `${edge.from}->${edge.to}`,
 					d: edgePathOf(edge, layout),
 					fill: "none",
-					stroke: onChain ? KG_CHAIN_INK : stroke.stroke,
+					stroke: onChain ? TOKENS.color.accent : stroke.stroke,
 					strokeWidth: onChain ? 2.4 : stroke.width,
 					strokeDasharray: onChain ? undefined : (stroke.dash ?? undefined),
-					opacity: selected === null ? stroke.opacity : (onChain ? 0.9 : 0.05),
+					opacity: selected === null ? stroke.opacity : onChain ? TOKENS.opacity.strong : TOKENS.opacity.ghost,
 				});
 			}),
 		),
@@ -1490,23 +1505,30 @@ function Canvas({ model, layout, canvasStyle, selected, chainSet, frontierOrder,
 			selected: selected === card.key,
 			onChain: chainSet !== null && chainSet.has(card.key),
 			dimmed: selected !== null && chainSet !== null && !chainSet.has(card.key),
+			selectionPick: pickKeys === null ? null : (pickKeys.has(card.key) ? "selected" : "outside"),
+			selectionLabel: outsideLabel,
 			onSelect,
 		})),
 	);
 }
 
 /** 一张卡（`<button>`：点它＝选中／取消选中，浮现那两行对话框）。 */
-function CardNode({ card, state, box, rank, upperRank, incoming, selected, onChain, dimmed, onSelect }) {
+function CardNode({ card, state, box, rank, upperRank, incoming, selected, onChain, dimmed, selectionPick, selectionLabel, onSelect }) {
 	if (box === undefined) return null;
 	const tone = KG_CARD_TONES[state] ?? KG_CARD_TONES.keep;
-	const opacity = selected ? KG_CHAIN_OPACITY.selected : onChain ? KG_CHAIN_OPACITY.chain : dimmed ? KG_CHAIN_OPACITY.other : 1;
+	const pickSelected = selectionPick === "selected";
 	// 按 spec §3·2「机器 id 与路径只许进悬停提示」）：卡头那一行原来逐字印
 	// `card.key`——那是**书内复合键**（`M1-01-01`，人拼不出来也记不住），正文只许印人读的那半：
 	// 卡名在下面标题行、顺序号在卡头；键只进**悬停提示**（`title`），⛔ 不占正文。
 	// ⚠️ 卡头那一行**仍然保留**（空着也占位）：`headPx` 是固定的一行高，抽掉整格会让没有顺序号的
 	// 卡把标题顶上去、同一行里的卡标题高低不齐。
 	// ⚠️ 与下沿的顺序号可以同时出现在同一张卡上（既没有前置、也没有后继的那张卡）。
-	const headText = [rank === null ? null : `轮到第 ${rank} 张`, upperRank === null ? null : `最靠后：第 ${upperRank} 张`]
+	const selectionText = selectionPick === "outside" && selectionLabel !== "" ? selectionLabel : null;
+	const headText = [
+		rank === null ? null : `轮到第 ${rank} 张`,
+		upperRank === null ? null : `最靠后：第 ${upperRank} 张`,
+		selectionText,
+	]
 		.filter((one) => one !== null)
 		.join("　");
 	return createElement(
@@ -1520,6 +1542,8 @@ function CardNode({ card, state, box, rank, upperRank, incoming, selected, onCha
 			"data-kg-incoming": String(incoming ?? 0),
 			// 上端顺序号的读数把手（空串＝不在反向前沿里，与 `data-kg-selected` 同形）。
 			"data-kg-upper-rank": upperRank === null ? "" : String(upperRank),
+			// 选材结果图层（ADR-0070 决策 2／8）：selected＝选中簇成员、outside＝簇外「不造进书里」。
+			"data-kg-pick": selectionPick ?? "",
 			"data-kg-chain": onChain ? "1" : "0",
 			"data-kg-selected": selected ? "1" : "0",
 			// 机器键的**唯一**上屏出口：悬停提示（spec §3·2；读数把手 `data-kg-card` 不是给人看的字）。
@@ -1533,18 +1557,22 @@ function CardNode({ card, state, box, rank, upperRank, incoming, selected, onCha
 				height: box.height,
 				boxSizing: "border-box",
 				textAlign: "left",
-				padding: "5px 8px",
-				borderRadius: "8px",
+				padding: `${TOKENS.space[4]}px ${TOKENS.space[8]}px`,
+				borderRadius: TOKENS.radius[8],
 				cursor: "pointer",
-				opacity,
+				// 卡上的文字不做整卡压暗（对比度要过 AA）；链高亮由边框／阴影与图线区分。
+				opacity: TOKENS.opacity.full,
+				color: tone.color,
 				background: tone.background,
-				border: `${selected ? 3 : onChain ? 1.8 : 1}px ${tone.borderStyle} ${selected ? "#111827" : onChain ? KG_CHAIN_INK : tone.border}`,
-				boxShadow: selected ? `0 0 7px ${KG_CHAIN_INK}` : undefined,
+				border: `${selected ? 3 : pickSelected ? 2.4 : onChain ? 1.8 : 1}px ${tone.borderStyle} ${selected ? TOKENS.color.text.primary : pickSelected ? TOKENS.color.accent : onChain ? TOKENS.color.accent : tone.border}`,
 			},
+			"data-selected": selected ? "1" : undefined,
+			"data-wb": "card",
 		},
 		createElement(
 			"div",
-			{ style: { fontSize: "12px", fontWeight: 600, color: tone.color, opacity: 0.85, minHeight: "11px" } },
+			// 元信息（顺序号／选材层提示）降一档：共用 meta 样式，颜色走次色；主角是下面那张卡名。
+			{ style: { ...CARD_META_STYLE, ...(tone.color === undefined ? {} : { color: tone.color }), fontWeight: TOKENS.weight.regular, minHeight: TOKENS.type.caption } },
 			headText,
 		),
 		createElement(
@@ -1552,9 +1580,11 @@ function CardNode({ card, state, box, rank, upperRank, incoming, selected, onCha
 			{
 				"data-kg-title": "1",
 				style: {
-					fontSize: `${KG_LAYOUT.titleFontPx}px`,
-					lineHeight: `${KG_LAYOUT.lineHeight}px`,
-					color: tone.color,
+					// 主角：卡名（12 semibold，状态色）；字号/行高取 token 尺度值，与布局算高同源。
+					fontSize: TOKENS.type.meta,
+					lineHeight: TOKENS.leading.tight,
+					fontWeight: TOKENS.weight.semibold,
+					...(tone.color === undefined ? {} : { color: tone.color }),
 					textDecoration: tone.strike ? "line-through" : "none",
 					overflowWrap: "anywhere",
 				},
@@ -1596,15 +1626,16 @@ function Dialog({ card, state, busy, onDecide, onClose }) {
 			onClick,
 			title: extra.title,
 			"data-kg-dialog-action": extra.mark,
-			style: S.disabled({
-				fontSize: "12px",
-				padding: "5px 10px",
-				borderRadius: "6px",
-				border: "1px solid var(--dsw-alias-border-l2)",
-				background: "var(--dsw-alias-bg-layer-2)",
-				color: "inherit",
+			style: {
+				fontSize: TOKENS.type.meta,
+				padding: `${TOKENS.space[4]}px ${TOKENS.space[10]}px`,
+				borderRadius: TOKENS.radius[8],
+				border: `1px solid ${TOKENS.color.border.control}`,
+				background: TOKENS.color.surface.chrome,
+				color: TOKENS.color.text.primary,
 				cursor: "pointer",
-			}, busy),
+			},
+			"data-wb": "btn-secondary",
 		},
 		label,
 	);
@@ -1630,33 +1661,35 @@ function Dialog({ card, state, busy, onDecide, onClose }) {
 		createElement("div", {
 			"data-kg-dialog-mask": "1",
 			onClick: onClose,
-			style: { position: "absolute", inset: 0, background: "rgba(15, 23, 42, .38)" },
+			style: { position: "absolute", inset: 0, background: TOKENS.color.scrim },
+			"data-selected": undefined,
+			"data-wb": "card",
 		}),
 		createElement(
 			"div",
 			{
 				style: {
 					position: "relative",
-					margin: "6vh auto 0",
+					margin: `${TOKENS.space[24]}px auto 0`,
 					width: "min(520px, calc(100vw - 32px))",
 					maxHeight: "84vh",
 					overflow: "auto",
-					background: "var(--dsw-alias-bg-layer-1)",
-					border: "1px solid var(--dsw-alias-border-l2)",
-					borderRadius: "12px",
-					padding: "14px 16px 12px",
-					boxShadow: "0 12px 32px rgba(15, 23, 42, .25)",
-					color: "var(--dsw-alias-label-primary)",
+					background: TOKENS.color.surface.card,
+					border: `1px solid ${TOKENS.color.border.hairline}`,
+					borderRadius: TOKENS.radius[10],
+					padding: `${TOKENS.space[12]}px ${TOKENS.space[16]}px ${TOKENS.space[12]}px`,
+					boxShadow: `0 ${TOKENS.space[12]}px ${TOKENS.space[24]}px ${TOKENS.color.scrim}`,
+					color: TOKENS.color.text.primary,
 				},
 			},
 			createElement(
 				"div",
-				{ style: { display: "flex", alignItems: "flex-start", gap: "10px" } },
+				{ style: { display: "flex", alignItems: "flex-start", gap: TOKENS.space[10] } },
 				createElement(
 					"div",
 					{
 						"data-kg-dialog-title": "1",
-						style: { flex: "1 1 auto", fontSize: "13px", fontWeight: 700, lineHeight: 1.45 },
+						style: { flex: "1 1 auto", fontSize: TOKENS.type.body, fontWeight: TOKENS.weight.bold, lineHeight: TOKENS.leading.normal },
 					},
 					card.name,
 				),
@@ -1665,25 +1698,27 @@ function Dialog({ card, state, busy, onDecide, onClose }) {
 					{
 						type: "button",
 						"data-kg-dialog-close": "1",
-						"aria-label": "关掉",
+						"aria-label": "关掉这张知识点卡",
+						title: "关掉这张知识点卡",
 						onClick: onClose,
-						style: { flex: "0 0 auto", border: "none", background: "none", fontSize: "16px", lineHeight: 1, cursor: "pointer", color: "inherit" },
+						style: { flex: "0 0 auto", border: "none", background: "none", fontSize: TOKENS.type.title, lineHeight: TOKENS.leading.tight, cursor: "pointer", color: "inherit" },
+						"data-wb": "icon",
 					},
-					"×",
+					createElement(Icon, { name: "x" }),
 				),
 			),
 			createElement(
 				"p",
 				{
 					"data-kg-dialog-testable": "1",
-					style: { fontSize: "12px", lineHeight: 1.7, margin: "6px 0 0", whiteSpace: "pre-wrap" },
+					style: { fontSize: TOKENS.type.meta, lineHeight: TOKENS.leading.reading, margin: `${TOKENS.space[6]}px 0 0`, whiteSpace: "pre-wrap" },
 				},
 				String(card.testable ?? ""),
 			),
 			// 动作键那一排（四档各差一颗，见上面那段）。⛔ 这里不印任何「为什么」的话。
 			createElement(
 				"div",
-				{ "data-kg-dialog-actions": "1", style: { display: "flex", flexWrap: "wrap", gap: "8px", margin: "10px 0 0" } },
+				{ "data-kg-dialog-actions": "1", style: { display: "flex", flexWrap: "wrap", gap: TOKENS.space[8], margin: `${TOKENS.space[10]}px 0 0` } },
 				...keys,
 			),
 		),

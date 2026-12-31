@@ -5,13 +5,14 @@
  * 含账本回执徽章（F5/Task 20）与钉底滚动。独立滚动由外层容器负责。
  */
 
+import { TOKENS } from "./tokens.js";
 import { createElement, useEffect, useRef } from "react";
 import { deriveChatDeskNodes } from "./chat-source.js";
 import { S } from "./styles.js";
 
 // 「漏账催办」那颗键的文案**唯一出口**（自动走查那一轮 的负判据要从这里 import，
 // ⛔ 不在判据里手抄第二份原文——收了出口才不会两边各漂各的）。
-export const CHAT_NUDGE_LABEL = "⏰ 提醒 AI 记下来";
+export const CHAT_NUDGE_LABEL = "提醒 AI 记下来";
 
 function blockText(block) {
 	if (block === null || block === undefined) return "";
@@ -24,7 +25,7 @@ function assistantBlocks(blocks) {
 	for (const block of blocks ?? []) {
 		if (block?.kind === "text") parts.push(blockText(block));
 		else if (block?.kind === "tool-call")
-			parts.push(`🔧 调用工具：${block.name ?? ""}`);
+			parts.push(`调用工具：${block.name ?? ""}`);
 		else if (block?.kind === "reasoning") parts.push("（思考中…）");
 	}
 	return parts.join("\n");
@@ -35,7 +36,7 @@ function contentBlocksText(blocks) {
 	for (const block of blocks ?? []) {
 		if (block?.type === "text") parts.push(blockText(block));
 		else if (block?.type === "tool_use")
-			parts.push(`🔧 调用工具：${block.name ?? ""}`);
+			parts.push(`调用工具：${block.name ?? ""}`);
 	}
 	return parts.join("\n");
 }
@@ -47,19 +48,19 @@ function bubble(side, text, extraStyle) {
 		{
 			style: {
 				maxWidth: "88%",
-				margin: "6px 0",
-				padding: "8px 10px",
-				borderRadius: "10px",
-				fontSize: "13px",
-				lineHeight: 1.55,
+				margin: `${TOKENS.space[6]}px 0`,
+				padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+				borderRadius: TOKENS.radius[10],
+				fontSize: TOKENS.type.body,
+				lineHeight: TOKENS.leading.normal,
 				whiteSpace: "pre-wrap",
 				wordBreak: "break-word",
 				alignSelf: side === "user" ? "flex-end" : "flex-start",
 				background:
 					side === "user"
-						? "var(--dsw-alias-state-business-tertiary)"
-						: "var(--dsw-alias-bg-layer-1)",
-				border: "1px solid var(--dsw-alias-border-l2)",
+						? "var(--wb-color-accent-soft)"
+						: "var(--wb-color-surface-card)",
+				border: "1px solid var(--wb-color-border-hairline)",
 				...(extraStyle ?? {}),
 			},
 		},
@@ -78,9 +79,9 @@ function toolLine(root) {
 		const text = contentBlocksText(root?.content)
 			.replace(/\s+/g, " ")
 			.slice(0, 120);
-		return `🔧 ${name} ${root?.isError === true ? "出错" : "完成"}${text !== "" ? `：${text}` : ""}`;
+		return `${name} ${root?.isError === true ? "出错" : "完成"}${text !== "" ? `：${text}` : ""}`;
 	}
-	return `🔧 ${name} 执行中…`;
+	return `${name} 执行中…`;
 }
 
 // 灰字小行（重试/命令/压缩等系统提示，不打扰主对话）。
@@ -89,9 +90,9 @@ function muted(text) {
 		"p",
 		{
 			style: {
-				margin: "3px 0",
-				fontSize: "12px",
-				opacity: 0.55,
+				margin: `${TOKENS.space[2]}px 0`,
+				fontSize: TOKENS.type.meta,
+				opacity: TOKENS.opacity.subtle,
 				whiteSpace: "pre-wrap",
 				wordBreak: "break-word",
 			},
@@ -105,20 +106,20 @@ function muted(text) {
 // 亮一行绿色小字当回执，让"说了"和"落账了"在界面上接得上。
 const RECEIPT_TEXT = {
 	"textbook/style-note": (d) =>
-		`✓ 已记入风格线${d?.styleNote?.text ? `：${String(d.styleNote.text).slice(0, 20)}…` : ""}`,
+		`已记入风格线${d?.styleNote?.text ? `：${String(d.styleNote.text).slice(0, 20)}…` : ""}`,
 	// 2026-10-06 裁决「甲」：原来是「（下个停靠点处理）」——与机器行为相反
 	// （实测主 AI 当轮就转达给了正在写的那一章）。回执只说两态事实，不承诺时机。
-	"textbook/intervention": () => "✓ 已记入留言（有 AI 在跑时当轮转达；没有 AI 在跑时等到下一站）",
-	"textbook/intervention-done": () => "✓ 留言已处理",
-	"textbook/pause": () => "✓ 已暂停",
-	"textbook/resume": () => "✓ 已继续",
+	"textbook/intervention": () => "已记入留言（有 AI 在跑时当轮转达；没有 AI 在跑时等到下一站）",
+	"textbook/intervention-done": () => "留言已处理",
+	"textbook/pause": () => "已暂停",
+	"textbook/resume": () => "已继续",
 	"textbook/outline-decision": (d) =>
-		`✓ 章节安排${d?.approved === true ? "已通过" : "已驳回"}`,
+		`章节安排${d?.approved === true ? "已通过" : "已驳回"}`,
 	"textbook/gate-decision": (d) =>
-		`✓ 第 ${d?.gate ?? "?"} 次拍板${d?.approved === true ? "通过" : "驳回"}`,
-	"textbook/gold-seal": () => "✓ 最佳范例章已定稿（后面的章节照它写）",
+		`第 ${d?.gate ?? "?"} 次拍板${d?.approved === true ? "通过" : "驳回"}`,
+	"textbook/gold-seal": () => "最佳范例章已定稿（后面的章节照它写）",
 	"textbook/pattern-added": (d) =>
-		`✓ 已加自定义模式${d?.name ? `：${String(d.name).slice(0, 20)}` : ""}`,
+		`已加自定义模式${d?.name ? `：${String(d.name).slice(0, 20)}` : ""}`,
 };
 
 // 绿色小字徽章条（一行一个回执；左缩进对齐气泡内文）。
@@ -127,10 +128,10 @@ function badgeSpan(text) {
 		"div",
 		{
 			style: {
-				margin: "2px 0 6px 12px",
-				fontSize: "12px",
-				color: "var(--dsw-alias-state-success-primary)",
-				lineHeight: 1.5,
+				margin: `${TOKENS.space[2]}px 0 ${TOKENS.space[6]}px ${TOKENS.space[12]}px`,
+				fontSize: TOKENS.type.meta,
+				color: "var(--wb-color-success)",
+				lineHeight: TOKENS.leading.normal,
 				whiteSpace: "pre-wrap",
 				wordBreak: "break-word",
 			},
@@ -263,8 +264,8 @@ export function ChatDesk(props) {
 				push(
 					bubble(
 						"assistant",
-						`⚠️ 出错了：${data.message ?? node.message ?? ""}`,
-						{ color: "var(--dsw-alias-state-error-primary)" },
+						`出错了：${data.message ?? node.message ?? ""}`,
+						{ color: "var(--wb-color-error)" },
 					),
 				);
 				break;
@@ -282,10 +283,10 @@ export function ChatDesk(props) {
 				break;
 			case "compaction":
 			case "manual-compaction":
-				push(muted("🧹 早期对话已压缩（内容要点保留）"));
+				push(muted("早期对话已压缩（内容要点保留）"));
 				break;
 			case "turn-max-tokens":
-				push(muted("⚠️ 这一轮写到长度上限被截断"));
+				push(muted("这一轮写到长度上限被截断"));
 				break;
 			case "unknown":
 			case "fallback":
@@ -348,7 +349,7 @@ export function ChatDesk(props) {
 					},
 					createElement(
 						"button",
-						{ style: S.smallLink, onClick: onCollapse },
+						{ style: S.smallLink, onClick: onCollapse, "data-wb": "link" },
 						"收成一条",
 					),
 				)
@@ -359,7 +360,7 @@ export function ChatDesk(props) {
 				style: {
 					display: "flex",
 					flexDirection: "column",
-					padding: "10px 12px",
+					padding: `${TOKENS.space[10]}px ${TOKENS.space[12]}px`,
 					minHeight: "100%",
 					boxSizing: "border-box",
 				},
@@ -369,7 +370,7 @@ export function ChatDesk(props) {
 			createElement(
 				"button",
 				{
-					style: { ...S.smallLink, margin: "6px 0" },
+					style: { ...S.smallLink, margin: `${TOKENS.space[6]}px 0` },
 					title:
 						"AI 在对话里答应/说过的事，如果工作台还没显示，点这个提醒它记下来",
 					onClick: () =>
@@ -378,6 +379,7 @@ export function ChatDesk(props) {
 						onNudge(
 							"工作台还没跟上，请把刚才答应的事落账（比如风格线、进度）",
 						),
+					"data-wb": "link",
 				},
 				CHAT_NUDGE_LABEL,
 			),

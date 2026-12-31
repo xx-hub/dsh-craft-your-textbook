@@ -1,6 +1,6 @@
 {
   "_note": "按键与叫醒注入的那一句话（票 prompt-surface/02 起是真源）。形状契约住在 src/workflow/notice-text.js 的 injectionShapeProblems()：一行、≤120 code point、恰一个「→」、右侧落在白名单指针里。⚠️ 不并进 fragments.json——那个登记表的行是按路径索引的文档切片（path/disclose/manages），这里是按动作 id 索引的一句话，两种行、两个时钟（ADR-0057 决策 1）。改文案不用碰 JS；加一个键必须是清单里可点的动作，由 test/test-contract-action-catalog.mjs 守着。",
-  "_wakeNote": "六条模板：{book} 换书名（12 code point 截断，空书名回落「这本书」），{label} 换成界面阶段词（或路由行的单元标签，如「写第 2 章」），{minutes} 换成数字，{skill} 换成语料 skill 名，{kind} 换成 dispatchKind，{more} 为空或「· 还要写 N 章 」这类报数。⛔ 不要在模板里写步骤清单——正文归 stage-brief。",
+  "_wakeNote": "七条模板：{book} 换书名（12 code point 截断，空书名回落「这本书」），{label} 换成界面阶段词（或路由行的单元标签，如「写第 2 章」），{minutes} 换成数字，{skill} 换成语料 skill 名，{kind} 换成 dispatchKind，{more} 为空或「· 还要写 N 章 」这类报数。⛔ 不要在模板里写步骤清单——正文归 stage-brief。",
   "wake": {
     "task": "【工作台派任务 · 《{book}》· {label}】→ workbench_act(action=stage-brief)",
     "resume": "【工作台继续 · 《{book}》· {label}】→ workbench_act(action=stage-brief)",
@@ -8,7 +8,8 @@
     "resumeFallbackLabel": "当前环节",
     "afk": "【工作台催办 · 《{book}》】自动跑卡住了（{minutes} 分钟没动静）→ workbench_status",
     "route": "【工作台 · 《{book}》· {label}】{skill}（{kind}）{more}→ workbench_act(action=agent-assign)",
-    "afkStop": "【工作台停手 · 《{book}》】不再替你拍板，先按 §十二 处置在跑的小助手 → workbench_status"
+    "afkStop": "【工作台停手 · 《{book}》】不再替你拍板，先按 §十二 处置在跑的小助手 → workbench_status",
+    "noAction": "【工作台 · 《{book}》】上一轮结束了却没动手：按上一条派单做这一站 → workbench_act(action=stage-brief)"
   },
   "keys": {
     "book-delete": "【工作台】《{book}》已移入回收站，立即停手 → workbench_status",

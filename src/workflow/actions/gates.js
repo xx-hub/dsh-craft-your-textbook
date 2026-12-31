@@ -20,7 +20,7 @@
 // `gateHuman` 是闸门名的唯一读法（那一族）。
 import { basename } from 'node:path'
 import { escapeRegExpLiteral } from '../../regex-text.js'
-import { chapterRel, auditRel, readingName, knowledgeShardName, WORK_DIR_NAME, DETAIL_DIR_REL, PROPOSAL_DIR_REL, outlineRel, gateHuman, checkBlocksDelivery, READER_QUESTIONNAIRE_TEXT_FILE_NAME, GOAL_CONFIRM_REWRITE_LABEL, EXPLORE_CONFIRM_REWRITE_LABEL, skipStepKindOf, declaredExemptSkipNote, SKIP_BY_AFK, SKIP_BY_USER } from '../../domain-rules.js'
+import { chapterRel, auditRel, readingName, knowledgeShardName, WORK_DIR_NAME, DETAIL_DIR_REL, PROPOSAL_DIR_REL, outlineRel, gateHuman, checkBlocksDelivery, checkIsResidualAccepted, READER_QUESTIONNAIRE_TEXT_FILE_NAME, GOAL_CONFIRM_REWRITE_LABEL, EXPLORE_CONFIRM_REWRITE_LABEL, skipStepKindOf, declaredExemptSkipNote, SKIP_BY_AFK, SKIP_BY_USER } from '../../domain-rules.js'
 // 站 2 确认动作的**载荷与落点唯一写点**（共享件）——`values` 那一格的形状闸
 // （出口闭集；那一轮收窄成两条，退役的 `answerer`／`draft` 当场点名）都从它读（⛔ 本文件不另写枚举）。
 // 收卷人的写点**已搬走**（回卷动作 `reader-questionnaire-submit` 写 `meta.answerer`），
@@ -42,7 +42,15 @@ import { goalDocRel, GOAL_COUNT_MAX, readGoalDocOnDisk, writeGoalDoc } from '../
 import { AFK_PRESET_REASON, afkOn, afkPresetOf, afkPresetProblems, decisionRightsOf, readFormAssetTexts } from '../afk.js'
 // 体式唯一权威那一轮：手动单选的体式在**拍板写点**当场验收（形状／存在性／`meta.route × 整本`），
 // 判法只此一份（纯叶子 `form-asset.js` 的 `formSelectionProblems`），⛔ 不在本文件另拼一份。
-import { formSelectionProblems } from '../../form-asset.js'
+import { FORM_ROUTE_VALUES, formSelectionProblems } from '../../form-asset.js'
+// 路线默认出口只有一处（ADR-0066）：缺 `meta.route` 时落到 `DEFAULT_ROUTE`（人读）。
+import { routeOf as bookRouteOf } from '../route-default.js'
+// 文海拾贝选材轴（ADR-0070）：模式读侧、选材记录校验与第 3 关的一章硬规则。
+import { selectionOf, excerptThirdGateProblems } from '../selection-axis.js'
+import { readSelectionScope } from '../knowledge-map-exclusions.js'
+import { EXCERPT_PICK_KIND } from '../dispatch-assembly.js'
+// 丢弃旧选材件走既有归档原语（切回整本／让 AI 重挑）。
+import { discardSelectionRecord } from '../engine.js'
 // 「预选的体裁现在还能不能落地」要一个**普通对象**判定（与 `afk.js` 同一口径）——
 // 拿现成叶子，⛔ 不在本文件手写第三份 `typeof x === 'object'`。
 import { isPlainObject } from '../../plain-object.js'
@@ -92,6 +100,9 @@ finalRejectedHint,
 readStarterPackCatalog,
 starterPackHintText,
 } from '../engine.js'
+// 检查期开期（01）／到界残余收下与读数（03）：人提意见重新进入最后检查、或回退把书带回 final 段都经开期；
+// 到界收下只走读数出口与残余落账，不在这里另算一份未清。
+import { CHECKING_STOP_TITLE, acceptCheckingResidual, checkingReadings, checkingStopTextOf, openCheckingPeriod } from '../checking-readings.js'
 // 站 4／5 的判定是纯函数（读盘在 engine 那一处）——⛔ 本文件不读
 // grid.json、也不猜最近的包。
 import { starterPackGrantOf, starterPackRematchOf } from '../starter-packs.js'
@@ -105,7 +116,7 @@ import { finalRedoItemsProblem, normalizeFinalRedoItems, clipQuote } from '../fi
 import { normalizeStyleSampleSelection, styleSampleCardsOf, styleSampleLatestVersion, styleSampleSelectionProblems } from '../style-sample.js'
 // 交付前四条硬条件（留言／进度账本／五份分查报告／style-spec 指纹）
 // 与 `stage-submit(final)` **共用同一份只读判据**——⛔ 两跳各写一套。
-import { finalDeliveryProblems } from './chapters.js'
+import { actChapters, finalDeliveryProblems } from './chapters.js'
 import { familyOf, reject, accept } from '../action-runner.js'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -147,6 +158,40 @@ function formChoiceOfGateBody(body) {
   if (slug === '') return null
   if (slug !== raw) return { invalid: true }
   return slug
+}
+
+/**
+ * `gate-decide` 第 1 关交上来的 `route`（`human`／`blueprint` 闭集）。
+ *
+ * 三档，与 `formChoiceOfGateBody` 同形（没有“不选路线”那一档）：
+ * · `undefined` ＝ 请求里**没有** `route` 键 ⇒ 没表态，不写、也不提重出请求；
+ * · 字符串 ＝ 合法的 `human`／`blueprint`；
+ * · `{invalid: true}` ＝ 形状或取值不合法（调用方 400 点名两个合法值）。
+ *
+ * @param {object|null|undefined} body `gate-decide` 请求体
+ * @returns {undefined|string|{invalid: true}}
+ */
+function routeChoiceOfGateBody(body) {
+  if (!isPlainObject(body) || !Object.hasOwn(body, 'route')) return undefined
+  const raw = body.route
+  if (typeof raw !== 'string' || raw.trim() === '' || raw.trim() !== raw) return { invalid: true }
+  const route = raw.trim()
+  return FORM_ROUTE_VALUES.includes(route) ? route : { invalid: true }
+}
+
+/**
+ * 第 1 关**此刻的路线**（用来判“同值不需要重出”）：提案的结构化推荐优先，其次 `meta.route`
+ * （缺格／不认识的值由 `routeOf()` 落 `DEFAULT_ROUTE`）。
+ *
+ * @param {{values?: unknown}|null|undefined} current `foldGate()` 的当前提案
+ * @param {object|null|undefined} meta 书状态
+ * @returns {'human'|'blueprint'}
+ */
+function currentRouteOfGateOne(current, meta) {
+  const proposed = isPlainObject(current?.values) && FORM_ROUTE_VALUES.includes(current.values.route)
+    ? current.values.route
+    : null
+  return proposed ?? bookRouteOf(meta)
 }
 
 
@@ -495,11 +540,39 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
       if (typeof formChoice === 'string') {
         const choiceProblems = formSelectionProblems({ form: formChoice }, {
           route: afkMeta?.route ?? null,
-          selection: 'full',
+          selection: selectionOf(afkMeta),
           texts: readFormAssetTexts(),
         })
         if (choiceProblems.length > 0) {
           return reject(400, `体式选择不成立（${choiceProblems.length} 处）：${choiceProblems.join('；')}`)
+        }
+      }
+      // ── 2026-12-28 第 2 关改选体裁＝按新体裁重出方案（ADR-0078 决策 3）────────────────
+      // 仅当第 2 关**驳回**且请求体**有** `form` 键：这一次不是锁值，而是「按这个体裁重出方案」。
+      // 解析、形状与支持矩阵复用通过路径那一套（`formChoiceOfGateBody` ＋ `formSelectionProblems`）；
+      // 与当前提案的 `values.form`（缺 ⇒ null）相同则 400（没有必要重出）。请求只记进这一笔
+      // `textbook/gate-decision` 事件的 `data.formRequest`，⛔ 不落 meta、⛔ 不改结论件键形。
+      const formRequestChoice = gateId === '2' && approved === false ? formChoiceOfGateBody(body) : undefined
+      if (formRequestChoice !== undefined && formRequestChoice !== null && typeof formRequestChoice === 'object') {
+        return reject(400, `form 得是体裁 slug 字符串（不选体裁就传 null）——收到 ${JSON.stringify(body.form)}`)
+      }
+      if (typeof formRequestChoice === 'string') {
+        const requestProblems = formSelectionProblems({ form: formRequestChoice }, {
+          route: afkMeta?.route ?? null,
+          selection: selectionOf(afkMeta),
+          texts: readFormAssetTexts(),
+        })
+        if (requestProblems.length > 0) {
+          return reject(400, `重出请求选的体裁不成立（${requestProblems.length} 处）：${requestProblems.join('；')}`)
+        }
+      }
+      if (formRequestChoice !== undefined) {
+        const currentForm = isPlainObject(current.values) && typeof current.values.form === 'string' && current.values.form !== ''
+          ? current.values.form
+          : null
+        if (currentForm === formRequestChoice) {
+          return reject(400,
+            `所选体裁与当前方案一致（提案 ${currentForm === null ? '不选体裁' : currentForm}／请求 ${formRequestChoice === null ? '不选体裁' : formRequestChoice}），不需要重出`)
         }
       }
       // 拍板那一份 `values`：预选落地读合并后的那一份；手动单选只动 `form` 这一格；
@@ -517,17 +590,42 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
       } else {
         decisionValues = { ...(currentValuesCopy ?? {}), form: formChoice }
       }
+      // 文海拾贝：站 6（第 3 关）拍板写点也必须只造一章——values.chapters 必须 1、volumes 恰好一卷 1..1。
+      if (gateId === '3' && approved === true && selectionOf(afkMeta) === 'excerpt') {
+        const excerptProblems = excerptThirdGateProblems(decisionValues)
+        if (excerptProblems.length > 0) {
+          return reject(400, `选材是文海拾贝时只造一章（${excerptProblems.length} 处）：${excerptProblems.join('；')}`)
+        }
+      }
       // ── 2026-10 确认点重构那一轮：**站 4（第 1 关）在这里把「这本书主要怎么学」拍定** ──
       // 站 4 那张卡（`GatePanel` 的 `isStation4` 支）随「通过」交上 `human` / `blueprint` 两个
-      // **生产取值**之一；拍板这一刻写进 `meta.route`，**拍板即锁定**——⛔ 没有单独的「改路线」动作，
-      // 要改＝驳回第 1 关重拍（那时这张卡再问一次，这一格照旧随「通过」交上来、覆盖旧值）。
+      // **生产取值**之一；拍板这一刻写进 `meta.route`，**拍板即锁定**——⛔ 没有单独的「改路线」动作。
       // ⚠️ 三条边界，缺一不可：① 只有**第 1 关**认这一格（第 2／3 关那两张卡不问它）；
       // ② 只有**通过**才写（驳回＝让 AI 重做，不锁任何值）；③ 值只认那两个（⛔ 不在这里收一个
-      // 「生产永不产出的写法」——那正是本票要修的那处活漂移）。都不成立 ⇒ **一个字都不动**。
-      const routeChoice = gateId === '1' && approved === true
-        && (body.route === 'human' || body.route === 'blueprint')
-        ? body.route
+      // 「生产永不产出的写法」——那正是这一格要收掉的活漂移）。通过带非法值 ⇒ **照旧忽略**
+      // （不写、不拒绝）；驳回带 `route` 另走下面的重出请求（非法 400）。
+      // ── 第 1 关路线同规则：改选路线＝按新路线重出（与第 2 关体裁同规则）────────────────────
+      // 第 1 关**驳回**且请求体带 `route`：这一次不是锁值，而是「按这条路线重出第 1 关方案」。
+      // 请求只记进这一笔 `textbook/gate-decision` 事件的 `data.routeRequest`（⛔ 不落 meta、
+      // ⛔ 不改结论件键形）；与提案推荐（缺推荐时取 `meta.route`）相同则 400（不需要重出）。
+      const routeChoiceRaw = gateId === '1' ? routeChoiceOfGateBody(body) : undefined
+      // 非法 route 只拦「驳回＋route」这条新通道；`approved:true` 下的非法值仍按旧行为忽略。
+      if (approved === false && routeChoiceRaw !== undefined && typeof routeChoiceRaw === 'object') {
+        return reject(400, `route 得是 human 或 blueprint 之一——收到 ${JSON.stringify(body.route)}`)
+      }
+      const routeChoice = gateId === '1' && approved === true && typeof routeChoiceRaw === 'string'
+        ? routeChoiceRaw
         : null
+      const routeRequestChoice = gateId === '1' && approved === false && typeof routeChoiceRaw === 'string'
+        ? routeChoiceRaw
+        : undefined
+      if (routeRequestChoice !== undefined) {
+        const currentRoute = currentRouteOfGateOne(current, afkMeta)
+        if (currentRoute === routeRequestChoice) {
+          return reject(400,
+            `所选路线与当前方案一致（当前 ${currentRoute}／请求 ${routeRequestChoice}），不需要重出`)
+        }
+      }
       const event = appendEvent(project, 'textbook/gate-decision', {
         gate: gateId,
         version,
@@ -535,6 +633,8 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
         mode: typeof mode === 'string' ? mode : null,
         reasons: Array.isArray(reasons) ? reasons.filter((item) => typeof item === 'string') : [],
         note: typeof note === 'string' ? note : '',
+        ...(formRequestChoice === undefined ? {} : { formRequest: { form: formRequestChoice } }),
+        ...(routeRequestChoice === undefined ? {} : { routeRequest: { route: routeRequestChoice } }),
       })
       // ── 2026-12 起始包那一轮：站 4（第 1 关）落起点、站 5（第 2 关）换体式后重匹配 ──────────
       // 三关里只有这两关碰起点：站 4 无论匹不匹配都要落一个结论（「通过」≠「一定用上了包」），
@@ -699,6 +799,30 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
       if (exValuesProblems.length > 0) {
         return reject(400, `explore-confirm 的 values（这一站的结构化值，如问卷结果）形状不对：${exValuesProblems.join('；')}`)
       }
+      const exSelection = selectionOf(exMeta)
+      // 文海拾贝（ADR-0070 决策 2／3）：站 2 确认前必须有成立的选材记录；驳回（让 AI 重做）是重挑一簇，
+      // 不重做整段探查（站 2 的既有确认卡接受或退回）。
+      if (approved && exSelection === 'excerpt') {
+        const scope = readSelectionScope(project)
+        if (scope.problems.length > 0) {
+          return reject(409, `还不能确认探查结果：选材是文海拾贝，但选材记录不成立（${scope.problems.slice(0, 3).join('；')}）。先让判簇结果落盘，或把选材切回整本。`)
+        }
+      }
+      if (!approved && exSelection === 'excerpt') {
+        discardSelectionRecord(project)
+        const repick = await actChapters({
+          ctx,
+          action: 'agent-assign',
+          sessionId,
+          project,
+          body: { dispatchKind: EXCERPT_PICK_KIND },
+          humanEvent: null,
+        })
+        if (repick?.json?.ok !== true) {
+          return reject(repick?.status ?? 500, String(repick?.json?.error ?? '选材判簇派单没发出去'))
+        }
+        return accept({ project, approved: false, selectionRepick: true })
+      }
       if (approved) {
         // ── 2026-10 提前宣告那一轮：**放行那一跳过同一份就绪判据**────────────────────
         // 病（2026-10-10 实跑）：这一段还没做完就点「满意」，原先会 200 并 `advance(2,3)` 把书推过去，
@@ -769,9 +893,9 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
         const running = await countRunningSubagents(ctx, sessionId)
         if (running !== null && running > 0) {
           appendEvent(project, 'textbook/hint', {
-            text: `⛔ 现在还不能重做：还有 ${running} 个小助手在写这一段的产物，这一刻归档会把它们正在写的东西一起搬走。等它们回来再点「让 AI 重做」；想马上重做，先在对话里让 AI 停掉它们。`,
+            text: `⛔ 现在还不能重做：还有 ${running} 路 AI 在写这一段的产物，这一刻归档会把它们正在写的东西一起搬走。等它们回来再点「让 AI 重做」；想马上重做，先在对话里让 AI 停掉它们。`,
           })
-          return reject(409, `还有 ${running} 个小助手在写这一段的产物，现在归档会把它们正在写的东西一起搬走——等它们回来再重做。`)
+          return reject(409, `还有 ${running} 路 AI 在写这一段的产物，现在归档会把它们正在写的东西一起搬走——等它们回来再重做。`)
         }
         // 用户意见（可选）：理由点选 + 一句话，随重做交办带给 AI（重做唯一的改进方向）。
         const reasons = Array.isArray(body.reasons)
@@ -1038,11 +1162,17 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
       // ⚠️ 窄处：一个两格都不声明的机器入口照样过得去——这是既有动作层的事实，不是本守卫能补的；
       //    这一格只保证「自报了机器来源的入口，在 AFK 关着时进不来」。
       const machineEntry = machine === true || body?.source === 'chat'
-      if (decisionRightsOf(meta) === 'human' && machineEntry) {
+      const decisionState = meta !== null && meta.status === 'awaiting-final-decision'
+      const approvalState = meta !== null && meta.status === 'awaiting-final-approval'
+      // 到界态只许人：AFK 开着时的机器路也一律拒（409），说明要不要收下由人决定。
+      if (decisionState && machineEntry) {
+        return reject(409, `${CHECKING_STOP_TITLE}，要不要收下由你决定。`)
+      }
+      if (!decisionState && decisionRightsOf(meta) === 'human' && machineEntry) {
         return reject(400, 'AFK 关着时这一跳只许人手：交付前的最后认可只能由你在工作台上亲手点'
           + '（要机器代拍就先开「上传后自动跑完」）。')
       }
-      if (meta === null || meta.status !== 'awaiting-final-approval') {
+      if (meta === null || (!approvalState && !decisionState)) {
         return reject(409, '当前没有等你认可的最后检查结果')
       }
       if (body.approved === true) {
@@ -1066,7 +1196,8 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
             // 2026-10 走查修复那一轮③：第三态 `state:'skipped'`（用户跳过的关卡）**不算没过**——
             // 跳过是推迟＋记账，不是取消验货、也不是新增一道拦人的闸。它照样逐条进交付清单
             // （`runQualityChecks` 里那一族行的 `ok` 仍是 false，所以下游读 `ok` 的地方仍看到「未验」）。
-            rerunChecks = runQualityChecks(project)
+            rerunChecks = runQualityChecks(project, { allowCheckingResidual: decisionState })
+            // 到界收下：检查期未清（residual-accepted）按残余放行，不写成通过；结构条件照旧拦。
             failed = rerunChecks.filter(checkBlocksDelivery)
           } catch (error) {
             const why = error instanceof Error ? error.message : String(error)
@@ -1103,7 +1234,10 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
           // 当时 · ①：先把「写作规范变更」那一笔补记进账（这一跳没有 report，但留痕仍要落），
           // 再判「对不上」；atApproval 让拒收文案说清「这一跳没有 report 通道」的出路。
           try { noteStyleSpecChange(project) } catch { /* 补记失败也照旧判 */ }
-          const deliveryProblems = finalDeliveryProblems(project, readMeta(project), { atApproval: true })
+          const deliveryProblems = finalDeliveryProblems(project, readMeta(project), {
+            atApproval: true,
+            allowCheckingResidual: decisionState,
+          })
           if (deliveryProblems.length > 0) {
             const first = deliveryProblems[0]
             appendEvent(project, 'textbook/hint', { text: `⛔ 还不能交付：${first.message}` })
@@ -1120,10 +1254,28 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
             note: '演示书按登记豁免（src/demo-exemptions.js 的 final-approve-hard-checks）未当场重跑：交付账上复用的是交工那一刻的读数，标为「未检查」，不算通过。',
           }]
         }
+        // 到界收下（03）：把 O 里仍 open 的落成 accepted-risk；交付账另立一条显式残余行，不写成通过。
+        let residualAccept = null
+        let residualRow = null
+        if (decisionState === true) {
+          const beforeAccept = checkingReadings(project, readMeta(project))
+          const stopText = checkingStopTextOf(meta)
+          residualAccept = acceptCheckingResidual(project, { meta: readMeta(project) })
+          const openBefore = residualAccept?.openBefore ?? beforeAccept.obligations?.open ?? 0
+          residualRow = {
+            name: '检查期未清（你选择收下）',
+            ok: false,
+            state: 'residual-accepted',
+            note: `检查期未清：${stopText} 未清 ${openBefore} 条；你选择收下，不写成通过。`,
+          }
+        }
         // 交付账取**这一次**的结果：真书＝刚重跑那一份；演示书＝
         // 只有那一行显式的 `not-rechecked`。⛔ 不抄 `delivered.finalChecks`、也不把旧读数混进来
         // ——旧 `ok:true` 行会被渲染成 ✅，那就是把「没重跑」说成「过了」。
         const deliveryChecks = meta?.demo === true ? [...rerunChecks] : (rerunChecks ?? [])
+        const deliveryChecksFinal = decisionState === true
+          ? [...deliveryChecks.filter((check) => !checkIsResidualAccepted(check)), residualRow]
+          : deliveryChecks
         const delivered = updateMeta(project, (state) => {
           state.status = 'delivered'
           state.finalApprovedAt = Date.now()
@@ -1131,13 +1283,26 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
           state.pendingStage = null
           state.pendingGate = null
           // 交付账读的就是这一份：本次重跑（演示书：显式 not-checked ＋ 旧读数）。
-          state.finalChecks = deliveryChecks
+          state.finalChecks = deliveryChecksFinal
           // 交付之后这份逐条去向已经「用过」——认可卡不再显示，
           // 留着它只会让下一轮（定点修改／回退）读到上一轮的条目。
           delete state.finalRedoItems
           delete state.finalRedoCheck
         })
         appendEvent(project, 'textbook/final-approve', { approved: true })
+        if (decisionState === true && residualAccept !== null) {
+          const period = checkingReadings(project, readMeta(project)).period
+          appendEvent(project, 'textbook/hint', {
+            text: `检查期第 ${period ?? '?'} 期：你选择收下这本书——${CHECKING_STOP_TITLE}，还有 ${residualAccept.openBefore} 条未清；`
+              + '这些记为「你选择接受这个风险」，不写成通过。',
+            checkingAccepted: {
+              period,
+              openBefore: residualAccept.openBefore,
+              at: residualAccept.at,
+              mode: 'residual',
+            },
+          })
+        }
         // 2026-10 走查修复那一轮③ · **交付面**：被跳过的每一步在交付那一刻**逐条可见**，
         // ⛔ 不许被折进「已通过」的计数。那一族的机器行由 `runQualityChecks` 出（`skipped`／
         // `not-applicable`），这里再落一条人读的账，让「交付完了、但哪几关没验」在流水账里也逐条点得到名。
@@ -1171,7 +1336,7 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
           })
         }
         appendEvent(project, 'textbook/delivery', {
-          checks: deliveryChecks,
+          checks: deliveryChecksFinal,
           note: `交付完成！点「下载《${delivered.name ?? ''}》.md」保存成品。`,
         })
         return accept({ project, delivered: true })
@@ -1185,12 +1350,23 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
       updateMeta(project, (state) => {
         state.status = 'running'
         state.pendingStage = null
+        state.pendingGate = null
         state.finalRedoNote = note
         // **新一轮驳回，上一轮的拆条与去向一律作废**——
         // 留着它们会让「这一轮交代了几条」读成上一轮的答案（同样的病只在账本里换个位置复发）。
         delete state.finalRedoItems
         delete state.finalRedoCheck
       })
+      // 人提意见后重新进入最后检查＝新开一期（燃料与指纹复位）。
+      openCheckingPeriod(project)
+      const reopened = readMeta(project)?.checkingState
+      if (reopened !== null && reopened !== undefined) {
+        appendEvent(project, 'textbook/hint', {
+          text: `检查期开第 ${reopened.period} 期：燃料重新发 ${reopened.fuel?.total ?? 3} 波，`
+            + '旧一期的停因与未清留在过程记录里；AI 会按你的意见修整本后重新做最后检查。',
+          checkingPeriodOpened: { period: reopened.period },
+        })
+      }
       appendEvent(project, 'textbook/final-approve', { approved: false, note })
       appendEvent(project, 'textbook/hint', { text: finalRejectedHint(meta) })
       handoffAndDrive(ctx, project, 'final')
@@ -1297,6 +1473,9 @@ export const actGates = familyOf('gates', async ({ ctx: ctx, action: action, ses
         delete meta.wakeToken
         meta.status = 'running'
       })
+      // 回退若把书带回了阶段 6（final 段），同样新开一期；回退到更早阶段时 `openCheckingPeriod`
+      // 自己按阶段 6 守卫空转。
+      openCheckingPeriod(project)
       void kick(ctx, project)
       return accept({ project, event })
     }

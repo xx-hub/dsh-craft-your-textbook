@@ -48,6 +48,7 @@ import {
   // （同盘 rename、EXDEV 才降级成复制＋删原路径）——删除点只住在那一个函数里。
   moveAcrossDevices,
 } from '../engine.js'
+import { ownUnavailableProjects, selectableProjects } from '../../project-list-view.js'
 import { familyOf, reject, accept } from '../action-runner.js'
 // 身份／入口／交付物的落点全部按签名——本文件不自己拼路径。
 import {
@@ -84,6 +85,8 @@ import { basename, dirname, join } from 'node:path'
 // AFK 那一格（`meta.afk`）的形状与**唯一写点**都住 `../afk.js`——
 // 建档时取它的初值，`book-set-afk` 走它的 {@link setAfk}。⛔ 本文件不手拼第二份 `meta.afk`。
 import { AFK_EVENT_SOURCE, afkCreateField, afkEventField, afkPresetProblems, afkPresetValuesOf, setAfk } from '../afk.js'
+// 选材轴（ADR-0070 决策 3）：站 2 确认后选材已锁定，预选写点也不许改它。
+import { selectionOf } from '../selection-axis.js'
 // **再开时那一站的驳回计数清零**（`ADR-0049` 决策 6 末句）——那个清零只有一处实现。
 import { AFK_STOP_SHAPE, afkReopenDrives, allSourcesFailed, onAfkReopened, stopAfk } from '../afk-stop.js'
 
@@ -182,7 +185,11 @@ export const actBooks = familyOf('books', async ({ ctx: ctx, action: action, ses
       if (cap !== null && cap.ok !== true) {
         return reject(400, `并发上限要是 1-${MAX_CONCURRENT_SUBAGENTS_CEILING} 之间的整数`)
       }
-      if (listProjects(sessionId).length > 0) {
+      // 「一会话一本书」把**本会话自己的失效桩**也算作已有一本：只数可用书会让旧书失效后
+      // 再建一本，旧书的失效信号从此永久消失。归属切分复用 `project-list-view.js` 那一份口径。
+      const held = listProjects(sessionId, { includeUnavailable: true })
+      if (selectableProjects({ projects: held }).length > 0
+        || ownUnavailableProjects({ projects: held }, sessionId).length > 0) {
         return reject(409, '这个会话已经有一本书了：先完成它、删除它，或者新建一个会话再开第二本')
       }
       const id = `book-${Date.now().toString(36)}`
@@ -191,7 +198,7 @@ export const actBooks = familyOf('books', async ({ ctx: ctx, action: action, ses
       const folderName = sanitizeFolderName(name.trim()) || id
       const dir = freeBookDir(workspace, folderName)
       mkdirSync(dir, { recursive: true })
-      registerProject(id, dir)
+      registerProject(id, dir, sessionId)
       try {
         // 入口文件只写不读（ADR-0056 决策 4 第 2 对）：新书落 `说明.md`，老书那份 `README.md` 一个字节都不动。
         writeFileSync(join(dir, README_FILE_NAME), bookReadmeText(name))
@@ -424,6 +431,10 @@ export const actBooks = familyOf('books', async ({ ctx: ctx, action: action, ses
         const values = afkPresetValuesOf(presetInput)
         if (values === null) {
           return reject(400, '预选要有三组取值：体裁／选材／路线')
+        }
+        // 站 2 确认后选材已锁定（ADR-0070 决策 3）：预选写点也不许把选材改掉。
+        if (meta.exploreConfirmed === true && values.selection !== selectionOf(meta)) {
+          return reject(409, '站 2 已确认：选材模式已锁定，预选不能再改它；要改请回站 2 重来（⛔ 这里不改已锁的选材）')
         }
         // 一处口径：形状 ＋ 存在性 ＋ route×selection 的支持矩阵都在 `afkPresetProblems`。
         const problems = afkPresetProblems(values)

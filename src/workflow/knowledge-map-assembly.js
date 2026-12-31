@@ -131,6 +131,34 @@ export function bookLevelProblems(bookLevel) {
 }
 
 /**
+ * 「图上最像的几条 title」——**只用于把 400 变可行动**，⛔ 不参与判据（不改变 pass／fail）。
+ *
+ * 相似度＝归一化之后共享的两字片段数（并列保持图上顺序）；一条都不像时返回空数组，
+ * 那时文案只给可回读位置。⛔ 不做同义／语义相似——语义归人（`docs/测试信任边界.md` 总纲）。
+ */
+function nearestTitlesOf(rawTitle, titles, limit = 3) {
+  const key = normalizeKnowledgePointTitle(rawTitle)
+  if (key === '') return []
+  const gramsOf = (text) => {
+    const chars = [...text]
+    const grams = new Set()
+    for (let i = 0; i < chars.length - 1; i += 1) grams.add(chars[i] + chars[i + 1])
+    return grams
+  }
+  const want = gramsOf(key)
+  if (want.size === 0) return []
+  const scored = []
+  for (const title of titles) {
+    const have = gramsOf(title)
+    let score = 0
+    for (const gram of want) if (have.has(gram)) score += 1
+    if (score > 0) scored.push({ title, score })
+  }
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, limit).map((row) => row.title)
+}
+
+/**
  * 「片」（`readerSlices`）的**形状闸**——**唯一出处**（生产交工那一跳与判据都调它；
  * ⛔ 不在别处另写一份「相似的量法」）。空数组＝站得住。
  *
@@ -192,7 +220,11 @@ export function readerSliceProblems(readerSlices, knowledgePoints) {
       }
       const key = normalizeKnowledgePointTitle(member)
       if (key === '' || !titles.has(key)) {
-        problems.push(`${label}的成员「${member}」按 title 归一化后对不上知识点图上的任何一条（成员按 title 引用；⛔ kp.id 不能当身份；这份图上有 ${titleCount} 个知识点 title）——把它改成图上那条知识点的 title`)
+        const nearest = nearestTitlesOf(member, [...titles])
+        const candidates = nearest.length === 0
+          ? '图上没有相近的 title'
+          : `图上最接近的几条：${nearest.map((title) => `「${title}」`).join('、')}`
+        problems.push(`${label}的成员「${member}」按 title 归一化后对不上知识点图上的任何一条（成员按 title 引用；⛔ kp.id 不能当身份；这份图上有 ${titleCount} 个知识点 title）——${candidates}；可回读 工作区/knowledge-map.json 的 knowledgePoints[].title 逐条核对，把它改成图上那条知识点的 title`)
       }
     })
   })

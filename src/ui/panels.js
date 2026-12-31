@@ -7,6 +7,9 @@
 
 import { createElement, useState } from "react";
 import { S } from "./styles.js";
+import { TOKENS } from "./tokens.js";
+import { Icon } from "./icons.js";
+import { CARD_META_STYLE, CARD_META_QUIET_STYLE } from "./event-cards.js";
 import { formatTime, humanDuration } from "./rules.js";
 // 问卷面板的三选一收卷人（闭集唯一出处＝探索确认契约；⛔ 不手抄名单）
 // 与下载地址要的书夹路径常量（发卷件的落点，⛔ 不在面板里手拼文件名）。
@@ -17,7 +20,9 @@ import { isNonEmptyText } from "../plain-text.js";
 import { phaseUi, goldDraftDisplayed } from "./view-rules.js";
 // 状态 → 人话只在**值出口**翻译一次；「轮到你该干什么」与
 // 「这本书被暂停了吗」两个判据也住在那里（本文件只取用，⛔ 不各判各的）。
-import { statusHuman, withPendingStage, turnOwnerOf, pausedNow } from "./view-rules.js";
+import { statusHuman, withPendingStage, turnOwnerOf, pausedNow, busySentence } from "./view-rules.js";
+// 站 2 确认后的只读选材行（ADR-0070 决策 8）：该屏与下游状态共用同一份只读文案。
+import { SelectionAxisStatusLine } from "./selection-axis-surface.js";
 // 清仓那一轮：这一族「AI 会／正在…」句子的两个取值（真书／演示书）。
 // 出口收在 `view-rules.js`（⛔ 本文件不拼第二份措辞），判据见 view-rules 那一节的注释。
 import {
@@ -90,17 +95,19 @@ const activityClaimUnsupported = (pendingStage, progressDetail) =>
 // `decisionOf(...).question`（契约一字未改），只是 `StatusStrip` 在「轮到你」态只印状态词。
 
 /**
- * 取色档 → 状态词前面那个图标。
+ * 取色档 → 状态条的图标与语义色槽（spec §3.5 规则 4）。
  *
  * 分工：**词归值出口、图标归渲染**——`statusHuman.word` 是裸词（别处要「一句话里的状态词」时
  * 也能直接取），图标只在这里按 `tone` 贴。`config`（待配置）与 `you`（轮到你）同色、只差图标 🔑／⚡。
+ * 颜色只走 `TOKENS.color.*` 语义槽，不再留一份宿主 alias 原文。
  */
-const STATUS_TONE_ICON = Object.freeze({
-	ok: "🎉",
-	error: "⚠️",
-	you: "⚡",
-	config: "🔑",
-	ai: "🤖",
+const STATUS_TONE = Object.freeze({
+	ok: Object.freeze({ icon: "check", surface: TOKENS.color.successSoft, border: TOKENS.color.success }),
+	error: Object.freeze({ icon: "warning", surface: TOKENS.color.errorSoft, border: TOKENS.color.error }),
+	you: Object.freeze({ icon: "zap", surface: TOKENS.color.warnSoft, border: TOKENS.color.warn }),
+	config: Object.freeze({ icon: "key", surface: TOKENS.color.warnSoft, border: TOKENS.color.warn }),
+	ai: Object.freeze({ icon: "bot", surface: TOKENS.color.accentSoft, border: TOKENS.color.accent }),
+	normal: Object.freeze({ icon: "", surface: "transparent", border: "transparent" }),
 });
 
 export function StatusStrip(props) {
@@ -141,7 +148,7 @@ export function StatusStrip(props) {
 	// 叙述整段搬上来（那一段与焦点区主卡里的 `ChaptersCard` / `StatusCard` 各出一次，白占一屏，
 	// 还让人以为「它卡在同一个地方又说了一遍」）。阶段名的唯一出处仍是 `deriveBookViewFacts`。
 	const tone = human.tone;
-	// 词与图标拼在这里（词归值出口、图标归渲染，见 `STATUS_TONE_ICON` 的说明）。
+	// 词与图标拼在这里（词归值出口、图标归渲染，见 `STATUS_TONE` 的说明）。
 	// 「轮到你」只印状态词（问句归卡头，⛔ 不再 `⚡ 轮到你 · <问句>`）；
 	// 其余各档的行文**逐字不变**（「我正在做」可能带壳递进来的阶段名，「已完成」带成品入口说明，
 	// 出错／待配置那两句「请看下面的提示」不是问句、卡头没有 ⇒ 照旧保留）。
@@ -154,39 +161,35 @@ export function StatusStrip(props) {
 	// （2026-10-30）起**所有**句内显示分隔符都按判据 1 改标点：
 	// running 走冒号，其余档走逗号（`test-wording-invariants.mjs` 的 11 格期望值同批钉着）。
 	const joiner = tone === "ai" ? "：" : "，";
-	const text = tone === "you"
-		? `${STATUS_TONE_ICON[tone]} ${human.word}`
-		: `${STATUS_TONE_ICON[tone]} ${human.word}${joiner}${busy && handedOver ? (metaLabel ?? "") : human.action}`;
-	const bg = {
-		ok: "var(--dsw-alias-state-success-tertiary)",
-		you: "var(--dsw-alias-state-warn-tertiary)",
-		config: "var(--dsw-alias-state-warn-tertiary)",
-		ai: "var(--dsw-alias-state-business-tertiary)",
-		error: "var(--dsw-alias-file-diff-deleted-bg)",
-		normal: "transparent",
-	}[tone];
-	const border = {
-		ok: "#1a7f37",
-		you: "#d4a72c",
-		config: "#d4a72c",
-		ai: "var(--dsw-alias-state-business-primary)",
-		error: "var(--dsw-alias-state-error-primary)",
-		normal: "transparent",
-	}[tone];
+	const toneStyle = STATUS_TONE[tone] ?? STATUS_TONE.normal;
+	const words = tone === "you"
+		? human.word
+		: tone === "ai"
+			? busySentence(busy && handedOver ? (metaLabel ?? "") : human.action)
+			: `${human.word}${joiner}${human.action}`;
+	const text = toneStyle.icon === ""
+		? words
+		: createElement(
+				"span",
+				{ style: { display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+				createElement(Icon, { name: toneStyle.icon }),
+				createElement("span", null, words),
+			);
 	return createElement(
 		"div",
 		{
 			style: {
-				borderRadius: "8px",
-				padding: "8px 12px",
-				margin: "0 0 10px",
-				fontSize: "13px",
-				background: bg,
-				border: `1px solid ${border}`,
-				fontWeight: 600,
+				borderRadius: TOKENS.radius[8],
+				padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px`,
+				margin: `0 0 ${TOKENS.space[10]}px`,
+				fontSize: TOKENS.type.body,
+				background: toneStyle.surface,
+				border: `1px solid ${toneStyle.border}`,
+				fontWeight: TOKENS.weight.semibold,
 			},
 		},
 		text,
+		createElement(SelectionAxisStatusLine, { meta }),
 	);
 }
 
@@ -213,13 +216,13 @@ export function IdentityTakeoverNote(props) {
 			style: {
 				display: "flex",
 				alignItems: "center",
-				gap: "8px",
-				margin: "0 0 10px",
-				padding: "8px 12px",
-				borderRadius: "8px",
-				fontSize: "13px",
-				background: "var(--dsw-alias-state-warn-tertiary)",
-				border: "1px solid #d4a72c",
+				gap: TOKENS.space[8],
+				margin: `0 0 ${TOKENS.space[10]}px`,
+				padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px`,
+				borderRadius: TOKENS.radius[8],
+				fontSize: TOKENS.type.body,
+				background: TOKENS.color.warnSoft,
+				border: `1px solid ${TOKENS.color.warn}`,
 			},
 		},
 		createElement("span", { style: { flex: 1 } }, text),
@@ -229,9 +232,11 @@ export function IdentityTakeoverNote(props) {
 				type: "button",
 				style: S.smallLink,
 				title: "关掉这条告知（只是不再显示，不会换回那本书）",
+				"aria-label": "关掉这条告知",
 				onClick: onClose,
+				"data-wb": "icon",
 			},
-			"✕",
+			createElement(Icon, { name: "x" }),
 		),
 	);
 }
@@ -260,7 +265,7 @@ export function ActivityLine(props) {
 	const runs = { count: 0, runningCount: 0, ...(subagents ?? {}) };
 	const aggText =
 		Number.isSafeInteger(runs.runningCount) && runs.runningCount > 0
-			? `🔎 ${runs.runningCount} 个小助手在跑`
+			? `有 ${runs.runningCount} 路 AI 在忙`
 			: "";
 	// 三态词（2026-09-20 用户拍板）：轮到你 / 我正在做 / 已完成。
 	// 「轮到谁」先看 humanTurn，再看状态与活性（2026-09-20 02 屏判读实测的矛盾：那个会话
@@ -286,16 +291,26 @@ export function ActivityLine(props) {
 	// 这一行闭嘴；两件事各归各的（当时的裁决原样保留，判据 `test-wording-invariants.mjs` 钉着）。
 	const paused = pausedNow(meta);
 	const owner = turnOwnerOf(withPendingStage(meta, pendingStage), null);
-	const idlePrefix = `⏱ ${humanDuration(stall?.idleMs)}没动静了 `;
+	const idlePrefix = `${humanDuration(stall?.idleMs)}没动静了 `;
 	const content =
 		humanTurn === true || paused || owner === null
 			? null
 			: // 已交付＝全书完成：此时既不是「轮到你」也不是「我正在做」（真 GUI 判读实测：
 				// 已交付的《工业大数据分析》活性行还写着「⚡ 轮到你」，同一屏却在大喊「🎉 书做好了」）。
 				owner === "done"
-				? "✅ 已完成"
+				? createElement(
+						"span",
+						{ style: { display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+						createElement(Icon, { name: "check" }),
+						"已完成",
+					)
 				: owner === "you"
-					? "⚡ 轮到你"
+					? createElement(
+							"span",
+							{ style: { display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+							createElement(Icon, { name: "zap" }),
+							"轮到你",
+						)
 					: stalled
 						? createElement(
 								"span",
@@ -309,7 +324,7 @@ export function ActivityLine(props) {
 									? createElement(
 											"span",
 											{ title: "它们还在写，等它们交回再判断要不要继续" },
-											`· 等 ${Math.max(runs.runningCount, 1)} 个小助手交回`,
+											`· 等 ${Math.max(runs.runningCount, 1)} 路 AI 交回`,
 										)
 									: createElement(
 											"button",
@@ -322,9 +337,11 @@ export function ActivityLine(props) {
 												// 没有活的主 AI 时还能退回推状态机这条路。
 												title:
 													"让 AI 从断点接着做完这一步（不重做已完成的部分；它没在跑时也能把它叫起来）",
-											},
-											"🔁 从断点继续",
-										),
+											"data-wb": "link",
+										},
+										createElement(Icon, { name: "refresh" }),
+										"从断点继续",
+									),
 							)
 						: null;
 	// 轮到用户、又没有子代理聚合 → 整行不出现（状态条已经说了「⚡ 轮到你」）。
@@ -333,20 +350,20 @@ export function ActivityLine(props) {
 		"div",
 		{
 			style: {
-				margin: "0 0 10px",
-				fontSize: "12px",
-				opacity: 0.85,
+				margin: `0 0 ${TOKENS.space[10]}px`,
+				...CARD_META_STYLE,
 				display: "flex",
 				alignItems: "center",
-				gap: "6px",
+				gap: TOKENS.space[6],
 				flexWrap: "wrap",
 			},
 		},
-		aggText !== ""
+				aggText !== ""
 			? createElement(
 					"span",
-					{ style: { fontWeight: 600, color: "#0969da" } },
-					aggText,
+					{ style: { fontWeight: TOKENS.weight.semibold, color: TOKENS.color.accent, display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+					createElement(Icon, { name: "search" }),
+					createElement("span", null, aggText),
 				)
 			: null,
 		content,
@@ -371,9 +388,9 @@ export function ActivityLine(props) {
  * 不是 blanket ban「不打断」）。
  */
 export const INTERRUPT_NOTE_TEXT =
-	"💡 已记下；不打断正在写的这一章，AI 当轮就叮嘱正在写它的小助手。";
+	"已记下；不打断正在写的这一章，AI 当轮就叮嘱正在写它的 AI。";
 export const INTERRUPT_NOTE_TEXT_BREAKS_CHAPTER =
-	"💡 已记下；这一章交给 AI 去改了，过目先收起来了——AI 改完会把这一章重新摊开给你过目。";
+	"已记下；这一章交给 AI 去改了，过目先收起来了——AI 改完会把这一章重新摊开给你过目。";
 
 /**
  * 谈判桌那两档措辞——与上面两档**并列**，不是它们的替身。
@@ -391,9 +408,9 @@ export const INTERRUPT_NOTE_TEXT_BREAKS_CHAPTER =
  * 「**什么时候会被读到、下一步点什么**」（常驻）。
  */
 export const GOLD_NOTE_DISPLAY_PERIOD =
-	"💡 记下了；这一轮检查不会读它，等检查收工再点【让 AI 照这些改】。";
+	"记下了；这一轮检查不会读它，等检查收工再点【让 AI 照这些改】。";
 export const GOLD_NOTE_AWAITING_SEAL =
-	"💡 记下了；点【让 AI 照这些改】，AI 才会照它改。";
+	"记下了；点【让 AI 照这些改】，AI 才会照它改。";
 
 /**
  * 这一次提交该弹哪一档提示条（纯函数，唯一出口）——当时。
@@ -446,16 +463,17 @@ export function InterruptNote(props) {
 				position: "sticky",
 				top: 0,
 				zIndex: 20,
-				margin: "0 0 10px",
-				padding: "8px 12px",
-				borderRadius: "8px",
-				fontSize: "13px",
-				background: "var(--dsw-alias-state-business-tertiary)",
-				border: "1px solid var(--dsw-alias-state-business-primary)",
-				boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+				margin: `0 0 ${TOKENS.space[10]}px`,
+				padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px`,
+				borderRadius: TOKENS.radius[8],
+				fontSize: TOKENS.type.body,
+				// 半透明 accentSoft 直接压在滚动内容上会透字；先铺不透明卡面再叠一层强调色。
+				background: `linear-gradient(${TOKENS.color.accentSoft}, ${TOKENS.color.accentSoft}), ${TOKENS.color.surface.card}`,
+				border: `1px solid ${TOKENS.color.accent}`,
+				boxShadow: `0 ${TOKENS.space[2]}px ${TOKENS.space[8]}px ${TOKENS.color.scrim}`,
 				display: "flex",
 				alignItems: "center",
-				gap: "8px",
+				gap: TOKENS.space[8],
 			},
 		},
 		createElement(
@@ -465,8 +483,14 @@ export function InterruptNote(props) {
 		),
 		createElement(
 			"button",
-			{ style: S.smallLink, onClick: props.onClose },
-			"✕",
+			{
+				style: S.smallLink,
+				onClick: props.onClose,
+				"aria-label": "关掉这条提示",
+				title: "关掉这条提示",
+				"data-wb": "icon",
+			},
+			createElement(Icon, { name: "x" }),
 		),
 	);
 }
@@ -485,16 +509,17 @@ const AUTO_FOLLOW_BANNER_STYLE = {
 	position: "sticky",
 	top: 0,
 	zIndex: 20,
-	margin: "0 0 10px",
-	padding: "8px 12px",
-	borderRadius: "8px",
-	fontSize: "13px",
-	background: "var(--dsw-alias-state-business-tertiary)",
-	border: "1px solid var(--dsw-alias-state-business-primary)",
-	boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+	margin: `0 0 ${TOKENS.space[10]}px`,
+	padding: `${TOKENS.space[8]}px ${TOKENS.space[12]}px`,
+	borderRadius: TOKENS.radius[8],
+	fontSize: TOKENS.type.body,
+	// 同 InterruptNote：粘性浮现条要挡住下面是滚动的内容，故用不透明底＋accentSoft 叠加。
+	background: `linear-gradient(${TOKENS.color.accentSoft}, ${TOKENS.color.accentSoft}), ${TOKENS.color.surface.card}`,
+	border: `1px solid ${TOKENS.color.accent}`,
+	boxShadow: `0 ${TOKENS.space[2]}px ${TOKENS.space[8]}px ${TOKENS.color.scrim}`,
 	display: "flex",
 	alignItems: "center",
-	gap: "8px",
+	gap: TOKENS.space[8],
 	animation: "dsh-auto-follow-in 250ms ease-out",
 };
 
@@ -507,12 +532,18 @@ export function AutoFollowAwaitNote(props) {
 		createElement(
 			"span",
 			{ style: { flex: 1 } },
-			"⚡ 轮到你，已切回现在",
+			"轮到你，已切回现在",
 		),
 		createElement(
 			"button",
-			{ style: S.smallLink, onClick: props.onClose },
-			"✕",
+			{
+				style: S.smallLink,
+				onClick: props.onClose,
+				"aria-label": "关掉这条横幅",
+				title: "关掉这条横幅",
+				"data-wb": "icon",
+			},
+			createElement(Icon, { name: "x" }),
 		),
 	);
 }
@@ -527,9 +558,11 @@ export function AutoFollowProgressNote(props) {
 			"data-auto-follow": "1",
 			style: { ...AUTO_FOLLOW_BANNER_STYLE, cursor: "pointer" },
 			onClick: props.onJump,
+			"data-selected": undefined,
+			"data-wb": "card",
 		},
 		createElement("style", null, AUTO_FOLLOW_KEYFRAMES),
-		createElement("span", { style: { flex: 1 } }, "▶ 我正在做，点此跳过去"),
+		createElement("span", { style: { flex: 1 } }, "AI 正在做，点此跳过去"),
 		createElement(
 			"button",
 			{
@@ -538,8 +571,11 @@ export function AutoFollowProgressNote(props) {
 					e.stopPropagation();
 					onDismiss();
 				},
+				"aria-label": "关掉这条横幅",
+				title: "关掉这条横幅",
+				"data-wb": "icon",
 			},
-			"✕",
+			createElement(Icon, { name: "x" }),
 		),
 	);
 }
@@ -561,16 +597,16 @@ export function TopBar(props) {
 			style: {
 				display: "flex",
 				alignItems: "center",
-				gap: "8px",
-				padding: "6px 8px",
-				borderBottom: "1px solid var(--dsw-alias-border-l2)",
+				gap: TOKENS.space[8],
+				padding: `${TOKENS.space[6]}px ${TOKENS.space[8]}px`,
+				borderBottom: `1px solid ${TOKENS.color.border.hairline}`,
 				flexWrap: "wrap",
 			},
 		},
 		createElement("strong", null, `《${meta?.name ?? ""}》`),
 		createElement(
 			"span",
-			{ style: { fontSize: "12px", opacity: 0.75 } },
+			{ style: { ...CARD_META_QUIET_STYLE } },
 			`一起做到：${phaseUi(meta?.phase)}`,
 		),
 		createElement("span", { style: { flex: 1 } }),
@@ -583,8 +619,9 @@ export function TopBar(props) {
 						// 这一句对演示书是假话（章正文是固定内容，
 						// ⛔ 没有「写每一章都照着办」这回事）⇒ 两取值，出口在 view-rules。
 						title: styleNotesPanelTitle(meta),
+						"data-wb": "link",
 					},
-					`🎨 风格线(${styleCount})`,
+					`风格线(${styleCount})`,
 				)
 			: null,
 		pendingCount > 0
@@ -597,8 +634,9 @@ export function TopBar(props) {
 						// 那句时机承诺是假话（当轮就转达）。且这颗键**所有相位都在**，而「不打断」只在
 						// 铺章途中成立 ⇒ 这里只留两态事实，不说「不打断」。
 						title: "留言：有 AI 在跑时当轮转达，没有 AI 在跑时等到下一站",
+						"data-wb": "link",
 					},
-					`📮 留言(${pendingCount})`,
+					`留言(${pendingCount})`,
 				)
 			: null,
 		meta?.pause != null
@@ -612,10 +650,11 @@ export function TopBar(props) {
 						"span",
 						{
 							key: "paused-indicator",
-							style: { fontSize: "12px", opacity: 0.75 },
+							style: { ...CARD_META_QUIET_STYLE, display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] },
 							title: "这本书现在是暂停的",
 						},
-						"⏸ 已暂停",
+						createElement(Icon, { name: "pause" }),
+						"已暂停",
 					),
 					// **动作归动作**：独立的「▶ 继续」，独占自己的热区；文案只说动作、不说状态
 					// （spec §3 热区表：改法＝一颗显式按钮「▶ 继续」）。
@@ -623,11 +662,13 @@ export function TopBar(props) {
 						"button",
 						{
 							key: "resume-button",
-							style: { ...S.smallLink, color: "#1a7f37" },
+							style: { ...S.smallLink, color: TOKENS.color.success },
 							onClick: resume,
 							title: "继续从断点接着写",
+							"data-wb": "link",
 						},
-						"▶ 继续",
+						createElement(Icon, { name: "play" }),
+						"继续",
 					),
 				]
 			: createElement(
@@ -636,8 +677,10 @@ export function TopBar(props) {
 						style: S.smallLink,
 						onClick: pause,
 						title: "暂停：这次先停下手里的活，听我的",
+						"data-wb": "link",
 					},
-					"⏸ 暂停",
+					createElement(Icon, { name: "pause" }),
+					"暂停",
 				),
 	);
 }
@@ -654,8 +697,7 @@ export function StylePanel(props) {
 		{
 			style: {
 				...S.card,
-				borderColor: "var(--dsw-alias-state-business-primary)",
-				marginTop: "8px",
+				marginTop: TOKENS.space[8],
 			},
 		},
 		createElement(
@@ -665,24 +707,25 @@ export function StylePanel(props) {
 					display: "flex",
 					justifyContent: "space-between",
 					alignItems: "center",
-					gap: "8px",
+					gap: TOKENS.space[8],
 				},
 			},
 			createElement(
 				"strong",
-				{ style: { fontSize: "13px" } },
+				{ style: { fontSize: TOKENS.type.body } },
 				`${styleLinePanelHeading(meta, list.length)}`,
 			),
 			createElement(
 				"button",
-				{ style: S.smallLink, onClick: onClose },
-				"✕ 收起",
+				{ style: S.smallLink, onClick: onClose, "data-wb": "link" },
+				createElement(Icon, { name: "x" }),
+				"收起",
 			),
 		),
 		list.length === 0
 			? createElement(
 					"p",
-					{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.7 } },
+					{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 					"还没有风格意见。",
 				)
 			: list.map((note, index) =>
@@ -690,18 +733,18 @@ export function StylePanel(props) {
 						"div",
 						{
 							key: note.id,
-							style: { margin: "6px 0", fontSize: "13px", lineHeight: 1.55 },
+							style: { margin: `${TOKENS.space[6]}px 0`, fontSize: TOKENS.type.body, lineHeight: TOKENS.leading.normal },
 						},
 						createElement(
 							"span",
-							{ style: { fontWeight: 600 } },
+							{ style: { fontWeight: TOKENS.weight.semibold } },
 							`#${index + 1}`,
 						),
 						` ${note.text ?? ""}`,
 						note.note != null && note.note !== ""
 							? createElement(
 									"span",
-									{ style: { opacity: 0.6, fontSize: "12px" } },
+									{ style: { ...CARD_META_QUIET_STYLE } },
 									`（${note.note}）`,
 								)
 							: null,
@@ -709,7 +752,7 @@ export function StylePanel(props) {
 				),
 		createElement(
 			"p",
-			{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.7 } },
+			{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			styleLinePanelHint(meta),
 		),
 	);
@@ -720,7 +763,7 @@ export function IntervenePanel(props) {
 	const list = items ?? [];
 	return createElement(
 		"div",
-		{ style: { ...S.card, borderColor: "#e3b341", marginTop: "8px" } },
+		{ style: { ...S.card, marginTop: TOKENS.space[8] } },
 		createElement(
 			"div",
 			{
@@ -728,24 +771,25 @@ export function IntervenePanel(props) {
 					display: "flex",
 					justifyContent: "space-between",
 					alignItems: "center",
-					gap: "8px",
+					gap: TOKENS.space[8],
 				},
 			},
 			createElement(
 				"strong",
-				{ style: { fontSize: "13px" } },
-				`📮 你的留言（${list.length} 条待处理）`,
+				{ style: { fontSize: TOKENS.type.body } },
+				`你的留言（${list.length} 条待处理）`,
 			),
 			createElement(
 				"button",
-				{ style: S.smallLink, onClick: onClose },
-				"✕ 收起",
+				{ style: S.smallLink, onClick: onClose, "data-wb": "link" },
+				createElement(Icon, { name: "x" }),
+				"收起",
 			),
 		),
 		list.length === 0
 			? createElement(
 					"p",
-					{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.7 } },
+					{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 					"没有待处理的留言。",
 				)
 			: list.map((item) =>
@@ -753,22 +797,18 @@ export function IntervenePanel(props) {
 						"div",
 						{
 							key: item.id,
-							style: { margin: "6px 0", fontSize: "13px", lineHeight: 1.55 },
+							style: { margin: `${TOKENS.space[6]}px 0`, fontSize: TOKENS.type.body, lineHeight: TOKENS.leading.normal },
 						},
 						createElement(
 							"span",
-							{ style: { opacity: 0.6, fontSize: "12px" } },
+							{ style: { ...CARD_META_QUIET_STYLE } },
 							formatTime(item.at),
 						),
 						item.target != null && item.target !== ""
 							? createElement(
 									"span",
 									{
-										style: {
-											opacity: 0.7,
-											fontSize: "12px",
-											marginLeft: "6px",
-										},
+										style: { ...CARD_META_QUIET_STYLE, marginLeft: TOKENS.space[6] },
 									},
 									`（${item.target}）`,
 								)
@@ -778,7 +818,7 @@ export function IntervenePanel(props) {
 				),
 		createElement(
 			"p",
-			{ style: { margin: "6px 0 0", fontSize: "12px", opacity: 0.7 } },
+			{ style: { margin: `${TOKENS.space[6]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			// 2026-10-06 裁决「甲」：原句「…到下个停靠点处理（不打断它正在写的章）」
 			// 是一句**与机器行为相反的承诺**——实测主 AI **当轮**就把意见转达给了正在写的那一章
 			//（`resources/references/audit-and-testing.md` §11.2 的硬触发，那是仓里早写下的规则）。
@@ -802,8 +842,7 @@ export function PatternPanel(props) {
 		{
 			style: {
 				...S.card,
-				borderColor: "var(--dsw-alias-state-business-primary)",
-				marginTop: "8px",
+				marginTop: TOKENS.space[8],
 			},
 		},
 		createElement(
@@ -813,28 +852,28 @@ export function PatternPanel(props) {
 					display: "flex",
 					justifyContent: "space-between",
 					alignItems: "center",
-					gap: "8px",
+					gap: TOKENS.space[8],
 				},
 			},
 			createElement(
 				"strong",
-				{ style: { fontSize: "13px" } },
-				"🧩 自定义模式库",
+				{ style: { fontSize: TOKENS.type.body } },
+				"自定义模式库",
 			),
 			createElement(
 				"button",
-				{ style: S.smallLink, onClick: onClose },
-				"✕ 收起",
+				{ style: S.smallLink, onClick: onClose, "data-wb": "link" },
+				createElement(Icon, { name: "x" }),
+				"收起",
 			),
 		),
 		createElement(
 			"p",
 			{
 				style: {
-					margin: "6px 0",
-					fontSize: "12px",
-					opacity: 0.75,
-					lineHeight: 1.6,
+					margin: `${TOKENS.space[6]}px 0`,
+					...CARD_META_QUIET_STYLE,
+					lineHeight: TOKENS.leading.reading,
 				},
 			},
 			patternPasteHint(meta),
@@ -845,26 +884,29 @@ export function PatternPanel(props) {
 				"例：每个知识点先给一个生活中的真实场景引出概念，再配一道由浅入深的例题，最后放一道易错判断题……",
 			value: text,
 			onChange: (e) => setText(e.target.value),
+			"aria-invalid": undefined,
+			"data-wb": "input",
 		}),
 		createElement(
 			"div",
-			{ style: { display: "flex", alignItems: "center", gap: "10px" } },
+			{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10] } },
 			createElement(
 				"button",
 				{
-					style: S.disabled(S.bigBtn(true), busy || text.trim() === ""),
+					style: S.bigBtn(true),
 					disabled: busy || text.trim() === "",
 					onClick: () => {
 						onAnalyze(text.trim());
 						setText("");
 					},
+					"data-wb": "btn-primary",
 				},
-				"🤖 让 AI 分析并加入模式库",
+				"让 AI 分析并加入模式库",
 			),
 			busy
 				? createElement(
 						"span",
-						{ style: { fontSize: "12px", opacity: 0.7 } },
+						{ style: { ...CARD_META_QUIET_STYLE } },
 						"AI 分析中…",
 					)
 				: null,
@@ -874,30 +916,31 @@ export function PatternPanel(props) {
 					"div",
 					{
 						style: {
-							marginTop: "8px",
-							padding: "8px 10px",
-							borderRadius: "8px",
-							background: "var(--dsw-alias-state-success-tertiary)",
-							fontSize: "12px",
-							lineHeight: 1.6,
+							marginTop: TOKENS.space[8],
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+							borderRadius: TOKENS.radius[8],
+							background: TOKENS.color.successSoft,
+							fontSize: TOKENS.type.meta,
+							lineHeight: TOKENS.leading.reading,
 						},
 					},
 					createElement(
 						"strong",
 						null,
-						`✅ 已加入模式库：${result.name ?? ""}`,
+						createElement(Icon, { name: "check" }),
+						`已加入模式库：${result.name ?? ""}`,
 					),
 					result.problem != null && result.problem !== ""
 						? createElement(
 								"p",
-								{ style: { margin: "4px 0 0" } },
+								{ style: { margin: `${TOKENS.space[4]}px 0 0` } },
 								`解决：${result.problem}`,
 							)
 						: null,
 					result.blocks != null && result.blocks !== ""
 						? createElement(
 								"p",
-								{ style: { margin: "2px 0 0" } },
+								{ style: { margin: `${TOKENS.space[2]}px 0 0` } },
 								`落地：${result.blocks}`,
 							)
 						: null,
@@ -905,7 +948,7 @@ export function PatternPanel(props) {
 			: null,
 		createElement(
 			"p",
-			{ style: { margin: "8px 0 4px", fontSize: "12px", opacity: 0.7 } },
+			{ style: { margin: `${TOKENS.space[8]}px 0 ${TOKENS.space[4]}px`, ...CARD_META_QUIET_STYLE } },
 			list.length === 0
 				? "这本书还没有自定义模式。"
 				: `已在这本书的模式库里（${list.length} 张）：`,
@@ -915,7 +958,7 @@ export function PatternPanel(props) {
 				"div",
 				{
 					key: p.file ?? index,
-					style: { margin: "3px 0", fontSize: "12px", lineHeight: 1.5 },
+					style: { margin: `${TOKENS.space[2]}px 0`, ...CARD_META_STYLE, lineHeight: TOKENS.leading.normal },
 				},
 				`· ${p.title ?? p.name ?? ""}${p.problem != null && p.problem !== "" ? ` — ${p.problem}` : ""}`,
 			),
@@ -1017,6 +1060,9 @@ export function ReaderQuestionnairePanel(props) {
 	// 互斥三态：**回卷态优先**（从已收卷态点「再粘一份」要能回到表单），其次已收卷，最后发卷。
 	const showBack = pasting === true;
 	const showReceipt = done && showBack === false;
+	// 层级（spec §3.5 规则 2）：同一时刻只留一颗实心主推进键——
+	// 发卷态是「生成问卷」，回卷态是「收下这份回卷」，已收卷态是「去看知识点图接着划」。
+	const issuePrimary = !showBack && !showReceipt;
 	const busyAll = busy === true || submitting === true;
 	// 下载地址只给「发过卷」或「已有回卷」两档（发卷前那颗键不出现——文件还不存在）。
 	const downloadRel = issued !== null && issued !== undefined ? issued : READER_QUESTIONNAIRE_ISSUED_REL;
@@ -1045,8 +1091,7 @@ export function ReaderQuestionnairePanel(props) {
 		{
 			style: {
 				...S.card,
-				borderColor: "var(--dsw-alias-state-business-primary)",
-				marginTop: "8px",
+				marginTop: TOKENS.space[8],
 			},
 		},
 		createElement(
@@ -1056,66 +1101,85 @@ export function ReaderQuestionnairePanel(props) {
 					display: "flex",
 					justifyContent: "space-between",
 					alignItems: "center",
-					gap: "8px",
+					gap: TOKENS.space[8],
 				},
 			},
-			createElement("strong", { style: { fontSize: "13px" } }, "🧑‍🎓 读者情况问卷"),
-			createElement("button", { style: S.smallLink, onClick: onClose }, "✕ 收起"),
+			createElement("strong", { style: { fontSize: TOKENS.type.body } }, "读者情况问卷"),
+			createElement(
+				"button",
+				{ style: S.smallLink, onClick: onClose, "data-wb": "link" },
+				createElement(Icon, { name: "x" }),
+				"收起",
+			),
 		),
 		createElement(
 			"p",
-			{ style: { margin: "6px 0", fontSize: "12px", opacity: 0.75, lineHeight: 1.6 } },
+			{ style: { margin: `${TOKENS.space[6]}px 0`, ...CARD_META_QUIET_STYLE, lineHeight: TOKENS.leading.reading } },
 			"给收卷人的是一份 .md（电子填，只此一条路）：下载下来、把该勾的勾上、要说的写在题下，"
 				+ "再全选复制粘回下面这个框——多长都行，跑题、只答一半也可以。",
 		),
 		// ── 发卷键（三态常显；下载只在发过卷/已有回卷时出现）──────────────────────────
 		createElement(
 			"div",
-			{ style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
-			createElement(
-				"button",
-				{
-					style: S.disabled(S.bigBtn(true), busyAll),
-					disabled: busyAll,
-					onClick: () => onIssue(),
-				},
-				"📄 生成问卷",
-			),
+			{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10], flexWrap: "wrap" } },
+			issuePrimary
+				? createElement(
+						"button",
+						{
+							style: S.bigBtn(true),
+							disabled: busyAll,
+							onClick: () => onIssue(),
+						"data-wb": "btn-primary",
+					},
+					"生成问卷",
+				)
+				: createElement(
+						"button",
+						{
+							style: S.ghostBtn(false),
+							disabled: busyAll,
+							onClick: () => onIssue(),
+						"data-wb": "btn-secondary",
+					},
+					"生成问卷",
+				),
 			downloadHrefValue !== null
 				? createElement(
 						"a",
 						{
 							href: downloadHrefValue,
-							style: { fontSize: "12px" },
+							style: { fontSize: TOKENS.type.meta, color: TOKENS.color.accent },
 							download: "",
-						},
-						"⬇️ 下载问卷（.md）",
-					)
+						"data-wb": "link",
+					},
+					"下载问卷（.md）",
+				)
 				: null,
 		),
 		// ── 已收卷：回执（谁填的＋时间，盘上事实优先）＋ 主路径 ＋ 再粘一份 ────────────
 		showReceipt
 			? createElement(
 					"div",
-					{ style: { margin: "10px 0 0" } },
+					{ style: { margin: `${TOKENS.space[10]}px 0 0` } },
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "12px", lineHeight: 1.6 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE, lineHeight: TOKENS.leading.reading } },
 						// ⚠️ 整句放进**同一个文本节点**：屏幕上的人读、屏外的判据（`expectText`）都按连续文案认，
 						// 拆成 `strong` ＋ 兄弟文本会让「已收下……（老师」跨节点、读起来像两句话。
 						createElement(
 							"strong",
 							null,
-							`✅ 已收下，存进这本书的目录里了${receiptAnswerer === null ? "" : `（${receiptAnswerer}${receiptClock === null ? "" : `，${receiptClock}`}）`}`,
+							createElement(Icon, { name: "check" }),
+							`已收下，存进这本书的目录里了${receiptAnswerer === null ? "" : `（${receiptAnswerer}${receiptClock === null ? "" : `，${receiptClock}`}）`}`,
 						),
 					),
 					createElement(
 						"div",
-						{ style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+						{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10], flexWrap: "wrap" } },
 						createElement(
 							"button",
-							{ style: S.smallLink, onClick: () => onGoToGraph() },
-							"🧭 去看知识点图接着划",
+							{ style: S.bigBtn(true), onClick: () => onGoToGraph(), "data-wb": "btn-primary" },
+							"去看知识点图接着划",
 						),
 						createElement(
 							"button",
@@ -1126,6 +1190,7 @@ export function ReaderQuestionnairePanel(props) {
 									setText("");
 									setChosenAnswerer(null);
 								},
+								"data-wb": "link",
 							},
 							"再粘一份",
 						),
@@ -1136,22 +1201,24 @@ export function ReaderQuestionnairePanel(props) {
 		showBack
 			? createElement(
 						"div",
-						{ style: { margin: "10px 0 0" } },
+						{ style: { margin: `${TOKENS.space[10]}px 0 0` } },
 						// ⚠️ **无长度上限**：不写 `maxLength`（见上面那条注释）。
 						createElement("textarea", {
 							style: { ...S.textarea, minHeight: "160px" },
 							placeholder: "把收卷人填好的整段文字粘到这里（多长都行，不用管格式）",
 							value: text,
 							onChange: (e) => setText(e.target.value),
+							"aria-invalid": undefined,
+							"data-wb": "input",
 						}),
 						createElement(
 							"p",
-							{ style: { margin: "10px 0 6px", fontSize: "12px", fontWeight: 600 } },
+							{ style: { margin: `${TOKENS.space[10]}px 0 ${TOKENS.space[6]}px`, ...CARD_META_STYLE, fontWeight: TOKENS.weight.semibold } },
 							"这份是谁填的？",
 						),
 						createElement(
 							"div",
-							{ style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+							{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[8], flexWrap: "wrap" } },
 							// ⚠️ 三选一用**键**而不是 radio：面板的驱动面（画廊 `ui.drive` 的 click）只认
 							// `<button>`，radio 会让「回卷 → 选人 → 收下」那条链在画廊/走查里造不出来。
 							// 「必选、无系统默认」由 `chosenAnswerer === null` 现算（⛔ 不预选任何一档）。
@@ -1161,19 +1228,21 @@ export function ReaderQuestionnairePanel(props) {
 									{
 										key: one,
 										style: {
-											fontSize: "12px",
-											padding: "2px 10px",
-											borderRadius: "6px",
+											fontSize: TOKENS.type.meta,
+											padding: `${TOKENS.space[2]}px ${TOKENS.space[10]}px`,
+											borderRadius: TOKENS.radius[8],
 											cursor: "pointer",
 											border: chosenAnswerer === one
-												? "1px solid var(--dsw-alias-state-business-primary)"
-												: "1px solid var(--dsw-alias-border-l2)",
+												? `1px solid ${TOKENS.color.accent}`
+												: `1px solid ${TOKENS.color.border.control}`,
 											background: chosenAnswerer === one
-												? "var(--dsw-alias-state-business-tertiary)"
+												? TOKENS.color.accentSoft
 												: "transparent",
 										},
 										"aria-pressed": chosenAnswerer === one,
 										onClick: () => setChosenAnswerer(one),
+										"data-selected": chosenAnswerer === one ? "1" : undefined,
+										"data-wb": "seg",
 									},
 									one,
 								),
@@ -1181,24 +1250,25 @@ export function ReaderQuestionnairePanel(props) {
 						),
 						createElement(
 							"p",
-							{ style: { margin: "6px 0", fontSize: "12px", opacity: 0.7, lineHeight: 1.6 } },
+							{ style: { margin: `${TOKENS.space[6]}px 0`, ...CARD_META_QUIET_STYLE, lineHeight: TOKENS.leading.reading } },
 							READER_QUESTIONNAIRE_STRATEGY_NOTE,
 						),
 						createElement(
 							"div",
-							{ style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+							{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10], flexWrap: "wrap" } },
 							createElement(
 								"button",
 								{
-									style: S.disabled(S.bigBtn(true), !canSubmit),
+									style: S.bigBtn(true),
 									disabled: !canSubmit,
 									onClick: () => {
 										void submitReturn();
 									},
-								},
-								"📥 收下这份回卷",
-							),
-							busyAll ? createElement("span", { style: { fontSize: "12px", opacity: 0.7 } }, "处理中…") : null,
+								"data-wb": "btn-primary",
+							},
+							"收下这份回卷",
+						),
+							busyAll ? createElement("span", { style: { ...CARD_META_QUIET_STYLE } }, "处理中…") : null,
 						),
 					)
 				: // ── 发卷态本态：只多一颗「粘一份回卷」的入口（⛔ 不在这里选收卷人）──────
@@ -1207,7 +1277,7 @@ export function ReaderQuestionnairePanel(props) {
 						? null
 						: createElement(
 						"div",
-						{ style: { margin: "10px 0 0" } },
+						{ style: { margin: `${TOKENS.space[10]}px 0 0` } },
 						createElement(
 							"button",
 							{
@@ -1217,15 +1287,15 @@ export function ReaderQuestionnairePanel(props) {
 									setText("");
 									setChosenAnswerer(null);
 								},
-							},
-							"📥 粘一份回卷",
-						),
+							"data-wb": "link",
+						},
+						"粘一份回卷",
+					),
 					),
 		createElement(
 			"p",
-			{ style: { margin: "8px 0 0", fontSize: "12px", opacity: 0.7 } },
+			{ style: { margin: `${TOKENS.space[8]}px 0 0`, ...CARD_META_QUIET_STYLE } },
 			READER_QUESTIONNAIRE_FOOT_NOTE,
 		),
 	);
 }
-

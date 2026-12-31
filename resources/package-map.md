@@ -27,6 +27,7 @@
 - `resources/references/subagent-prompts/novel-audit-prompt.md`：什么时候该读：审计三档派单时随选中体裁内联或指路｜产出：machine
 - `resources/references/subagent-prompts/alignment-prompt.md`：什么时候该读：全部精读分片落盘之后再派对齐小助手时按它填｜产出：machine
 - `resources/references/subagent-prompts/graph-review-prompt.md`：什么时候该读：派图审校小助手时按它填｜产出：machine
+- `resources/references/subagent-prompts/excerpt-pick-prompt.md`：什么时候该读：站 2 选文海拾贝后按它派判簇小助手（含 AFK 自动路）｜产出：machine
 - `resources/references/subagent-prompts/questionnaire-author-prompt.md`：什么时候该读：探查交工之后、发卷之前派写卷小助手时按它填｜产出：machine
 - `resources/references/subagent-prompts/questionnaire-analyze-prompt.md`：什么时候该读：问卷回卷件落盘之后派读卷小助手时按它填｜产出：machine
 - `resources/references/subagent-prompts/style-sample-prompt.md`：什么时候该读：站 5 拍板卡选好卡、要拼样式样例时按它填｜产出：machine

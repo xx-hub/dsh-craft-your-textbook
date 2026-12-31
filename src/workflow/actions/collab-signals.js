@@ -68,6 +68,8 @@ import { FORM_DIR_REL, FORM_VALUES_CELL, isFormAssetSlug } from '../../form-asse
 // 刻意不上导出面——那会碰 `test-gate-write-points.mjs` 的源码扫描面）。
 import { readDecisionValues } from '../decisions.js'
 import { decisionApproved, readStationDecision } from '../decision-record.js'
+// 写章途中中断通道：风格线新增／收回写点之后的 PEP 与投递推进（engine 域叶子模块）。
+import { recordStyleNoteSignal, advanceMidrun } from '../midrun-channel.js'
 
 
 // `countRunningSubagents` 已**搬进 `../engine.js`**（暂停与
@@ -285,6 +287,14 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       updateMeta(project, (meta) => { meta.styleNotes = [...(meta.styleNotes ?? []), styleNote] })
       updateStyleLineMirror(project)
       appendEvent(project, 'textbook/style-note', { styleNote })
+      // 风格线写点 PEP（落账之后、暂停交接之前）：生成 durable signal 并推进投递。
+      // 通道是内务，坏了不许把记风格线本身打回去。
+      try {
+        recordStyleNoteSignal(project, { kind: 'style-note', styleNoteId: styleNote.id, text: styleNote.text })
+      } catch { /* 通道内务不影响原有风格线路径 */ }
+      try {
+        await advanceMidrun(ctx, project)
+      } catch { /* 通道内务不影响原有风格线路径 */ }
       // 写意见 ⇒ 自动暂停（关着 AFK 的书是纯 no-op）。停手交接（数在跑／kill／叫醒主笔）
       // 要宿主能力与本书会话 ⇒ 由调用点递进去（`afk-stop.js` 不 import 宿主）。
       const pausedByNote = await pauseAfkOnUserVoice(project, { source: 'style-note', ctx, sessionId })
@@ -302,6 +312,13 @@ export const actCollabSignals = familyOf('collab-signals', async ({ ctx: ctx, ac
       if (target === undefined) { return reject(404, '没有这条风格意见') }
       updateStyleLineMirror(project)
       appendEvent(project, 'textbook/style-note', { styleNote: target, revoked: true })
+      // 收回走同一 PEP：独立 kind 与幂等键，正文明确「从现在起不再按这条写」。
+      try {
+        recordStyleNoteSignal(project, { kind: 'style-note-revoke', styleNoteId: target.id, text: target.text })
+      } catch { /* 通道内务不影响原有收回路径 */ }
+      try {
+        await advanceMidrun(ctx, project)
+      } catch { /* 通道内务不影响原有收回路径 */ }
       return accept({ project, styleNote: target })
     }
     case 'intervene': {

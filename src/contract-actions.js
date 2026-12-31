@@ -119,7 +119,7 @@ const ACTION_DEFINITIONS = [
 	['deep-undo', 'deep-modify', 'session-book', 'callable', true, 'deep-undo', null],
 	['style-note', 'collab-signals', 'session-book', null, true, 'style-note', null],
 	['style-note-revoke', 'collab-signals', 'session-book', null, true, 'style-note-revoke', null],
-	['intervene', 'collab-signals', 'session-book', null, true, 'intervene', null],
+	['intervene', 'collab-signals', 'session-book', 'callable', true, 'intervene', null],
 	['intervene-done', 'collab-signals', 'session-book', null, true, 'intervene-done', null],
 	// 那一轮（`D1` 决定 4）：`waive-revoke` 翻成**工作台可调用**——
 	// 站 7 那张章节安排卡上每一条章级豁免旁边多了一颗「↩ 收回」小键（调用点
@@ -127,7 +127,8 @@ const ACTION_DEFINITIONS = [
 	// 豁免记录自己的主键）。先例两条：`gold-opinion-revoke`／`review-revoke` 都在这条线上。
 	// ⚠️ **`waive` 本身不翻**（下一行仍是 `null`）：建豁免继续留在对话里（主笔 AI 发），卡上只负责
 	// 「看得见 ＋ 撤得掉」——翻了 `waive` 就是「完整勾选器」，`D1` 边界里已明确否掉。
-	// 代价：工作台可调用 36（那四处手抄的冻结口径一起动，见 `test-contract-action-catalog.mjs`）。
+	// 代价：工作台可调用 37（把 `intervene` 从 `null` 翻成 `'callable'` 再 +1；
+	// 那四处手抄的冻结口径一起动，见 `test-contract-action-catalog.mjs`）。
 	['waive', 'collab-signals', 'session-book', null, true, 'waive', null],
 	['waive-revoke', 'collab-signals', 'session-book', 'callable', true, 'waive-revoke', null],
 	['pause', 'collab-signals', 'session-book', 'callable', true, 'pause', null],

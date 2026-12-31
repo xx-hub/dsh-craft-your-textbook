@@ -60,6 +60,11 @@
 
 // 通用对象判据从零依赖叶子取（同形不同名的抄件已清）。
 import { isPlainObject } from './plain-object.js'
+import {
+  ownUnavailableProjects,
+  selectableProjects,
+  unavailableIdentityKind,
+} from './project-list-view.js'
 
 const POLL_INTERVAL_MS = 2000
 /** 预期身份失效：当前书被删或不再属于本会话，两类走同一条失效路径（ADR-0021 决策 13/16）。 */
@@ -152,7 +157,7 @@ function readyResource(data) {
   return stableValue({ status: 'ready', known: true, data, error: null })
 }
 
-function normalizeProjects(payload) {
+function normalizeProjects(payload, sessionId) {
   if (!isPlainObject(payload) || !Array.isArray(payload.projects)) {
     throw malformed('projects 响应形状不合法')
   }
@@ -161,7 +166,21 @@ function normalizeProjects(payload) {
       throw malformed('projects 响应包含非法 project')
     }
   }
-  return payload.projects
+  if (payload.unavailableProjects !== undefined) {
+    if (!Array.isArray(payload.unavailableProjects)) {
+      throw malformed('projects 响应的 unavailableProjects 不是数组')
+    }
+    for (const project of payload.unavailableProjects) {
+      if (!isPlainObject(project) || typeof project.id !== 'string' || project.id === '') {
+        throw malformed('projects 响应包含非法 unavailable project')
+      }
+    }
+  }
+  // 发现列表只认可用书；本会话自己的失效桩另给，不进发现顺序（判据住 project-list-view）。
+  return {
+    projects: selectableProjects(payload),
+    unavailable: ownUnavailableProjects(payload, sessionId),
+  }
 }
 
 function listOrEmpty(payload, key, label) {
@@ -307,8 +326,18 @@ function normalizeProcess(payload) {
   return { segments: payload.segments, shape: isPlainObject(payload.shape) ? payload.shape : null }
 }
 
-function classifyHttpFailure(status, message) {
-  if (status === 404 || /项目不存在|not found/i.test(message)) {
+function classifyHttpFailure(status, message, code = null) {
+  // 书夹根不可用也走身份失效：`/textbook/events` 对「有条目但目录不在／书夹不可用」回
+  // 409 `BOOK_MISSING`／`BOOK_ROOT_UNAVAILABLE`（`workflow.js` 的 `unusableBookReply`），
+  // 文案是「书夹不在：…（not-found）」——旧判据只认 `not found`（带空格）和 404，
+  // 把这条明确到书身份的失败落成了普通 `http` 错误。⛔ 只认结构化 `code` 与那几句既有
+  // 书夹文案，不扩大成任何 409 都是身份失效。
+  if (
+    status === 404 ||
+    code === 'BOOK_MISSING' ||
+    code === 'BOOK_ROOT_UNAVAILABLE' ||
+    /项目不存在|not[- ]found|书夹不在|书夹不可用/i.test(message)
+  ) {
     return projectionFailure('not-found', message, status)
   }
   if (
@@ -390,7 +419,11 @@ async function readJsonResponse(fetchNow, url, pathname) {
       isPlainObject(payload) && typeof payload.error === 'string' && payload.error !== ''
         ? payload.error
         : `HTTP ${status ?? '错误'}`
-    throw classifyHttpFailure(status, message)
+    const code =
+      isPlainObject(payload) && typeof payload.code === 'string' && payload.code !== ''
+        ? payload.code
+        : null
+    throw classifyHttpFailure(status, message, code)
   }
   if (parseFailed) throw malformed(`${pathname} 响应不是合法 JSON`)
   return payload
@@ -691,18 +724,54 @@ export function createBookProjection({
 
   async function readProjects({ discover = false, exclude = null } = {}) {
     const token = startRequest('projects')
-    let list = null
+    let view = null
     try {
-      list = normalizeProjects(await bookSource.projects(sessionId))
+      view = normalizeProjects(await bookSource.projects(sessionId), sessionId)
     } catch (error) {
       handleFailure('projects', token, error)
       return false
     }
     if (!tokenAlive(token)) return false
-    commit({ projects: stableValue(list), projectsStatus: 'ready', projectsError: null })
-    if (!discover || state.projectId !== null || list.length === 0) return false
+    const list = view.projects
+    // 本会话自己的失效书不是发现列表的一员（不进 projects），只在没有可用书可打开时作为
+    // 身份信号送出——屏上落「这本书为什么打不开？」而不是把桩当当前书去读 core、或卡加载。
+    const gone = view.unavailable[0]
     // 既有发现顺序：取第一本合法书（刚失效的那本不立刻接管回来）。
-    const picked = exclude === null ? list[0] : list.find((project) => project.id !== exclude)
+    const picked = !discover || state.projectId !== null || list.length === 0
+      ? undefined
+      : exclude === null ? list[0] : list.find((project) => project.id !== exclude)
+    if (list.length > 0 && picked !== undefined) {
+      // 有可接管的可用书：先把「有书可打开」提交出去，再清上一轮的失效信号。顺序反过来的话，
+      // 「旧信号已清 + 快照里还是空书单」那一帧会被调用方判成 `no-book`（会白发
+      // wizard-suggest），所以清信号必须排在这次 commit 之后、接管/读 core 之前。
+      // 这一清也是 F4 的收口：新书首次 core 读失败时按当前书 `read-failed` 呈现，
+      // 不再顶着上一本失效桩的 `identity-lost` 与旧桩重试。
+      commit({ projects: stableValue(list), projectsStatus: 'ready', projectsError: null })
+      reportIdentityLost(null)
+    } else if (list.length > 0) {
+      // 清单非空，但已经没有可接管的新书（唯一那本就是刚失效、被 exclude 挡住的那本）：
+      // 保留本轮刚报出的身份信号，只提交书单。
+      commit({ projects: stableValue(list), projectsStatus: 'ready', projectsError: null })
+    } else {
+      // 书单为空：本会话失效桩或真正无书，**先**落身份结果，**再**清空书单。
+      // 否则「projectId=null + projectsStatus=ready + projectsCount=0 + identityLost=null」
+      // 的可观察中间帧会被 resolveSurface 判成 `no-book`，壳里那条效果会白发一次
+      // wizard-suggest（普查 F1）。同一次可观察提交里「书单已空 + 信号已到」。
+      if (gone !== undefined) {
+        const identityKind = unavailableIdentityKind(gone.unavailable)
+        const reason = gone.unavailable.reason
+        reportIdentityLost(Object.freeze({
+          projectId: gone.id,
+          kind: identityKind,
+          message: typeof reason === 'string' && reason !== '' ? reason : identityKind,
+        }))
+      } else {
+        // 清单确实为空（失效书也已被移除）：上一轮的失效信号不再成立，回到无书发现。
+        reportIdentityLost(null)
+      }
+      commit({ projects: stableValue(list), projectsStatus: 'ready', projectsError: null })
+    }
+    if (!discover || state.projectId !== null || list.length === 0) return false
     if (picked === undefined) return false
     takeIdentity(picked.id)
     publish()

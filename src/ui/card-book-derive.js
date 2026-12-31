@@ -94,6 +94,7 @@ const SHELL_STATE_KEYS = Object.freeze([
   'busy',
   'contextPercent',
   'runningSubagentCount',
+  'chapterActive',
   'browsingKey',
   'gateOpen',
   'setGateOpen',
@@ -139,6 +140,7 @@ const WIRING_KEYS = Object.freeze([
   'confirmGoals',
   'confirmOutline',
   'onGraphVerdict',
+  'onSelectionChange',
   'onOpenReaderQuestionnaire',
   'onViewReport',
   'onSuggestWords',
@@ -167,7 +169,7 @@ function takeNamed(target, source, keys, label) {
     throw new CardBookError(
       `书级袋子的值：${label} 里没有给这些键——${missing.join('、')}。它们由 `
         + `src/ui/card-book-derive.js 的 ${label} 名单声明、本模块逐个按名取；`
-        + `⚠️ 漏传在这里**不是**「这一位没有」（那要显式写 undefined）：漏传的值会读成 undefined，`
+        + `注意：漏传在这里**不是**「这一位没有」（那要显式写 undefined）：漏传的值会读成 undefined，`
         + `而构造器认显式 undefined 为合法，于是它会静默地传下去。补上，或从名单里去掉。`,
     )
   }

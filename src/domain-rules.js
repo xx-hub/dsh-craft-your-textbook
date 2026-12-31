@@ -1731,7 +1731,7 @@ import { isNonEmptyText } from "./plain-text.js";
 // 正则元字符转义从零依赖叶子取（同一段字符类原本在本文件三处与
 // `workflow/engine.js`／`workflow/actions/gates.js` 各写一遍，共 5 处；`-` 那一支是同一件事的第二种写法）。
 import { escapeRegExpLiteral } from "./regex-text.js";
-import { isAutoSplittableMaterial, isDirectTextMaterial } from "./material-formats.js";
+import { isAutoSplittableMaterial, isDirectTextMaterial, isLocalConvertMaterial } from "./material-formats.js";
 // 站 3 正文文件名那一族的**唯一判据**（`goal-doc-format.js` 零依赖、
 // 双侧可用）。⚠️ 写侧 `workflow/goal-doc.js` 的**读**用的是同一个文件的 `GOAL_DOC_RE`（不是这个谓词），
 // 界面那张卡引的是 `renderGoalDoc`／`readGoalDoc`／`goalDocRel`——三处**共用同一份文件名形状**，
@@ -1742,15 +1742,20 @@ export {
 	MATERIAL_FORMATS,
 	MATERIAL_FORMAT_EXCLUSIONS,
 	MATERIAL_FORMAT_EXTENSIONS,
-	// 本地直读格式（md）那一张表与受理面（并集）。
+	// 本地直读格式（md／markdown／txt）那一张表与受理面（并集）。
 	DIRECT_TEXT_FORMATS,
 	DIRECT_TEXT_EXTENSIONS,
+	// 本地转换格式（epub／html／htm／xhtml）那一张表、扩展名与判据。
+	LOCAL_CONVERT_FORMATS,
+	LOCAL_CONVERT_EXTENSIONS,
 	ACCEPTED_MATERIAL_EXTENSIONS,
 	isDirectTextMaterial,
+	isLocalConvertMaterial,
 	stripDirectTextExtension,
+	stripLocalConvertExtension,
 	notTextBinaryMessage,
 	notUtf8TextMessage,
-	// 云端通道不收的那几档（epub）＋ 两侧共用的受理判定 ＋ 四档结局。
+	// 云端通道不收的那几档（mobi／azw3）＋ 两侧共用的受理判定 ＋ 各档结局。
 	MATERIAL_FORMAT_OFF_CHANNEL,
 	MATERIAL_INTAKE,
 	judgeMaterialFileIntake,
@@ -2872,10 +2877,10 @@ export function judgeMaterialUploadSize({ name, size, autoSplit = false } = {}) 
 	if (size > MAX_UPLOAD_BYTES) {
 		return { blocked: true, limit: UPLOAD_SIZE_LIMIT.DEPOT, message: uploadTooLargeMessage() };
 	}
-	// 直读格式：**不上云** ⇒ MinerU 那道 200MB 对它不适用。
-	// 仓门已经在上面判过；这里只答「没有第二道上限要撞」，⛔ 不许拿 200MB 去拦一份 md
-	// （「请先压缩」对文本文件是句没有意义的建议）。
-	if (isDirectTextMaterial(name)) return { blocked: false, limit: null, message: "" };
+	// 直读格式与本地转换格式：**不上云** ⇒ MinerU 那道 200MB 对它们不适用。
+	// 仓门已经在上面判过；这里只答「没有第二道上限要撞」，⛔ 不许拿 200MB 去拦一份 md／txt／epub
+	// （「请先压缩」对本地处理的材料是句没有意义的建议）。
+	if (isDirectTextMaterial(name) || isLocalConvertMaterial(name)) return { blocked: false, limit: null, message: "" };
 	if (size <= MINERU_MAX_BYTES) return { blocked: false, limit: null, message: "" };
 	// 200MB 那道：**按格式**分档（`MATERIAL_FORMATS` 的 `family` 派生，不自己判后缀）。
 	// 非 PDF（`page_ranges` 官方只对 PDF 生效、本机物理切也只对 PDF 跑得起来）⇒ 拦下并请用户自己拆。
@@ -2892,6 +2897,26 @@ export function judgeMaterialUploadSize({ name, size, autoSplit = false } = {}) 
 		limit: UPLOAD_SIZE_LIMIT.MINERU,
 		message: autoSplit === true ? mineruTooLargeAutoSplitMessage() : mineruTooLargeNoAutoSplitMessage(),
 	};
+}
+
+/**
+ * 界面选文件那一刻，要不要为了**直读字节检查**（非 UTF-8／含 NUL）去读这份文件。
+ *
+ * 病：直读格式名字档就收（`judgeMaterialFileIntake` 的 `needsBytes:false`），若界面完全
+ * 不读字节，非文本的 `.txt`／`.md` 会先进待传清单、上传才被 400 拒——用户选完文件以为没事。
+ * 但 ADR-0062 决策 4 又写明「界面选择时不读整份」（几百 MB 的文本读进浏览器内存只为判编码
+ * 不划算）。⇒ 只对**小文件**做这件事，大文件仍留给服务端字节档拒。
+ *
+ * ⚠️ 这是**读取代价策略**，不是第二道上传上限：所有体积上限只住 `judgeMaterialUploadSize`
+ * （界面层不许再自己比一次 size，见 `test-upload-size-precheck.mjs`），所以这条谓词与它的
+ * 阈值住领域规则这一侧、对外只出「读不读」一个答案。
+ */
+const DIRECT_TEXT_SELECTION_BYTE_CHECK_MAX = 1 << 20;
+
+export function shouldReadDirectTextBytesAtSelection({ name, size } = {}) {
+	if (!isDirectTextMaterial(name)) return false;
+	// 真实 File 总有 size；没有 size 的夹具／环境仍放开读（读不到就 null，判据不判坏）。
+	return !Number.isFinite(size) || (size >= 0 && size <= DIRECT_TEXT_SELECTION_BYTE_CHECK_MAX);
 }
 
 // ── 界面词（两侧共用部分）──────────────────────────────────────────────────
@@ -3071,10 +3096,10 @@ export function stageLabelHuman(label) {
 // 而「同一句话只许有一个出口」（`GLOSSARY.md`「界面用词表」）⇒ 字住这里、卡与契约都从这一个
 // 绑定取。⛔ 别在 `view-rules.js` 再抄一份原文：那一份漂了，契约说键 A、卡上写键 B，
 // 而四件齐判据正好拿这两个值对账（`test/test-component-cards.mjs` 的 `keysAt` 那条）。
-export const GATE_PASS_LABEL = "✅ 通过，继续";
-export const GATE_REJECT_LABEL = "❌ 驳回，提意见";
-export const GATE_SKIP_LABEL = "⏭ 先跳过这一关（未验）";
-export const GATE_ROLLBACK_LABEL = "⏪ 回退到最近一次存档";
+export const GATE_PASS_LABEL = "通过，继续";
+export const GATE_REJECT_LABEL = "驳回，提意见";
+export const GATE_SKIP_LABEL = "先跳过这一关（未验）";
+export const GATE_ROLLBACK_LABEL = "回退到最近一次存档";
 
 /** 驳回表单里两个 mode 的**选项文案**（同一颗键的两条路，逐字照旧）——契约要拿它们拼后果句。 */
 export const GATE_REJECT_MODE_WRONG_LABEL = "方案不对 —— AI 重做一版";
@@ -3097,8 +3122,8 @@ export const GATE_ROLLBACK_EFFECT =
 	"这一步之后新推进的部分会被重做；回退前会先存一版，之后还能再回退。";
 
 /** 终检认可卡那排键的**文案出口**（`decisionOf("final")` 的 `label`／`keysAt` 取这两个）。 */
-export const FINAL_APPROVE_LABEL = "✅ 认可，交付";
-export const FINAL_REJECT_LABEL = "❌ 不满意，让 AI 改";
+export const FINAL_APPROVE_LABEL = "认可，交付";
+export const FINAL_REJECT_LABEL = "不满意，让 AI 改";
 
 /**
  * 「✅ 认可，交付」那颗主键的**后果说明**（那一轮补的六句之一 · 站 11）。
@@ -3120,7 +3145,7 @@ export const FINAL_APPROVE_EFFECT =
  * 它一个字不删；这一句是它的**人话版**、只在确认层上屏。⛔ 不是第二份契约——两句话各答各的，
  * 别拿这一句去顶替契约那一句，也别把这一句塞回契约。
  */
-export const FINAL_APPROVE_CONFIRM_HEADING = "✅ 认可，交付？";
+export const FINAL_APPROVE_CONFIRM_HEADING = "认可，交付？";
 export const FINAL_APPROVE_CONFIRM_EFFECT =
 	"点了就交付。之后这本书不再改动，要改只能定点修改。";
 export const FINAL_APPROVE_CONFIRM_LABEL = "确认交付";
@@ -3133,15 +3158,15 @@ export const FINAL_APPROVE_CONFIRM_BACK_LABEL = "再想想";
 // 还有一颗右对齐、孤零零挂在右下方的同名键，用户原话「满意的那行位置不对」。
 // 现在**这颗键只有卡上这一个出口**；防它回来的判据在 `test-layout-anchors.mjs`（源码级）
 // 与 `test-workbench-first-screen.mjs`（渲染级：逐字只出现一次）。
-export const EXPLORE_CONFIRM_ACCEPT_LABEL = "✅ 满意，继续设计";
+export const EXPLORE_CONFIRM_ACCEPT_LABEL = "满意，继续设计";
 
 // ──：另两颗键的文案也提成出口（拍板契约的 `options[].label`／`keysAt`
 // 取的就是这两个绑定）。⛔ 不在 `view-rules.js` 再抄一份原文——「同一句话只许有一个出口」。
 // ⚠️「🔁 让 AI 重做」在**站 2 与站 7 两张卡上同一句话**（那一轮判定一 #7 已经把两处统一成这一句）
 // ⇒ 只此一个常量、两处渲染都取它。
-export const EXPLORE_CONFIRM_REWRITE_LABEL = "🔁 让 AI 重做";
+export const EXPLORE_CONFIRM_REWRITE_LABEL = "让 AI 重做";
 
-export const OUTLINE_CONFIRM_ACCEPT_LABEL = "✅ 通过，开始写最佳范例章";
+export const OUTLINE_CONFIRM_ACCEPT_LABEL = "通过，开始写最佳范例章";
 
 /**
  * 「✅ 满意，继续设计」那颗主键的**后果说明**（那一轮补的六句之一 · 站 2）。
@@ -3167,8 +3192,8 @@ export const OUTLINE_PASS_EFFECT =
 	"点了它这份安排就此定下：书往前走一步，AI 先把最佳范例章写出来给你过目。";
 
 /** 两颗键的逐字文案（票面逐字）。⚠️ 与站 2 那三颗键**不同名**：这是另一件事。 */
-export const GOAL_CONFIRM_ACCEPT_LABEL = "✅ 就按这几条办";
-export const GOAL_CONFIRM_REWRITE_LABEL = "🔁 让 AI 重写这几条";
+export const GOAL_CONFIRM_ACCEPT_LABEL = "就按这几条办";
+export const GOAL_CONFIRM_REWRITE_LABEL = "让 AI 重写这几条";
 
 /**
  * 「✅ 就按这几条办」那颗主键的**后果说明**（那一轮立的唯一出口）。
@@ -3224,16 +3249,16 @@ export const GOAL_REWRITE_EFFECT = "哪里不行？（可留空，AI 会照这�
  * ⛔ 别把它当成卡上可见文案（`test-component-cards` 反过来钉住它**不在**屏上）。
  */
 export const GOLD_STATION9_NOT_DECIDED =
-	"定稿的前置是「定字数」那一步已经拍板：先去那一屏点「💾 保存各章字数」把各章字数定下来。";
+	"定稿的前置是「定字数」那一步已经拍板：先去那一屏点「保存各章字数」把各章字数定下来。";
 
 // ──：谈判桌两站那四颗键的**文案出口**（拍板契约的 `options[].label`／
 // `keysAt` 取这几个绑定）＋ 两站各一句后果说明。⛔ 不在 `view-rules.js` 再抄一份原文。
-export const GOLD_DRAFT_ACCEPT_LABEL = "✅ 这一稿行，下一步定字数";
-export const GOLD_DRAFT_REWRITE_LABEL = "🔁 不满意，重写这一章";
-export const GOLD_SEAL_LABEL = "✅ 就按这章的风格写全书";
+export const GOLD_DRAFT_ACCEPT_LABEL = "这一稿行，下一步定字数";
+export const GOLD_DRAFT_REWRITE_LABEL = "不满意，重写这一章";
+export const GOLD_SEAL_LABEL = "就按这章的风格写全书";
 // 那一轮（spec §2.8 第 8 块）：站 9 的保存键改名——它写的是「各章字数」，
 // 不是抽象地「写回章节安排」；`meta.targetWords` 兜底字段保留、界面不再编辑它。
-export const GOLD_WRITE_TARGETS_LABEL = "💾 保存各章字数";
+export const GOLD_WRITE_TARGETS_LABEL = "保存各章字数";
 // 同一块的提示（唯一出口：卡上那句与 `view-rules` 契约的 effect 都取它）。
 export const GOLD_WRITE_TARGETS_HINT =
 	"手动改动与 AI 建议都先预填；点「保存」才落盘。";
@@ -3262,8 +3287,8 @@ export const GOLD_SEAL_EFFECT =
 // 主键面文 `✅ 都过了，交工` 退役、改成 `✅ 都过了，进入最后检查`——
 // 这一屏之后还有最后检查，旧词让人把它读成最终交付。契约 `decisionOf("chapters").options[0].label`
 // 与 `keysAt` 都 import 这一颗常量（⛔ 不另写一份字面量）。
-export const CHAPTERS_APPROVE_LABEL = "✅ 都过了，进入最后检查";
-export const CHAPTERS_REVIEW_LABEL = "✍️ 写意见";
+export const CHAPTERS_APPROVE_LABEL = "都过了，进入最后检查";
+export const CHAPTERS_REVIEW_LABEL = "写意见";
 
 /**
  * 「✅ 都过了，进入最后检查」那颗主键的**后果说明**（那一轮补的六句之一 · 站 10）。
@@ -5295,8 +5320,21 @@ export function checkStateIsNonBlocking(state) {
 	return NON_BLOCKING_CHECK_STATES.includes(state);
 }
 
+/**
+ * 「到界收下明示残余」那一行（`checking-liveness/03`）：`ok:false`、`state:'residual-accepted'`。
+ * 它不是通过、也不是跳过——只在人于到界态点「收下」时出现，交付账保留这一行说明残余；
+ * 「不拦交付」由 {@link checkBlocksDelivery} 统一判，⛔ 不许在调用点手写 `state !== …`。
+ */
+export const RESIDUAL_ACCEPTED_CHECK_STATE = "residual-accepted";
+
+/** 这一行检查是不是「到界收下明示的残余」（不算通过，但不拦交付）。 */
+export function checkIsResidualAccepted(check) {
+	return check?.state === RESIDUAL_ACCEPTED_CHECK_STATE;
+}
+
 /** 这条检查是否真的挡住交付：`ok` 不是 `true`，且 `state` 不在「不算没过」闭集里。 */
 export function checkBlocksDelivery(check) {
+	if (checkIsResidualAccepted(check)) return false;
 	return check?.ok !== true && !checkStateIsNonBlocking(check?.state);
 }
 

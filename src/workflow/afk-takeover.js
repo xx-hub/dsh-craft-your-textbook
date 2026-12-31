@@ -70,6 +70,7 @@ import {
   readCompositionValues,
   prepareOutlineComposition,
   saveOutlineComposition,
+  writeSelectionRecord,
   // ADR-0067：第 3 关代拍也要把提案里的 `values.chapters`／`values.volumes` 盖进 06.json——
   // 拍板那一刻的「已批架构」只有这一份，下游大纲对账读它。
   foldGate,
@@ -77,6 +78,7 @@ import {
 // 书夹相对路径与人读的站名都从 `domain-rules` 取（它才是这些派生名的单一出处；
 // engine 不转出它们，⛔ 也不在引擎里加转出——那不是本票的活）。
 import { chapterRel, gateHuman } from '../domain-rules.js'
+import { CHECKING_DECISION_NEXT_STEP, CHECKING_STOP_TITLE, checkingStopTextOf } from './checking-readings.js'
 import {
   STATION_EXPLORE,
   STATION_EXPLORE_BODY_REL,
@@ -99,6 +101,10 @@ import {
 } from './afk.js'
 // 体式「落得了地吗」的判法只有一份（`form-asset.js` 的纯叶子）；⛔ 本文件不另拼一份支持矩阵。
 import { formSelectionProblems, isFormAssetSlug } from '../form-asset.js'
+// 文海拾贝选材轴（ADR-0070 决策 1／2）：AFK 预选后知识点图就绪即自动判簇；失败停 AFK。
+import { selectionOf, selectionRecordProblems, selectionPickFromOutput } from './selection-axis.js'
+import { readCoverageCollection } from './knowledge-map-exclusions.js'
+import { EXCERPT_PICK_KIND } from './dispatch-assembly.js'
 // 四条停的条件、停在哪一档、怎么回来——**这套东西的唯一实现在 `afk-stop.js`**，
 // 本文件只把「该停的那一刻」交给它（⛔ 不各写一份「停」的形状；`stopAfk` 也不再本地定义）。
 import { AFK_REJECT_LIMIT, AFK_STOP_SHAPE, guardAfk, recordAfkReject, stopAfk, subagentActivity } from './afk-stop.js'
@@ -108,6 +114,7 @@ import { afkCalibratedTargets, applyTargetWords, stationNineProposalFile } from 
 // 站号推导搬进 `station-route.js`（站路由视图那一份的唯一来源）。
 // 本文件仍**再导出**它，保持旧导入面（仓内只有它自己用；`src/ui/afk-surface.js` 只是注释提到）。
 import { stationOf } from './station-route.js'
+import { effectiveWaitOf, remainingTrialMs } from './deadline.js'
 
 export { stationOf }
 
@@ -136,15 +143,20 @@ const afkRetryTimers = new Map()
  */
 function scheduleAfkRetry(ctx, projectId) {
   if (afkRetryTimers.has(projectId)) return
+  const wait = effectiveWaitOf(AFK_RETRY_DELAY_MS)
+  // 预算已到：不再排「再看一次」（campaign 由外层收口，产品不另造一个停手动作）。
+  if (wait.cappedBy === 'deadline' && wait.ms <= 0) return
   const timer = setTimeout(() => {
     afkRetryTimers.delete(projectId)
     try {
+      const remaining = remainingTrialMs()
+      if (remaining !== null && remaining <= 0) return
       const now = readMeta(projectId)
       if (now === null || !afkOn(now) || now.demo === true) return
       // `kick` 不幂等：已经在跑的那一趟会自己走到检查点，这里只补「没人跑」的那一刻。
       if (isRunning(projectId) === false) void kick(ctx, projectId)
     } catch { /* 推不动就等下一次事件（下一次动作/结算还会来） */ }
-  }, AFK_RETRY_DELAY_MS)
+  }, wait.ms)
   if (typeof timer?.unref === 'function') timer.unref()
   afkRetryTimers.set(projectId, timer)
 }
@@ -239,7 +251,7 @@ function driveOrContinue(ctx, projectId) {
  *
  * @returns {'done'|'blocked'} `blocked` ＝ 硬闸没过，**不落通过**（书留在 `awaiting-explore` 等人）。
  */
-function takeExplore(ctx, projectId, meta) {
+async function takeExplore(ctx, projectId, meta, actChapters) {
   const problems = exploreArtifactProblems(projectId, meta).problems
   if (problems.length > 0) {
     const reason = `探查产物还没齐（${problems.join('；')}）`
@@ -248,6 +260,11 @@ function takeExplore(ctx, projectId, meta) {
         + '机器没替你判这一站，等它齐了会自动接着走；想自己看就点这一屏的卡。',
     })
     return { blocked: reason }
+  }
+  // 文海拾贝：图就绪后自动判簇（失败停 AFK、不改回整本）；判簇记录成立后才继续确认站 2。
+  if (selectionOf(meta) === 'excerpt') {
+    const picked = await ensureAfkExcerptPick(ctx, projectId, meta, actChapters)
+    if (picked === 'stopped') return 'stopped'
   }
   const exValues = undefined
   updateMeta(projectId, (state) => {
@@ -473,6 +490,67 @@ export const AFK_PATTERN_SELECT_ATTEMPTS = 2
  */
 export const AFK_PATTERN_SELECT_WAIT_MS = 30 * 60 * 1000
 
+/** 等判簇小助手交回严格 JSON 的上限（毫秒）；与选卡同档（读知识点图做深度判断，是一段真活）。 */
+export const AFK_EXCERPT_PICK_WAIT_MS = 30 * 60 * 1000
+
+/**
+ * AFK 下的自动判簇（ADR-0070 决策 1／2）：`selection=excerpt` 且图就绪（站 2 可确认）时，
+ * 选材记录缺失／不成立 ⇒ 派一路 `excerpt-pick` 等它交回严格 JSON、机器校验后原子落盘。
+ * 派不出去／超时／交回不合法 ⇒ **停 AFK 等人**（⛔ 不静默改回整本）。
+ *
+ * @returns {Promise<'done'|'stopped'>}
+ */
+async function ensureAfkExcerptPick(ctx, projectId, meta, actChapters) {
+  const stop = (reason) => {
+    appendEvent(projectId, 'textbook/hint', {
+      text: `⏸ 自动跑在「第 2 站 · AI 读得对不对」停住：选材判簇失败——${reason}。`
+        + '机器没有把选材改回整本；等你处置（重挑一簇，或把选材切回整本）再继续。',
+    })
+    stopAfk(projectId, { station: 2, reason, shape: AFK_STOP_SHAPE.AWAIT })
+    return 'stopped'
+  }
+  const collection = readCoverageCollection(projectId)
+  if (collection.selection !== 'excerpt') return 'done'
+  if (collection.selectionProblems.length === 0) return 'done'
+  if (typeof actChapters !== 'function') return stop('没有 chapters 动作族，选材判簇派不出去')
+  let reply
+  try {
+    reply = await actChapters({
+      ctx,
+      action: 'agent-assign',
+      sessionId: meta.session,
+      project: projectId,
+      body: { dispatchKind: EXCERPT_PICK_KIND },
+      humanEvent: null,
+    })
+  } catch (error) {
+    return stop(String(error instanceof Error ? error.message : error))
+  }
+  if (reply?.json?.ok !== true) return stop(String(reply?.json?.error ?? '选材判簇派单没发出去'))
+  if (reply.result === undefined || reply.result === null) {
+    return stop('宿主没给判簇 AI 的结算结果（拿不到这一路的 output）')
+  }
+  const wait = effectiveWaitOf(AFK_EXCERPT_PICK_WAIT_MS)
+  const settled = await settleWithin(reply.result, wait.ms, { cappedBy: wait.cappedBy })
+  if (settled.timedOut === true) {
+    const cappedNote = settled.cappedBy === 'deadline' ? '（cappedBy:deadline：预算到点）' : ''
+    return stop(`等了 ${Math.round(AFK_EXCERPT_PICK_WAIT_MS / 60000)} 分钟也没交回严格 JSON${cappedNote}`)
+  }
+  if (settled.error !== undefined) {
+    return stop(`判簇 AI 结算失败（${String(settled.error instanceof Error ? settled.error.message : settled.error)}）`)
+  }
+  const pick = selectionPickFromOutput(settled.value?.output)
+  if (pick === null) {
+    return stop('判簇 AI 没有交回可解析的 ```json 围栏（这一档只收严格 JSON，⛔ 不收散文）')
+  }
+  const problems = selectionRecordProblems(pick, { knowledgePoints: collection.points })
+  if (problems.length > 0) {
+    return stop(`判簇 AI 交回的结果不成立：${problems.slice(0, 3).join('；')}`)
+  }
+  writeSelectionRecord(projectId, pick)
+  return 'done'
+}
+
 /** 一条 hint 里最多点名几处问题（覆盖一次可能缺八条；全抄进 hint 会把账本刷成噪音）。 */
 const COMPOSITION_PROBLEM_HINT_MAX = 5
 
@@ -516,9 +594,9 @@ function patternSelectValuesOf(output) {
 }
 
 /** 等一个结算 promise，最多等 `ms`（超时／拒绝都折成同一个可判的结局，⛔ 不把异常抛进状态机）。 */
-function settleWithin(promise, ms) {
+function settleWithin(promise, ms, { cappedBy = null } = {}) {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ timedOut: true }), ms)
+    const timer = setTimeout(() => resolve({ timedOut: true, cappedBy }), Math.max(0, ms))
     if (typeof timer?.unref === 'function') timer.unref()
     Promise.resolve(promise).then(
       (value) => { clearTimeout(timer); resolve({ value }) },
@@ -603,16 +681,16 @@ export async function collectOutlineComposition(ctx, projectId, meta, actChapter
   const blockedBy = (why) => {
     if (fromSubmit === true) {
       appendEvent(projectId, 'textbook/hint', {
-        text: `选卡小助手没派出去——${why}。这次交工仍按缺 values 拒收，自动跑没有停；`
+        text: `选卡 AI 没派出去——${why}。这次交工仍按缺 values 拒收，自动跑没有停；`
           + '修好派单这一跳之后带 values 重交。',
       })
     } else {
       appendEvent(projectId, 'textbook/hint', {
-        text: `⏸ 自动跑在「第 7 站 · 章节安排」停住：选卡小助手没派出去——${why}。`
+        text: `⏸ 自动跑在「第 7 站 · 章节安排」停住：选卡 AI 没派出去——${why}。`
           + '这一格不是组合写坏了，是派单这一跳没成立；修好之后（或先关掉自动跑）再接着走。',
       })
     }
-    return { blocked: `选卡小助手没派出去：${why}` }
+    return { blocked: `选卡 AI 没派出去：${why}` }
   }
   let lastProblems = null
   // ── 规定的两路都不过**不是停点**：自动跑下有界地再派几路 ────────────
@@ -642,16 +720,17 @@ export async function collectOutlineComposition(ctx, projectId, meta, actChapter
       return blockedBy(String(reply?.json?.error ?? '选卡派单没发出去'))
     }
     if (reply.result === undefined || reply.result === null) {
-      lastProblems = [{ where: '选卡小助手的回话', detail: '宿主没给结算结果（拿不到这一路的 output）' }]
+      lastProblems = [{ where: '选卡 AI 的回话', detail: '宿主没给结算结果（拿不到这一路的 output）' }]
       continue
     }
-    const settled = await settleWithin(reply.result, AFK_PATTERN_SELECT_WAIT_MS)
+    const wait = effectiveWaitOf(AFK_PATTERN_SELECT_WAIT_MS)
+    const settled = await settleWithin(reply.result, wait.ms, { cappedBy: wait.cappedBy })
     const why = settled.timedOut === true
-      ? `等了 ${Math.round(AFK_PATTERN_SELECT_WAIT_MS / 60000)} 分钟也没交回 JSON`
+      ? `等了 ${Math.round(AFK_PATTERN_SELECT_WAIT_MS / 60000)} 分钟也没交回 JSON${settled.cappedBy === 'deadline' ? '（cappedBy:deadline：预算到点）' : ''}`
       : (settled.error === undefined ? null : `结算失败（${String(settled.error instanceof Error ? settled.error.message : settled.error)}）`)
     const values = why === null ? patternSelectValuesOf(settled.value?.output) : null
     if (values === null) {
-      lastProblems = [{ where: '选卡小助手的回话', detail: why ?? '没有可解析的 ```json 围栏（这一档只收 JSON，⛔ 不收散文）' }]
+      lastProblems = [{ where: '选卡 AI 的回话', detail: why ?? '没有可解析的 ```json 围栏（这一档只收 JSON，⛔ 不收散文）' }]
       continue
     }
     const prepared = prepareOutlineComposition(projectId, values)
@@ -694,7 +773,7 @@ async function ensureOutlineComposition(ctx, projectId, meta, actChapters) {
   if (collected.from === 'dispatch') {
     saveOutlineComposition(projectId, collected.composition)
     appendEvent(projectId, 'textbook/hint', {
-      text: '✅ 选卡小助手交回的组合验过六条（覆盖／预算／去重／理由／id／schema），已写进 决策/07.json 并渲染 工作区/章节形态.md。',
+      text: '✅ 选卡 AI 交回的组合验过六条（覆盖／预算／去重／理由／id／schema），已写进 决策/07.json 并渲染 工作区/章节形态.md。',
     })
   }
   return 'done'
@@ -774,7 +853,8 @@ export function goldDraftWaits({ now = Date.now(), anchorAt = null, somethingRun
   const at = Number(anchorAt)
   const clock = Number(now)
   if (!Number.isFinite(at) || at <= 0 || !Number.isFinite(clock)) return false
-  return clock - at < AFK_GOLD_AUDIT_GRACE_MS
+  const wait = effectiveWaitOf(AFK_GOLD_AUDIT_GRACE_MS, { now: () => clock })
+  return clock - at < wait.ms
 }
 
 /**
@@ -996,6 +1076,18 @@ async function takeChaptersReview(ctx, projectId, meta, gates) {
 
 /** 站 11：终检认可。硬闸**完全交给 `final-approve` 自己**（它当场重跑 `runQualityChecks`）。 */
 async function takeFinalApprove(ctx, projectId, meta, gates) {
+  // 到界等待态：自动跑不代收（checking-liveness/03）。人只在「收下」与「提意见」之间选；
+  // 机器在到界时已经停过一次 AFK，这里兜的是「AFK 又被打开」那一格——不调自动认可，只停 AFK/回报。
+  if (meta?.status === 'awaiting-final-decision') {
+    const why = checkingStopTextOf(meta)
+    stopAfk(projectId, {
+      station: 11,
+      reason: `${CHECKING_STOP_TITLE}，自动跑不代收（${why}）`,
+      shape: AFK_STOP_SHAPE.AWAIT,
+      nextStep: CHECKING_DECISION_NEXT_STEP,
+    })
+    return 'stopped'
+  }
   // ── 交付那一刻重算红**不是停点**：机器先自己回修再交 ────────────────
   // 机器修得动的只有一件：成品（`工作区/book.md`）与各章正文**不一致**——那是「最后检查阶段改完章、
   // 成品没跟上」的老病，重拼由 `refreshBookAfterChapterAssemble()` 做（机器是成品的唯一写者）。
@@ -1095,7 +1187,7 @@ export function createAfkTakeover({ gates, gold, chapters }) {
       const station = stationOf(now, projectId)
       if (station === null) return worked
       let outcome
-      if (station === STATION_EXPLORE) outcome = takeExplore(ctx, projectId, now)
+      if (station === STATION_EXPLORE) outcome = await takeExplore(ctx, projectId, now, actChapters)
       else if (station === STATION_GOALS) outcome = takeGoals(ctx, projectId, now)
       else if (station === 7) outcome = await takeOutline(ctx, projectId, now, actGates, actChapters)
       else if (station === 8) outcome = takeGoldDraft(ctx, projectId, now)

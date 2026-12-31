@@ -39,6 +39,8 @@ import {
   // 与回退那条路**共用**这一处——spec §4.4 的两条路「同一条归档口」。
   archiveBookFiles,
 } from '../engine.js'
+// 检查期开期（`checking-liveness/01`）：定点修改把书带回 final 段时开新一期。
+import { openCheckingPeriod } from '../checking-readings.js'
 import { familyOf, reject, accept } from '../action-runner.js'
 // payload 字段词汇层（层一）。⚠️ 本文件用 `textCoerced(..., true)`
 //   ——原表达式是 `textCoerced(body.note, DEEP_MODIFY_NOTE_MAX, true)`，**先强制再裁空白**，
@@ -108,7 +110,7 @@ export const actDeepModify = familyOf('deep-modify', async ({ ctx: ctx, action: 
       // （复核时确认过这一条：演示书的入口可见了，动作层照旧始终拒，
       // 与是否暂停无关）。反面照旧：未暂停且该章还在做 → 409。
       if (meta.pause == null && (meta.status === 'running' || meta.pendingStage != null)) {
-        return reject(409, '我正在做；要改历史请先等交工（或先 ⏸ 暂停）')
+        return reject(409, '我正在做；要改历史请先等交工（或先暂停）')
       }
       const segKey = String(body.segment ?? '')
       const affected = deepAffected(project, meta, segKey)
@@ -161,6 +163,7 @@ export const actDeepModify = familyOf('deep-modify', async ({ ctx: ctx, action: 
       // 4) 外科式 meta 重置 + 重做意见：一次收进改法，对**当场新读**的状态做（账本刚被截断，
       //    读到的账高已是截断后的）。原先这里是深改开工时那份旧状态整份写回——它会把紧跟着
       // appendEvent 推进的账高带回旧值（形状）；「最后动静时刻」也只归「记一笔」所有。
+      let entersFinal = false
       updateMeta(project, (state) => {
         if (kept !== null) {
           // 当时（spec 第 7 条 / 不变量 5「账本与 meta 同源」）：账本被截断了，意见集合要跟着一起走——
@@ -223,6 +226,7 @@ export const actDeepModify = familyOf('deep-modify', async ({ ctx: ctx, action: 
             break
           case 'final':
             state.phase = 6
+            entersFinal = true
             break
         }
         // 重跑落点：把待办直接指回被改段（不 kick——kick 会让状态机从账本重推导，
@@ -247,6 +251,7 @@ export const actDeepModify = familyOf('deep-modify', async ({ ctx: ctx, action: 
           state.chapterPipeline = pipeline
         }
       })
+      if (entersFinal) openCheckingPeriod(project)
       appendEvent(project, 'textbook/deep-modify', { segment: segKey, note, archived })
       // 当时（承诺账 A1③/A1④）：「全部留档」是全集承诺（归档是尽力语义）、「10 分钟内可一键撤销」
       // 少了「只覆盖最近一次」这个单位；同时 `segKey` 是机器词（`gate-1`），出口处过 `segmentHuman`。

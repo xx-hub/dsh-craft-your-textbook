@@ -66,6 +66,9 @@ import {
 import { bookRelOnDisk, workDir } from './engine/paths.js'
 import { isPlainObject } from '../plain-object.js'
 import { readBookGraphInputs } from './knowledge-graph-build.js'
+import { peekMeta } from './engine/store.js'
+import { readSelectionRecord } from './selection-record.js'
+import { selectionAxisProblems, selectionOf, effectiveSelectionPoints } from './selection-axis.js'
 
 export { KNOWLEDGE_MAP_EXCLUSIONS_REL }
 
@@ -142,6 +145,16 @@ export function readCoverageCollection(projectId, merged = undefined) {
   const points = Array.isArray(record?.knowledgePoints) ? record.knowledgePoints : []
   const cards = Array.isArray(record?.cards) ? record.cards : []
   const { live, stale } = liveExclusionsOf(exclusions.items, cards)
+  // 文海拾贝选材轴：有效范围＝选中簇 − 人已划掉的（ADR-0070 决策 4／5）。
+  // `full`（含缺键／非法存量值）时与改前逐字相同；`excerpt` 时覆盖／预算／交办只喂这一份。
+  // ⚠️ 用 `peekMeta`（不把这一次读种进缓存）：读覆盖集合不该改变别人下一次读到的世界
+  // （测试夹具直写 project.json 的那一档走的就是这条；`readMeta` 会把写之前那份种进缓存）。
+  const selection = selectionOf(peekMeta(projectId))
+  const selectionRead = readSelectionRecord(projectId)
+  const selectionProblems = selectionAxisProblems(selection, { recordRead: selectionRead, knowledgePoints: points })
+  const effective = selection === 'excerpt'
+    ? (selectionProblems.length > 0 ? [] : effectiveSelectionPoints('excerpt', { points, record: selectionRead.record, live }))
+    : effectiveKnowledgePoints(points, live)
   return {
     present: exclusions.present,
     problems: exclusions.problems,
@@ -150,7 +163,38 @@ export function readCoverageCollection(projectId, merged = undefined) {
     stale,
     points,
     cards,
-    effective: effectiveKnowledgePoints(points, live),
+    effective,
     merged: record,
+    selection,
+    selectionRecord: selectionRead.record,
+    selectionRecordPresent: selectionRead.present,
+    selectionProblems,
+  }
+}
+
+/**
+ * 选材轴的交办读数（唯一读侧入口）：模式、选中簇信息与有效范围 title。
+ *
+ * @param {string} projectId
+ * @param {unknown} [merged] 已在手上的合并件对象（省一次读）
+ * @returns {{selection: 'full'|'excerpt', problems: string[], record: unknown,
+ *   clusterName: string|null, reason: string|null, effectiveTitles: string[]}}
+ */
+export function readSelectionScope(projectId, merged = undefined) {
+  const collection = readCoverageCollection(projectId, merged)
+  const record = collection.selectionRecord
+  const selectedId = record?.selectedCluster
+  const cluster = Array.isArray(record?.clusters)
+    ? record.clusters.find((row) => row?.id === selectedId)
+    : null
+  return {
+    selection: collection.selection,
+    problems: collection.selectionProblems,
+    record,
+    clusterName: typeof cluster?.name === 'string' && cluster.name.trim() !== '' ? cluster.name.trim() : null,
+    reason: typeof cluster?.reason === 'string' && cluster.reason.trim() !== '' ? cluster.reason.trim() : null,
+    effectiveTitles: collection.effective
+      .map((point) => (typeof point?.title === 'string' ? point.title : ''))
+      .filter((title) => title !== ''),
   }
 }

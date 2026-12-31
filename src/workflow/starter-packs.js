@@ -10,7 +10,8 @@
  *    `study-guide`／`novel` 只支持 `human`，那 8 格 `invalid`；`fallback` 不占任何一行。
  * 2. **一只起始组合包**＝一份 md ＋ `## 机器面` 的 JSON。本模块判：包 id 唯一、`cell`（字符串或
  *    字符串数组，合并包可认领多格）的**每一格**都在图里且状态是 `pack`、格上的包 id 与包一致、
- *    每格有一份 `cell` 对得上的 fit、卡都在身份表、`covers` **按格**现算都 ⊇ 八条底线、
+ *    每格有一份 `cell` 对得上的 fit、卡都在身份表、`covers` **按格**现算都 ⊇ 该格路线的
+ *    必覆盖底线（`blueprint` 是 I1–I6，`human` 是 I1–I6＋H1＋H2）、
  *    `defaultChapter`（单格包可扁平数组；认领 ≥2 格必须按格对象）每格的块数 ≤6 且每块 ≤300 字符、
  *    `rejectedGroups` 盖住包外全部卡、`reviewedAgainst` 等于现算卡池 hash、`invalid` 格不许挂包、
  *    两只包不许认领同一格。
@@ -57,7 +58,7 @@ import {
 	chapterFormBlockOfEntry,
 	chapterFormVersionOf,
 } from './format-spec.js'
-import { COMPOSITION_REQUIRED_LINES } from './composition.js'
+import { compositionRequiredLinesForRoute } from './composition.js'
 
 /** 站 4／5 判定里的起点（与 `meta.starterPack` 的两取值形状同源）。 */
 function granted(id, cell) {
@@ -129,7 +130,7 @@ export function starterCellPartsOf(cell) {
  * 一只包认领的**格集合**（ADR-0064 决策 11 的合并包：一格一包 → 一包多格）。
  *
  * 机器面的 `cell` 允许两种形状：单格字符串（今天多数包）或非空字符串数组
- * （`["exam-paper/blueprint/cert", "exam-paper/human/cert"]`）。所有读者都走这里，
+ * （`["exam-paper/blueprint/cert", "study-guide/blueprint/cert"]`）。所有读者都走这里，
  * ⛔ 不在每处各写一遍「字符串还是数组」的判断。
  *
  * 坏形状（空、非字符串项）退化成**空数组**：校验器会按「没有格」逐条点名，⛔ 不猜。
@@ -722,7 +723,8 @@ export function starterPackProblems({ packs, grid, cards } = {}) {
 		}
 
 		// ── covers 按格现算 ＋ 声明对账 ────────────────────────────────────
-		// 八条底线**按格现算**：每格的「卡表 ∪ 该格默认章」都要独立满足（⛔ 不靠别格补齐）。
+		// 路线底线**按格现算**：每格的「卡表 ∪ 该格默认章」都要独立满足该格路线的必覆盖底线
+		// （blueprint 是 I1–I6，human 是 I1–I6＋H1＋H2；⛔ 不靠别格补齐）。
 		const union = new Set()
 		for (const cardId of selected) {
 			for (const line of satisfiesOfEntry(pool[cardId])) union.add(line)
@@ -733,10 +735,11 @@ export function starterPackProblems({ packs, grid, cards } = {}) {
 			for (const cardId of new Set([...boards, ...ids])) {
 				for (const line of satisfiesOfEntry(pool[cardId])) cellCovers.add(line)
 			}
-			const missing = COMPOSITION_REQUIRED_LINES.filter((line) => !cellCovers.has(line))
+			const route = starterCellPartsOf(cellId)?.route ?? ''
+			const missing = compositionRequiredLinesForRoute(route).filter((line) => !cellCovers.has(line))
 			if (missing.length > 0) {
 				problems.push(problem('pack-covers-missing', where,
-					`「${cellId}」这一格现算 covers 缺 ${missing.join('、')}（该格的 boards ∪ 默认章；⛔ 不靠另一格补齐）`))
+					`「${cellId}」这一格现算 covers 缺 ${missing.join('、')}（该格路线「${route}」的必覆盖底线；该格的 boards ∪ 默认章；⛔ 不靠另一格补齐）`))
 			}
 		}
 		const declaredCovers = textArray(face.covers).sort()

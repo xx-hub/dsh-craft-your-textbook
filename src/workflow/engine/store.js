@@ -18,15 +18,50 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
-import { metaPath, timelinePath } from './paths.js'
+import { metaPath, timelinePath, readRegistry } from './paths.js'
 
 
-/** 校验项目属于某个会话；不属于则抛错（严格隔离）。 */
+/**
+ * 归属失败的机器码：路由与动作族的回包助手只认这两档（见 `workflow.js` 的归属回包表）。
+ * · `NOT_SESSION_OWNER` ⇒ 403「不属于当前会话」；
+ * · `PROJECT_NOT_FOUND` ⇒ 404「项目不存在」。
+ */
+export const OWNERSHIP_FAILURE_CODES = Object.freeze({
+  NOT_OWNED: 'NOT_SESSION_OWNER',
+  MISSING: 'PROJECT_NOT_FOUND',
+})
+
+function ownershipFailure(code, message) {
+  const error = new Error(message)
+  error.code = code
+  return error
+}
+
+/**
+ * 校验项目属于某个会话；不属于则抛带 `code` 的错（严格隔离）。
+ *
+ * 归属判据（与 `listProjects` 的两条口径同源）：
+ * · 书夹身份件读得出 ⇒ 只认 `meta.session`；
+ * · 身份件读不出／坏掉 ⇒ 只认登记行里的 `session`（`registerProject` 的归属备份）：
+ *   本会话自己的书 ⇒ 404「项目不存在」；别会话或无归属 ⇒ 403「不属于当前会话」。
+ */
 export function assertSessionOwned(projectId, sessionId) {
-  const meta = readMeta(projectId)
-  if (meta === null) throw new Error('项目不存在')
+  let meta = null
+  try {
+    meta = readMeta(projectId)
+  } catch {
+    meta = null
+  }
+  if (meta === null) {
+    const entry = readRegistry()[projectId]
+    const recorded = typeof entry?.session === 'string' && entry.session !== '' ? entry.session : null
+    if (recorded === sessionId) {
+      throw ownershipFailure(OWNERSHIP_FAILURE_CODES.MISSING, '项目不存在')
+    }
+    throw ownershipFailure(OWNERSHIP_FAILURE_CODES.NOT_OWNED, '不属于当前会话')
+  }
   if (meta.session !== sessionId) {
-    throw new Error('该项目不属于当前会话')
+    throw ownershipFailure(OWNERSHIP_FAILURE_CODES.NOT_OWNED, '不属于当前会话')
   }
   return meta
 }

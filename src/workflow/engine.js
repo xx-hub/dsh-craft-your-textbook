@@ -34,7 +34,7 @@
 // 「判出考纲 ⇒ 交办那句自动升完整版」的**试算**（两段式），与老 `meta.sources[].role` 无关。
 // ⚠️ 本 effort 2026-10 知识图那一轮再并进 `KNOWLEDGE_MAP_EXCLUSIONS_REL`（被剔除知识点
 // 那一份集合的路径；覆盖闸门与 outline 交办读的是同一份）——**两支的改法都在、两边都不删**。
-import { EVENT_META, EVENT_TYPES, EVENT_BY_VALUES, gateHuman, stageLabelHuman, segmentHuman, CHAPTER_PROGRESS_REQUIREMENT, convertedState, chapterRel, chapterName, outlineRel, convertedSourceRel, auditRel, auditName, chapterShardRel, okMaterialShards, okMaterialNumbers, readingRel, readingName, DETAIL_DIR_REL, knowledgeShardRel, knowledgeShardName, FINAL_AUDIT_SCOPES, finalAuditReportName, finalAuditReportRel, finalAuditSummaryRel, stageStateOf, manifestRowsFor, SPEC_ROWS, SPEC_ROW_BY_PATH, DISCLOSE_MODES, BOOK_PRODUCT_FAMILIES, PROPOSAL_DIR_REL, PROPOSAL_DIR_NAME, exploreDepthTier, CHAPTER_COUNT_POLICY_TEXT, SYLLABUS_ROLE, ACT_STAGES, MATERIAL_JUDGMENT_NAME, MATERIAL_SURVEY_HEAD_CHARS, materialJudgmentProblems, materialRoleTable, materialSurveyReadings, standingGate, KNOWLEDGE_MAP_EXCLUSIONS_REL, READER_QUESTIONNAIRE_RETURNED_REL, styleSpecMissingSections, residentDeclaration, bookDirIndex, countHanzi, chapterWordsFloor, splitWaivedPoints as splitWaivedPointsOf, machineLabelChapterNo, productFamilyPath, productFamilyPathFor, collisionDisplayName, EXPLORE_CONFIRM_REWRITE_LABEL, BOARD_CONTRACT_REL, BOARD_IDENTITY_REL, BOARD_ID_FAIL_NAME, BOARD_CHECK_NAME, gateProposalFileName, BOARD_CONTRACT_CHECK_NAME, BOARD_CONTRACT_AI_WORD, BOARD_REPORT_ONLY_SUFFIX, BANNED_DECLARATION_FAIL_NAME, FORM_BASELINE_FAIL_NAME, CHAPTER_FORM_BASELINE_FAIL_NAME, CHAPTER_FORM_FILE_NAME, CHAPTER_FORM_REL, COMPOSITION_FAIL_NAME, CHAPTER_FORM_STALE_FAIL_NAME, CHAPTER_FORM_COVERAGE_NAME, bareAiInLine, scanBannedDeclarations, scanSelfReference, parseBoardContract, boardContractRows, boardContractBannedWords, isDirectTextMaterial, stripDirectTextExtension, skipStepKindOf, skippedStepCheckRow, designSkipNote, SKIP_BY_AFK } from '../domain-rules.js'
+import { EVENT_META, EVENT_TYPES, EVENT_BY_VALUES, gateHuman, stageLabelHuman, CHAPTER_PROGRESS_REQUIREMENT, convertedState, chapterRel, chapterName, outlineRel, convertedSourceRel, auditRel, auditName, chapterShardRel, okMaterialShards, okMaterialNumbers, readingRel, readingName, DETAIL_DIR_REL, knowledgeShardRel, knowledgeShardName, FINAL_AUDIT_SCOPES, finalAuditReportName, finalAuditReportRel, finalAuditSummaryRel, stageStateOf, manifestRowsFor, SPEC_ROWS, SPEC_ROW_BY_PATH, DISCLOSE_MODES, BOOK_PRODUCT_FAMILIES, PROPOSAL_DIR_REL, exploreDepthTier, CHAPTER_COUNT_POLICY_TEXT, SYLLABUS_ROLE, ACT_STAGES, MATERIAL_JUDGMENT_NAME, MATERIAL_SURVEY_HEAD_CHARS, materialJudgmentProblems, materialRoleTable, materialSurveyReadings, standingGate, KNOWLEDGE_MAP_EXCLUSIONS_REL, READER_QUESTIONNAIRE_RETURNED_REL, styleSpecMissingSections, residentDeclaration, bookDirIndex, countHanzi, chapterWordsFloor, splitWaivedPoints as splitWaivedPointsOf, machineLabelChapterNo, productFamilyPath, productFamilyPathFor, collisionDisplayName, EXPLORE_CONFIRM_REWRITE_LABEL, BOARD_CONTRACT_REL, BOARD_IDENTITY_REL, BOARD_ID_FAIL_NAME, BOARD_CHECK_NAME, gateProposalFileName, BOARD_CONTRACT_CHECK_NAME, BOARD_CONTRACT_AI_WORD, BOARD_REPORT_ONLY_SUFFIX, BANNED_DECLARATION_FAIL_NAME, FORM_BASELINE_FAIL_NAME, CHAPTER_FORM_BASELINE_FAIL_NAME, CHAPTER_FORM_FILE_NAME, CHAPTER_FORM_REL, COMPOSITION_FAIL_NAME, CHAPTER_FORM_STALE_FAIL_NAME, CHAPTER_FORM_COVERAGE_NAME, bareAiInLine, scanBannedDeclarations, scanSelfReference, parseBoardContract, boardContractRows, boardContractBannedWords, isDirectTextMaterial, stripDirectTextExtension, isLocalConvertMaterial, stripLocalConvertExtension, materialExtensionOf, skipStepKindOf, skippedStepCheckRow, designSkipNote, SKIP_BY_AFK } from '../domain-rules.js'
 // 路线默认出口只有一处（ADR-0066）：缺 `meta.route` 时落到 `DEFAULT_ROUTE`（人读）。
 import { routeOf as bookRouteOf } from './route-default.js'
 import { escapeRegExpLiteral } from '../regex-text.js'
@@ -42,6 +42,7 @@ import { join, resolve, dirname, basename } from 'node:path'
 import { mkdirSync, readFileSync, existsSync, writeFileSync, statSync, appendFileSync, readdirSync, copyFileSync, rmSync, unlinkSync, rmdirSync, renameSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { convertPdfBatch, stripKnownExtension } from '../mineru-lib.js'
+import { convertLocalMaterial, LOCAL_CONVERT_ERROR_CODES } from '../local-convert.js'
 import { generateContent, readResource, RESOURCES_DIR, demoMaterialJudgment, demoChapterReviews, demoChapterOpinions, demoInterventions, demoStyleNotes, demoStyleDisposals, DEMO_INTERVENTION_IDS, demoKnowledgeShard, demoReading, demoMergedKnowledgeMap, demoGoals } from '../content-lib.js'
 // `textFieldRaw` 与那条具名上限是**字段词汇层**的单一出处
 // （`actions/payload-fields.js` 是纯叶子，自己一个 import 都没有；`src/ui/knowledge-graph-map.js`
@@ -91,6 +92,9 @@ import { readReaderBoundary, readerBoundarySentence, readerBoundaryStaleSentence
 // 站 7 交办里那一段「按图排序的起草建议」——排序本体住 `knowledge-order.js`
 // （唯一入口），⛔ 这里不自己写拓扑排序，也不把 `prereq` 判成章边界。
 import { knowledgeOrderFromCoverage, orderReadingFieldsOf } from './knowledge-order.js'
+// 站 7 交办里按图清单的**落点与指针**——完整清单写 `工作区/outline-order.md`（每次派单现算覆盖），
+// 交办只带条数、排序口径与必读指针。
+import { OUTLINE_ORDER_REL } from './outline-order-file.js'
 // 章正文由机器从分片拼——深改归档名单要认得**这一章盘上真有的分片**
 // （只归档正文、把分片留在原地，重做那一路写的若是另一片，旧内容会被机器拼回正文里）。
 // `contentRevision` 是**短内容指纹截法的唯一出处**：`styleSpecHash` 与
@@ -106,7 +110,8 @@ import { CHAPTER_HEADING_RE, headingKey, excludedTitlesInBook, judgeBookAssembly
 // （`readCoverageCollection().live`）——⛔ 本文件不自己 `JSON.parse` 那份件、也⛔ 不写第二套减法。
 // ⚠️ 不成环：`knowledge-map-exclusions.js` 只 import `domain-rules`／`engine/paths.js`／
 // `knowledge-graph-build.js`，它⛔ 不 import 本文件（下面 `readMergedMap` 那一段的注释同一条理由）。
-import { readCoverageCollection } from './knowledge-map-exclusions.js'
+import { readCoverageCollection, readSelectionScope } from './knowledge-map-exclusions.js'
+import { selectionAxisLineOf, selectionOf, SELECTION_RECORD_FILE_NAME, SELECTION_RECORD_REL } from './selection-axis.js'
 // 站 6 拍板的章数（`工作区/决策/06.json` 的 `values.chapters`）
 // ——outline 交办件那一句与 `actions/chapters.js` 那道硬闸读的是**同一份**读侧。
 import { readDecisionChapterCount, readDecisionValues } from './decisions.js'
@@ -187,10 +192,14 @@ import { dshHome, projectsRoot, registryPath, readRegistry, writeRegistry, regis
 import { handbookPositionExpectation, handbookProblems, h2Sections, isTeachingAreaTitle } from './chapter-handbook.js'
 // 叫醒消息正文的唯一出处（纯函数、零 import）；形状契约量它。
 import { injectionShapeProblems, taskNoticeText, restartNoticeText, keyNoticeText, withBookName, KEY_NOTICE_MARKER } from './notice-text.js'
+// 文案单一来源：过程记录人话行、提问没记上那句、写作规范改动那句都从同一份目录取文。
+import { processLogText, questionUnrecordedText, styleSpecChangeWhen } from '../copy/process-log.js'
 // ⚠️ `writeMeta` **只进不出**：store.js 导出它（appendEvent 至今仍住在本文件，是账高与「最后动静
 //   时刻」的唯一写入者，必须够得着它），但下面那个 export 块**不列**它——ADR-0016 决策 2 的两半。
 //   防回潮断言（`key in engine`）见 test-ledger-seq-integrity.mjs。
 import { assertSessionOwned, readMeta, flushMeta, updateMeta, createMeta, rollbackLedger, writeMeta } from './engine/store.js'
+// 检查期开期（`checking-liveness/01`）：`advance(5,6)` 这一转换也经唯一开期函数落状态。
+import { openCheckingPeriod } from './checking-readings.js'
 // **交工判据**那一簇（「这一步／这一章／合并／范例章交过工没有」）。
 // ⚠️ 它只 import `./engine/labels.js`（叶子）＋ 零 I/O：⛔ 不 import 本文件（facade，会成环），
 //   `readEvents` 留在本文件——四个判据自己读、把账本数组递进去。判据本体（四档语义表）在那边，
@@ -204,7 +213,7 @@ import { valuesBoardsProblems } from '../board-values-contract.js'
 // 期二实施那一轮：体式资产（L1）的机器面解析与加载期校验**只有一份**（纯叶子
 // `src/form-asset.js`）——基线 L1 的读点与交付期那一档都读它，⛔ 不在这里另拼一份围栏切法／
 // 支持矩阵判法。`FORM_DIR_REL` 是「体式文件住哪」的唯一出处（写点也拼它）。
-import { FORM_DIR_REL, FORM_GUIDE_HEADING, FORM_INDEX_SLUG, packLawSectionOf, parseFormAsset } from '../form-asset.js'
+import { FORM_DIR_REL, FORM_GUIDE_HEADING, FORM_INDEX_SLUG, FORM_ROUTE_VALUES, packLawSectionOf, parseFormAsset } from '../form-asset.js'
 // 交办核心（每站恰好 1 份内联铁律 ＋ ≤5 个指针）走**派单同一份**选择器
 // `selectPacks()`——⛔ 不在这里现扫目录、⛔ 不另抄一份包清单。上限常量与固定句也住那一层（同一份口径）。
 import {
@@ -296,200 +305,9 @@ function stoppedOrchestrationNote(data) {
  * 而采取的是**抑制表（黑名单）不是白名单**——将来 `mineru-lib` 新加一个 stage 文本，它**默认会被记下**
  * （宁可多记一条，不静默丢一条）；反过来说，真新加了一条同样是心跳的形状，它会先被多记，直到补进这张表。
  */
-const MINERU_PROGRESS_HEARTBEATS = [
-  /^转换中（/, // 每轮轮询一条（`mineru-lib.js` 的 240 轮循环里）
-  /^上传材料（/, // 每份材料一条
-  /^下载结果（/, // 每份材料一条
-  /^解压整理（/, // 每份材料一条
-]
-
 /** 事件 → 人读的过程记录条目（返回 null 表示不值得记，如转换中间进度）。 */
 function logEntryText(event) {
-  const data = event.data ?? {}
-  switch (event.type) {
-    case 'textbook/phase-start': return `🏁 阶段开始：${phaseEventHuman(data)}`
-    case 'textbook/phase-end': return `✅ 阶段完成：${phaseEventHuman(data)}`
-    case 'textbook/agent-start': return `🤖 AI 开始：${stageLabelHuman(data.label)}`
-    case 'textbook/agent-end': return `🤖 AI 完成：${stageLabelHuman(data.label)}`
-    case 'textbook/gate-proposal':
-      // ⚠️ 不印「工作区/方案/关卡N-vX.md」：文件名与产物路径是**机器身份词**（判定线不改，锚定它的正则
-      // 见 domain-rules 的提案白名单），印到人读文本里就把「关卡」带出来了。指个真实去处即可——
-      // 文件夹名从写侧常量 `PROPOSAL_DIR_NAME` 取（⛔ 这里手抄目录名：老名 `LEGACY_PROPOSAL_DIR_NAME`
-      // 只出现在老契约书的书夹里）。
-      return `📋 ${gateHuman(data.gate)} · 方案 v${data.version}：${data.title ?? ''}\n\n${data.summary ?? ''}\n\n（完整方案在书夹的「${PROPOSAL_DIR_NAME}」文件夹里）`
-    case 'textbook/gate-decision':
-      return data.approved === true
-        ? `✅ 第 ${data.gate} 次拍板通过（v${data.version}）${data.note ? `\n\n用户备注：${data.note}` : ''}`
-        : `❌ 第 ${data.gate} 次拍板驳回（v${data.version}）${(data.reasons ?? []).length > 0 ? `\n\n驳回理由：${data.reasons.join('、')}` : ''}${data.note ? `\n\n用户意见：${data.note}` : ''}`
-    // 这一行去掉括号那半句（`（角色）`）——上传那一刻**还没有**角色，
-    // 角色由探查段开头那一趟书级材料判定产出。老账本里那些带角色的事件行是**历史**，照旧不再改写。
-    case 'textbook/source-added': return `📎 已上传材料：${data.file ?? ''}`
-    // 2026-10 金标准前那一轮（债-02）：转换期这一面原先**一律 `return null`**，于是转换期间
-    // 人读的《过程记录.md》整段静默（账本与界面两面照旧有读数，别混着说）。
-    // ⚠️ **只动这一个出口**：`announceText` 照旧不开口（`EVENT_META` 的 `announce: false` 是账本面的决定，
-    // 票面「账本那一面一个字不动」）；那条事件的**落账频率也一个字不改**——节流只在本函数内判别，
-    // 不新造计数器（纯函数，只看这一条事件自己的 `data.stage`）。
-    case 'textbook/mineru-progress': {
-      const stage = typeof data.stage === 'string' ? data.stage : ''
-      // 老账本／夹具里那种没有 `stage` 的形状（`{ file, done, total }`）无话可说，照旧不记。
-      if (stage === '') return null
-      if (MINERU_PROGRESS_HEARTBEATS.some((re) => re.test(stage))) return null
-      return `📄 材料转换：${stage}`
-    }
-    case 'textbook/rollback': {
-      // 人读那一行要说清「从哪段退到哪段、归档了几件、谁点的」。
-      const from = data.from?.phase
-      const to = data.to?.phase
-      const where = from === null || from === undefined || to === null || to === undefined
-        ? ''
-        : `（从阶段 ${from} 退到阶段 ${to}）`
-      const files = Array.isArray(data.archivedFiles) && data.archivedFiles.length > 0
-        ? `，归档 ${data.archivedFiles.length} 件：${data.archivedFiles.slice(0, 5).join('、')}${data.archivedFiles.length > 5 ? '…' : ''}`
-        : (Number.isFinite(data.archived) && data.archived > 0 ? `，归档 ${data.archived} 件` : '')
-      const by = data.by === 'human' ? '（你点的）' : data.by === 'agent' ? '（AI 点的）' : ''
-      const why = typeof data.note === 'string' && data.note.trim() !== '' ? `；理由：${data.note.trim()}` : ''
-      return `⏪ 回退到快照 ${data.snapshot ?? ''}${where}${files}${by}${why}`
-    }
-    case 'textbook/hint': return `💡 ${data.text ?? ''}`
-    // 提问卡结算了、可这次答案**读不到、没进过程记录**——账上要留下这一句
-    // （协调员每轮读工作记录，读到「没进过程记录」就够了；⛔ 不再替它下「重新问用户」
-    // 这种补救指令）。
-    // ⚠️ 这一型 `announce: false`：不替协调员在对话流里喊，但**必须开口**（`SILENT_BOTH` 空表）。
-    //
-    // 措辞只有一份出处：`questionUnrecordedText()`。`handleQuestion` 落账时把它的结果**录进**
-    // `data.text`（与 `textbook/hint` 同一栏约定：录下来的那句话是账本的事实），本行**原样印它**
-    // ——于是老账本永远印它自己那一天的那句话，⛔ 不会被今天的模板悄悄改写（收口 review 的
-    // 规范轴就是拿这一点戳的：写时烘焙 ＋ 读时重算 = 同一笔账两个版本）。
-    // 只有**没带** `text` 的账（本型落地前的手写事件／夹具）才现场拼一次；那条路仍走同一个
-    // 函数，所以「唯一措辞出处」在两条路上都成立，而不是一句自称。
-    case 'textbook/question-unrecorded': {
-      const recorded = typeof data.text === 'string' ? data.text.trim() : ''
-      return recorded !== '' ? data.text : questionUnrecordedText(data.question)
-    }
-    case 'textbook/error': return `⚠️ 出错（${stageLabelHuman(data.task)}）\n\n${data.message ?? ''}`
-    case 'textbook/quality': {
-      const checks = data.checks ?? []
-      const pass = checks.filter((check) => check.ok === true).length
-      return `🛡️ 最后检查：${pass}/${checks.length} 项通过`
-    }
-    case 'textbook/delivery': return '🎉 交付完成'
-    case 'textbook/stage-start': return `🎯 交给 AI 动手：${stageLabelHuman(data.label ?? data.stage ?? '')}`
-    case 'textbook/progress': return `⏳ ${data.label ?? ''}${data.detail ? `：${data.detail}` : ''}`
-    case 'textbook/review': return `👀 抽查意见（第 ${data.chapter ?? '?'} 章《${data.title ?? ''}》）：${data.comment ?? ''}`
-    case 'textbook/ai-report': return `🛡️ AI 检查报告：${data.report ?? ''}`
-    case 'textbook/style-note': {
-      const note = data.styleNote ?? {}
-      return `🎨 风格线${data.revoked === true ? '收回' : '新增'}：${note.text ?? ''}${note.status === 'superseded' ? '（已收回）' : ''}`
-    }
-    // 2026-10-06 裁决「甲」：原句「📮 留言稍后处理：」是一句**时机承诺**，
-    // 与机器行为相反（§11.2 硬触发：铺章途中到达的意见**当轮**就转达给正在写那一章的小助手）。
-    // 这里只说**这一刻的可见事实**——留言记下了、内容是什么；「什么时候被读到」由界面那两态说。
-    case 'textbook/intervention': return `📮 已记下留言：${data.text ?? ''}`
-    case 'textbook/intervention-done': return `📮 留言已处理：${data.text ?? ''}`
-    case 'textbook/waiver': return `赦 ✅ 已获用户豁免「${WAIVER_ITEMS[data.item]?.label ?? data.item}」：${data.userNote ?? ''}`
-    case 'textbook/waiver-revoke': return `赦 ↩️ 豁免已收回「${WAIVER_ITEMS[data.item]?.label ?? data.item}」，机器恢复拦截`
-    case 'textbook/pause': return `⏸ 已暂停（${data.reason ?? '用户在造书工作台点击暂停'}）${stoppedOrchestrationNote(data)}`
-    case 'textbook/resume': return `▶ 已继续`
-    case 'textbook/outline-decision':
-      return data.approved === true
-        ? `✅ 章节安排已通过${data.note ? `\n\n用户备注：${data.note}` : ''}`
-        : `↩️ 章节安排已驳回${data.note ? `\n\n用户意见：${data.note}` : ''}`
-    case 'textbook/gold-opinion': {
-      // 当时（走查 P26）：撤回那一支**先于**取 opinion 返回——`data.revoked === true` 的事件
-      // 没有 `opinion` 字段，硬往下走会渲染成「#undefined（笼统）undefined」那行乱码。
-      if (data.revoked === true) {
-        return `↩️ 已撤回${Number.isSafeInteger(data.chapter) ? `第 ${data.chapter} 章` : ''}的一条意见：AI 不再照它改，也不再拦这一章交工`
-      }
-      const o = data.opinion ?? {}
-      const verbs = { dislike: '不喜欢', drop: '不需要', change: '要改成' }
-      const wish = typeof o.wish === 'string' && o.wish !== '' ? `：${o.wish}` : ''
-      // 当时（P25）：这一行原本读 `o.seq`（＝`data.opinion.seq`），而**意见的编号不在那里**——
-      // 落账时它在事件 `data` 的顶层（`workflow/actions/gold.js` 写的是 `{ seq, opinion:{ id, at, target, kind, wish, status } }`），
-      // 条目自身的 id 则嵌在 `data.opinion.id`。两处路径都取不到值，于是《过程记录.md》与右栏
-      // 那个「过程记录」面板**同一处**印出 `✍️ 最佳范例章意见#undefined`（一处字段写错、两个出口一起错
-      // ——它们共用本函数）。改成按「顶层编号 → 条目 id」的次序取，取不到就不印编号（不拿 undefined 上屏）。
-      const no = data.seq ?? o.id
-      return `✍️ 最佳范例章意见${no === undefined || no === null || no === '' ? '' : `#${no}`}（${o.target ?? '笼统'}）${verbs[o.kind] ?? o.kind}${wish}`
-    }
-    case 'textbook/gold-seal': return `🏆 最佳范例章已定稿（v${data.version ?? '?'}），意见沉淀入风格线（${data.count ?? 0} 条）`
-    case 'textbook/gold-chapter':
-      return `👑 最佳范例章：第 ${data.chapter ?? '?'} 章${data.reason ? `\n\n选择理由：${data.reason}` : ''}`
-    case 'textbook/chapters-review':
-      return `🔍 章节过目确认（${data.approved === true ? '通过' : '驳回'}）`
-    case 'textbook/final-approve':
-      return data.approved === true
-        ? `✅ 最后检查通过，交付完成`
-        : `↩️ 最后检查未获认可，交办修订${data.note ? `\n\n改进意见：${data.note}` : ''}`
-    case 'textbook/deep-modify':
-      // `data.segment` 是**机器身份词**（`gate-1` / `explore` / `chapter-03` 这类 seg.key，账本里就这么存的，
-      // 不改）；但这一行是写进《过程记录.md》给人读的（判定线②），所以过一遍界面词翻译
-      // （2026-09-20 复审 a-4：原先直接把 seg.key 印到人读流水账里）。译不出来原样显示。
-      return `✏️ 定点修改「${segmentHuman(data.segment)}」并重做下游${data.note ? `\n\n用户说明：${data.note}` : ''}`
-    case 'textbook/deep-undo':
-      return `↩️ 撤销定点修改「${segmentHuman(data.segment)}」`
-    case 'textbook/pattern-added':
-      return `📇 已加自定义模式：${data.name ?? ''}`
-    // 交工/提审被拒：写进《过程记录.md》的那一行——`stage` 与原因都在事件 data 里，
-    // 人读文本说「交工被拒：<原因>」。
-    //
-    // ⚠️ **`logEntryText` 这一个出口不印阶段**（2026-09-29 用户拍板
-    // 选 ②；这条注释就是票面要求的「四个出口逐个点名、各有理由」里 engine 侧那一处的落笔）。
-    // **不印的理由**：这一行是**已经发生的事**的流水记录，阶段从「事件属于哪一步」已经能由上一条
-    // `textbook/stage-start` 读出来；在这里再印一次等于同一屏/同一份文件里把同一件事说两遍。
-    // 而**尚未解决的**那一条（用户此刻要知道「我这次交工卡在合并还是最后检查」）由界面事件行的
-    // **展开详情**那一格承担（`src/ui/event-cards.js` 的 `replayRowDetail`，印人话词）。
-    // 与上面 `announceText` 是两处**同理由、不同对象**（一份是文件流水、一份是对话播报）。
-    case 'textbook/submit-rejected': return `🚫 交工被拒：${data.reason ?? ''}`
-    // 当时 · ①：《过程记录.md》那一行（事后翻账的人看的）。措辞与对话播报**共用**下面那一份
-    // `styleSpecChangeWhen`——两处各写一遍就是「一处改、另一处漏」。
-    case 'textbook/style-spec-change':
-      return `📝 写作规范在范例章定稿后被改过：${styleSpecChangeWhen(data)}`
-    default: return null
-  }
-}
-
-
-/**
- * 「这一次选择没进过程记录」那句话的**唯一出处**。
- *
- * 两处用它，但**不是**同一形状（收口 review 的规范轴把原先那句「与 styleSpecChangeWhen
- * 那条先例一样、两处共用一份」戳穿了：那条先例的两处都是**读时渲染**）：
- * - `handleQuestion` 在**落账那一刻**调它，把结果录进 `data.text`（账本的事实）；
- * - `logEntryText` **读**那笔账时优先原样印 `data.text`，只有没带这一栏的才现场调它。
- * ⇒ 两个落点都只有这一份措辞，且老账本印的是它自己那一天的话，⛔ 不会被模板改写。
- *
- * **改口（commit 57703ceb）**：这句只说**这一刻的可见事实**——这一次选择没进过程
- * 记录。⛔ 不再说「需要重新问用户」（那是补救指令，而且用户往往已经答完、只是补记失败）；
- * ⛔ 也不再编「（没有勾选）」那种假答案。问的是什么照实带上；连问都读不到时**照实说读不到**。
- *
- * ⚠️ 落账点已经过一遍 `asked`（`src/workflow.js` 的 `handleQuestion`），这里仍自己滤一次：
- * 这条函数连着「没带 `data.text` 的老账本／夹具」那条路，⛔ 不假设调用方一定先滤过
- * （多滤一遍同一谓词是**有意**的冗余，别当重复代码删掉）。
- *
- * @param {unknown} question 落账时 `data.question` 那一串（服务端从 `questions` 抽出的问句）
- */
-function questionUnrecordedText(question) {
-  const asked = Array.isArray(question)
-    ? question.filter((text) => typeof text === 'string' && text.trim() !== '')
-    : []
-  const what = asked.length === 0
-    ? '这次问的内容也读不到'
-    : `问的是「${asked.join('；').slice(0, 60)}」`
-  return `⚠️ 这一次选择没进过程记录：${what}`
-}
-
-
-/**
- * 「写作规范变更」那一笔要说清的两件事（**两个出口共用这一份**，不各写一遍）：
- * **哪一版变了**（指纹）与**此刻已经写了多少章**（不一致的波及面）。
- * 读不出指纹就说「读不到」——**读不出不是「没变」**（那会让真被改过的人以为自己没问题）。
- */
-function styleSpecChangeWhen(data) {
-  const from = typeof data?.from === 'string' && data.from !== '' ? data.from : '读不到'
-  const to = typeof data?.to === 'string' && data.to !== '' ? data.to : '读不到（文件已不在）'
-  const n = Number.isSafeInteger(data?.chapters) ? data.chapters : null
-  const written = n === null ? '' : `，此刻已写 ${n} 章`
-  return `改动前 ${from} → 改动后 ${to}${written}`
+  return processLogText(event)
 }
 
 
@@ -950,6 +768,9 @@ function announceText(event, meta) {
       // 回一句就是「重复播报主 AI 现场已讲的过程性事件」——那条红线写在 `EVENT_META.announce`
       // 那段注释里。它照旧进项目时间线与《过程记录.md》（`logEntryText` 不认这一枚标记）。
       if (data.machine === 'chapter-assemble') return null
+      // 写章途中中断通道的生命周期账（`machine: 'midrun'`）是给主笔 inbox 与账本读的事实，
+      // ⛔ 不在主对话里重复播报（与 `chapter-assemble` 同一条「机器内部一步不播」）。
+      if (data.machine === 'midrun') return null
       // 人工动作事件是**取证**用的账，不是一句要说给人听的话——
       // 它照旧进《过程记录.md》与时间线（可核），但⛔ 不在对话流里再播一遍。
       if (data.machine === HUMAN_ACTION_MARKER) return null
@@ -1080,6 +901,8 @@ function repeatGuard(projectId, text, now = Date.now()) {
  * @param {{projectId?: string|null, bookName?: string|null}} [book] 这条提示说的是哪本书
  * @param {{repeat?: boolean}} [options] `repeat: false` ⇒ 不过正文去重（用户按一下就该回一句的
  *   按键提示与建档／删书这类一次性事实；见 `repeatGuard` 的作用域注释）
+ * @returns {boolean} 这次是否真的投出（`agent.inject`／`session.append` 成功为 `true`；
+ *   无 live agent 且无会话、status 不明、inject 缺席、去重吞掉或异常均为 `false`）。
  */
 function announceToSession(ctx, sessionId, text, book = {}, { repeat = true } = {}) {
   try {
@@ -1126,11 +949,11 @@ function announceToSession(ctx, sessionId, text, book = {}, { repeat = true } = 
         // 同一个动作、两种报法，用户排查时会以为「没有放弃」，实际是被丢掉了。
         if (typeof agent.inject !== 'function') {
           ctx.logger.warn('textbook: 播报跳过——agent.inject 不可用（宿主 facade 与本仓用的不是同一枚）')
-          return
+          return false
         }
-        if (guard()) return
+        if (guard()) return false
         agent.inject(message)
-        return
+        return true
       }
       // ⚠️ 同上第二处：这条 warn 原文写「拿不到 agent.status」，但它**也**在
       // 「拿到了、且不是 idle」时触发（上游新增任何一个状态值都会落这里）。
@@ -1139,17 +962,19 @@ function announceToSession(ctx, sessionId, text, book = {}, { repeat = true } = 
       if (status !== 'idle') {
         const read = status === undefined ? '读不到' : `读到 ${JSON.stringify(status)}`
         ctx.logger.warn(`textbook: 播报跳过——${read} agent.status，无法确认回合已收口（只有 idle 才落会话）`)
-        return
+        return false
       }
     }
     // 同上：分两句读，别让 AST 读成 `ctx[get]`。
     const sessionsService = ctx.get('sessions')
     const session = sessionsService?.get?.(sessionId)
-    if (session === undefined) return
-    if (guard()) return
+    if (session === undefined) return false
+    if (guard()) return false
     session.append('user/message', message, { surfaceOp: 'append' })
+    return true
   } catch (error) {
     ctx.logger.warn(`textbook: 主对话播报失败: ${String(error instanceof Error ? error.message : error)}`)
+    return false
   }
 }
 
@@ -1424,13 +1249,24 @@ function readEvents(projectId, after) {
  *   「没有这本书」、零可观测，正是这一条要治的）。
  *
  * 两条读面因此分开：
- * · **内务判据**（默认）：只回**能打开**的本会话书——「这个会话已有书吗」用它：书不在盘上时
- *   不该拿一个打不开的条目把人挡在门外（`book-create` 的前置就是这一条）。
- * · **界面读通道**（`includeUnavailable: true`）：额外回**不可用条目**的桩
- *   `{ id, session: null, unavailable: { state, reason } }`。它没有 `session`——书夹不在时
- *   `project.json` 读不到，**归属无从判断**（registry 只存 `id → dir`）；所以桩不进内务判据，
- *   只作可见信号出厂。⛔ 三态（空／读不出／书夹不在）都不许落成 `no-book` 建档向导：
- *   读不出走 `/textbook/projects` 的错误回包，书夹不在走这一条非空桩。
+ * · **内务判据**（默认）：只回**能打开**的本会话书（`currentProjectId` 等当前书判定用这一条）；
+ *   `book-create`／`demo-run` 的「一会话一本书」前置**不是**这一条：它们用
+ *   `includeUnavailable: true` 再经 `project-list-view.js` 的共享切分，把本会话自己的失效桩也算作
+ *   已有一本（否则旧书失效后可再建一本，旧书的失效信号永久消失）。
+ * · **界面读通道**（`includeUnavailable: true`）：额外回**本会话自己的不可用条目**的桩
+ *   `{ id, session, unavailable: { state, reason } }`。归属判据有两条：
+ *   ① 书夹还在、身份件读得出 ⇒ 只认 `meta.session`（唯一真源，与能打开的书同一句）；
+ *   ② 书夹读不出（目录不在／断链／身份件坏）⇒ `meta.session` 读不到，只认登记时写进
+ *      registry 行的 `session`（{@link registerProject} 的第三参）；没有记录或记录属于别会话
+ *      ⇒ **不面向任何会话下发这条桩**（无归属的坏条目不是任何会话的书，更不许被当当前书）。
+ *   ⛔ 三态（空／读不出／书夹不在）里的「书夹不在」对**归属明确的本会话**仍走非空桩；
+ *   旧的无归属坏条目只留在 registry，不污染其他会话的发现列表。**桩恒 `current:false`**——
+ *   它只作可见信号，不可被当成当前书或发现顺序里的第一本。
+ *
+ * **旧行的归属回填**：root 可解析且身份件读得出、`meta.session` 是非空字符串，而 registry 行
+ * 没有有效 `session` 时，把 `meta.session` 补写进该行（一次调用里收集、合并成一次 `writeRegistry`
+ * 原子替换；已有有效 `session` 不覆盖，读不出 meta／空 `meta.session` 不猜不写）。这样书夹日后
+ * 目录丢失或身份件坏掉时，本会话仍能拿回自己的失效桩——旧行不会无声落成「没书」。
  *
  * 2026-12-12 会话收口那一轮：返回**不裁行**（三处 409 前置与界面书单都靠「全部」），但每一条 meta
  * 多一格 `current: boolean`——「哪一本是当前书」由 {@link currentProjectId} 一处定，⛔ 各读点
@@ -1443,15 +1279,21 @@ function readEvents(projectId, after) {
  */
 function listProjects(sessionId, { includeUnavailable = false, currentId = null } = {}) {
   const projects = []
-  for (const id of Object.keys(readRegistry())) {
+  /** 本轮读到、但登记行还没记住的归属（写盘留到循环之后，一次调用至多写一次）。 */
+  const pendingSessions = new Map()
+  for (const [id, entry] of Object.entries(readRegistry())) {
     if (!PROJECT_ID_RE.test(id)) continue
+    // 书夹读不出时唯一的归属线索：登记时的会话。旧条目没有这一格 ⇒ 无归属 ⇒ 不下发桩。
+    const recordedSession = typeof entry?.session === 'string' && entry.session !== ''
+      ? entry.session
+      : null
     // 每次动作重查根类型与 canonical 根（不缓存）——书可搬、链接可改指向，缓存会骗人。
     const resolved = resolveBookRoot(id)
     if (resolved.state !== 'ok') {
-      if (includeUnavailable) {
+      if (includeUnavailable && recordedSession === sessionId) {
         projects.push({
           id,
-          session: null,
+          session: sessionId,
           unavailable: { state: resolved.state, reason: resolved.reason },
         })
       }
@@ -1462,23 +1304,48 @@ function listProjects(sessionId, { includeUnavailable = false, currentId = null 
       meta = readMeta(id)
     } catch {
       // 根在、身份文件坏了：同样是一条「不可用」，不是「没有这本书」。
-      if (includeUnavailable) projects.push({ id, session: null, unavailable: { state: 'unavailable', reason: 'unreadable' } })
+      if (includeUnavailable && recordedSession === sessionId) {
+        projects.push({ id, session: sessionId, unavailable: { state: 'unavailable', reason: 'unreadable' } })
+      }
       continue
     }
     if (meta === null) {
-      if (includeUnavailable) projects.push({ id, session: null, unavailable: { state: 'unavailable', reason: 'no-signature' } })
+      if (includeUnavailable && recordedSession === sessionId) {
+        projects.push({ id, session: sessionId, unavailable: { state: 'unavailable', reason: 'no-signature' } })
+      }
       continue
+    }
+    if (recordedSession === null && typeof meta.session === 'string' && meta.session !== '') {
+      pendingSessions.set(id, meta.session)
     }
     if (meta.session !== sessionId) continue
     projects.push(meta)
   }
+  if (pendingSessions.size > 0) {
+    try {
+      const registry = readRegistry()
+      let changed = false
+      for (const [id, session] of pendingSessions) {
+        const entry = registry[id]
+        if (entry === undefined || typeof entry.dir !== 'string' || entry.dir === '') continue
+        if (typeof entry.session === 'string' && entry.session !== '') continue // 已有有效值不覆盖
+        registry[id] = { ...entry, session }
+        changed = true
+      }
+      if (changed) writeRegistry(registry)
+    } catch {
+      /* 回填失败不拖垮本次列表；下次列表再试（只在确有可补的行时才走到这里） */
+    }
+  }
   projects.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-  const ids = new Set(projects.map((meta) => meta.id))
+  // 「当前书」只在**可用书**里选：不可用桩不是发现顺序的候选，也永远不拿 current。
+  const selectable = projects.filter((entry) => entry.unavailable === undefined)
+  const ids = new Set(selectable.map((meta) => meta.id))
   const focus = focusProjectOf(sessionId)
   const current = typeof currentId === 'string' && ids.has(currentId)
     ? currentId
-    : (focus !== null && ids.has(focus) ? focus : (projects[0]?.id ?? null))
-  for (const meta of projects) meta.current = meta.id === current
+    : (focus !== null && ids.has(focus) ? focus : (selectable[0]?.id ?? null))
+  for (const meta of projects) meta.current = meta.unavailable === undefined && meta.id === current
   return projects
 }
 
@@ -1597,6 +1464,40 @@ function removeTreeManual(node) {
   }
 }
 
+
+/**
+ * 机器写选材记录（`工作区/选材.json`）——**唯一写侧入口**（ADR-0070 决策 4）。
+ *
+ * 原子落盘：先在与目标同目录落一个暂存件，再用既有的 `moveAcrossDevices` 改名盖到目标；
+ * 同盘 rename 保证目标要么是改前那一份、要么是改后那一份。⛔ 子助手不直接调它：AI 只回交
+ * 严格 JSON，由主笔/机器校验后走这一处落盘；⛔ 不写 `knowledge-map.json` 或人的剔除件。
+ *
+ * @param {string} projectId
+ * @param {object} record 已通过 `selectionRecordProblems()` 校验的选材记录
+ * @returns {string} 落盘路径（绝对）
+ */
+export function writeSelectionRecord(projectId, record) {
+  const path = workFile(projectId, SELECTION_RECORD_FILE_NAME)
+  mkdirSync(dirname(path), { recursive: true })
+  const temporary = `${path}.${process.pid}.tmp`
+  writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`, 'utf8')
+  moveAcrossDevices(temporary, path)
+  return path
+}
+
+/**
+ * 丢弃旧选材记录（切回整本／重判之前）——走既有归档原语，不原地硬删；原位置从此不存在。
+ *
+ * @param {string} projectId
+ * @returns {{items: object[], trimmed: object, misses: string[]}}
+ */
+export function discardSelectionRecord(projectId) {
+  // 没有旧件时什么都不做（不无端建 `_旧版产物/` 目录）。
+  if (!existsSync(workFile(projectId, SELECTION_RECORD_FILE_NAME))) {
+    return { items: [{ name: SELECTION_RECORD_FILE_NAME, outcome: 'missing' }], trimmed: { removed: 0, failed: 0 }, misses: [] }
+  }
+  return archiveWorkArtifacts(projectId, [SELECTION_RECORD_FILE_NAME])
+}
 
 /**
  * 移动文件/目录到目标：同盘走 rename（快）；跨盘（EXDEV，如书文件夹在 D:\ 而 $DSH_HOME 在 C:\）
@@ -1876,6 +1777,10 @@ function foldGate(projectId, wanted = null) {
       mode: decision.data.mode ?? null,
       reasons: decision.data.reasons ?? [],
       note: decision.data.note ?? '',
+      // 第 2 关重出请求（ADR-0078 决策 3）：只在这一笔决策真有请求时透出；没有请求时**不长这个键**。
+      ...(decision.data.formRequest === undefined ? {} : { formRequest: decision.data.formRequest }),
+      // 第 1 关路线重出请求：与 formRequest 同形状，只在真有请求时透出。
+      ...(decision.data.routeRequest === undefined ? {} : { routeRequest: decision.data.routeRequest }),
     },
     prevProposal: prevProposal === null ? null : {
       seq: prevProposal.seq,
@@ -3702,6 +3607,7 @@ function advance(projectId, fromPhase, toPhase) {
   // 先落「阶段结束」再改状态、最后落「阶段开始」：原先「改状态 → 整份写回旧状态 → 记一笔」的顺序
   // 每次阶段推进都必产一个重号（机制一）。现在状态改在 updateMeta 里（不碰账高），
   // 两笔事件的序号都来自「记一笔」自己那份当场新读。
+  const priorPhase = readMeta(projectId)?.phase
   if (fromPhase !== undefined) {
     appendEvent(projectId, 'textbook/phase-end', { phase: fromPhase, label: PHASE_LABELS[fromPhase] })
   }
@@ -3714,6 +3620,9 @@ function advance(projectId, fromPhase, toPhase) {
     delete meta.lastErrorHuman
   })
   appendEvent(projectId, 'textbook/phase-start', { phase: toPhase, label: PHASE_LABELS[toPhase] })
+  // 进入最后检查＝开一期（`advance(5,6)` 是所有把书带进阶段 6 的转换之一；已在阶段 6 里
+  // 反复调 advance 不重复开期）。演示书／非阶段 6 由 `openCheckingPeriod` 自己兜底。
+  if (toPhase === 6 && Number(priorPhase) !== 6) openCheckingPeriod(projectId)
 }
 
 
@@ -3945,6 +3854,81 @@ function convertDirectTextSources(projectId, allSources, directSources) {
   }
 }
 
+/**
+ * 本地转换格式（epub／html／htm／xhtml）的「转换」：把原件交 01 的本地转换模块解析成
+ * `材料/转换稿/<NN>-<基名>/full.md`（图片同目录），**不调 MinerU、不占额度、不记云端批次账**。
+ *
+ * 为什么按源落 `failed` 而不整批中止（ADR-0077 决策 5／ADR-0028）：
+ *   · 每份源自己的结局写在自己的那一格，一份 DRM／缺 OPF／零内容只拖住它自己，
+ *     同批其它 pending 照常转换；全部 pending 处理完由既有循环停在材料准备等用户逐份表态；
+ *   · `converted`／`md` 的唯一写点仍是 `runPhase1` 这一支——上传写面只置 pending；
+ *   · 失败原因必须落到 `lastErrorHuman` 与错误事件里（点名文件与原因），⛔ 不静默吞掉。
+ * 运行转换前先确认原件在盘上：缺了沿用既有「源文件缺失」错误路径（整批返回 error）。
+ *
+ * @returns {'ok'|'error'} 只有「源文件缺失」这类批级错误才返回 error；转换失败记在各自那一格。
+ */
+function convertLocalFormatSources(projectId, allSources, localSources) {
+  const failures = []
+  try {
+    for (const item of localSources) {
+      const index = allSources.indexOf(item)
+      // 目录名剥本地转换表的后缀，再剥云端已知表——与云端档、直读档同一个 `<NN>-<基名>` 形状。
+      const stem = sanitizeFolderName(stripKnownExtension(stripLocalConvertExtension(item.file))).slice(0, 24)
+      const sub = `${String(index + 1).padStart(2, '0')}-${stem}`
+      const from = join(sourcesDir(projectId), item.file)
+      if (!existsSync(from)) {
+        updateMeta(projectId, (state) => { state.status = 'error' })
+        appendEvent(projectId, 'textbook/error', { task: '材料', message: `源文件缺失: ${item.file}` })
+        return 'error'
+      }
+      const outDir = join(sourcesMdDir(projectId), sub)
+      try {
+        const bytes = readFileSync(from)
+        const result = convertLocalMaterial({
+          format: materialExtensionOf(item.file),
+          fileName: item.file,
+          bytes,
+          outDir,
+        })
+        // 逐份当场写回（当场新读）：一份失败不把已经成功的份一起丢掉。
+        updateMeta(projectId, (state) => {
+          const target = (state.sources ?? []).find((source) => source.file === item.file)
+          if (target === undefined) return
+          target.converted = 'ok'
+          target.md = join(sub, result.md)
+        })
+      } catch (error) {
+        // DRM 是「结构完好但工作台解不开」，用户要做的是换版本；按错误码映射成那句人话，
+        // 不借坏件那句「已损坏」叫用户重新下载（ADR-0077 决策 5）。
+        const reason = error?.code === LOCAL_CONVERT_ERROR_CODES.DRM_ENCRYPTED
+          ? '带 DRM 加密，工作台解不开，请换一份可读的版本'
+          : String(error instanceof Error ? error.message : error)
+        failures.push({ name: item.file, reason })
+        updateMeta(projectId, (state) => {
+          const target = (state.sources ?? []).find((source) => source.file === item.file)
+          if (target === undefined) return
+          target.converted = 'failed'
+          delete target.md
+        })
+      }
+    }
+  } catch (error) {
+    const message = String(error instanceof Error ? error.message : error)
+    updateMeta(projectId, (state) => {
+      state.status = 'error'
+      state.lastErrorHuman = message
+    })
+    appendEvent(projectId, 'textbook/error', { task: '材料', message })
+    return 'error'
+  }
+  if (failures.length > 0) {
+    const message = `这些材料没法在本地转换：${failures.map((one) => `${one.name}（${one.reason}）`).join('；')}`
+    updateMeta(projectId, (state) => { state.lastErrorHuman = message })
+    appendEvent(projectId, 'textbook/error', { task: '材料', message })
+  }
+  return 'ok'
+}
+
 
 /**
  * 转换收尾：放掉「正在转换」的自证与那 15 分钟租约。
@@ -4040,11 +4024,22 @@ async function runPhase1(_ctx, projectId, meta) {
       settleConversion(projectId)
       return 'error'
     }
-    // 直读格式（md）先做掉——恒等复制，不调 MinerU、不出进度笔。
+    // 直读格式（md／markdown／txt）先做掉——恒等复制，不调 MinerU、不出进度笔。
     // 处理完 `continue` 重新读状态，再让云端那一批照旧走下面那段批量转换。
     const directPending = pending.filter((one) => isDirectTextMaterial(one.file))
     if (directPending.length > 0) {
       if (convertDirectTextSources(projectId, currentSources, directPending) === 'error') {
+        settleConversion(projectId)
+        return 'error'
+      }
+      continue
+    }
+    // 本地转换格式（epub／html／htm／xhtml）必须在 `pending[0]` 走云端之前做掉：
+    // 否则 .epub 会被送进 MinerU 云端通道（那张镜像表根本不认它，整批打回）。
+    // 失败只写各自那一格 `failed`，不拖累同批其它 pending；不写云端批次账、不出 MinerU 进度笔。
+    const localPending = pending.filter((one) => isLocalConvertMaterial(one.file))
+    if (localPending.length > 0) {
+      if (convertLocalFormatSources(projectId, currentSources, localPending) === 'error') {
         settleConversion(projectId)
         return 'error'
       }
@@ -5883,7 +5878,8 @@ function chapterFormDeliveryProblems(projectId) {
   const reading = readCompositionValues(projectId)
   if (reading === null || reading.source !== '07') return []
   const pool = chapterFormPool(projectId)
-  return compositionProblems(reading.values, pool, { registeredIds: Object.keys(pool) })
+  const route = bookRouteOf(readMeta(projectId) ?? {})
+  return compositionProblems(reading.values, pool, { registeredIds: Object.keys(pool), route })
 }
 
 /**
@@ -6046,7 +6042,8 @@ function prepareOutlineComposition(projectId, valuesInput) {
   const checked = starter === null || !isPlainObject(valuesInput)
     ? valuesInput
     : expandRejectedFromPack({ values: valuesInput, face: starter.face, pool })
-  const problems = compositionProblems(checked, pool, { registeredIds: Object.keys(pool) })
+  const route = bookRouteOf(readMeta(projectId) ?? {})
+  const problems = compositionProblems(checked, pool, { registeredIds: Object.keys(pool), route })
   if (problems.length > 0) return { ok: false, stage: 'problems', problems }
   const projected = {
     [COMPOSITION_BOARDS_CELL]: checked[COMPOSITION_BOARDS_CELL],
@@ -6694,10 +6691,16 @@ function styleSpecDeclaresNoExercises(projectId) {
  * ⚠️ 自 `ADR-0052` 决策 2 起**形态不再判**：本函数的 `route`
  * 只如实回给调用方，⛔ 不改变机器判什么。
  *
+ * **板内小节标签的声明读点只有这一处**（G3′ 的白名单另一半，`chapter-handbook.js` 第 ⑩ 条）：
+ * 写作规范第 2 项里那一行 `板内小节标签：读题、定思路、写步骤、核验、答案`（顿号分隔）。
+ * 读法与「禁用词：」「脚手架标题：」**同一个** `parseStyleSpecList`——⛔ 不在判据模块里硬编码词表，
+ * 也⛔ 不在调用点另写一条正则。读不出 ⇒ 空集 ⇒ G3′ 退回「只认板块表与形状表」（没声明≠默认放行）。
+ *
  * @param {string} projectId
  * @param {string} chapterText 章正文全文
  * @param {{route?: string}|null} [meta]
- * @returns {{problems: object[], readings: object, bodyText: string, boards: string[], position: object|null, route: string|null}}
+ * @returns {{problems: object[], readings: object, bodyText: string, boards: string[], sectionLabels: string[],
+ *   position: object|null, route: string|null, declared: boolean}}
  */
 export function chapterHandbookReading(projectId, chapterText, meta = null) {
   const specPath = workFile(projectId, 'style-spec.md')
@@ -6714,17 +6717,19 @@ export function chapterHandbookReading(projectId, chapterText, meta = null) {
   // `qualityContractBaseline` 的注释），拦交付那一格归 `runQualityChecks`（单列一项 `fail`）。
   const boards = qualityContractBaseline(projectId, spec).boards ?? []
   const position = handbookPositionExpectation(spec)
+  // 板内小节标签：**声明面派生**（第 2 项那一行）。⭐ 这是它唯一的读点——判据本体只收集合。
+  const sectionLabels = parseStyleSpecList(spec, '板内小节标签') ?? []
   const route = typeof meta?.route === 'string' && meta.route.trim() !== '' ? meta.route.trim() : null
   // 本书有没有**采纳**手册板块：style-spec 的板块表里声明了教学区，或正文里有「章末教学区规范」。
   // 没声明 ⇒ 两条都不判（老书／还没写到这一项的书），⛔ 不误杀；练习闸门也照旧扫全章。
   const declared = boards.some((board) => /教学区|带读手册|教师手册/.test(board)) || /章末教学区/.test(spec)
-  const { problems, readings } = handbookProblems({ chapterText, route, boards, position, enabled: declared })
+  const { problems, readings } = handbookProblems({ chapterText, route, boards, sectionLabels, position, enabled: declared })
   // 正文＝**本章里标题命中教学区的那一节**之前的那一段（`ADR-0052` 决策 3 的新算法，与 G3′ 共用同一个
   // 边界）；没有教学区（或本书没采纳手册板块）时退回全文——练习闸门照旧扫全章。
   const sections = h2Sections(chapterText)
   const index = sections.findIndex((section) => isTeachingAreaTitle(section.title))
   const bodyText = index === -1 ? chapterText : chapterText.slice(0, sections[index].start)
-  return { problems, readings, bodyText: declared ? bodyText : chapterText, boards, position, route, declared }
+  return { problems, readings, bodyText: declared ? bodyText : chapterText, boards, sectionLabels, position, route, declared }
 }
 
 
@@ -7184,8 +7189,28 @@ function chapterAuditProblemText(row) {
     + `检查记录 ${row.present ? clockText(row.auditedModifiedAt) : '不在'}）`
 }
 
-function runQualityChecks(projectId) {
+/**
+ * 交付期的选材记录闸（ADR-0070 决策 7）：`meta.selection === 'excerpt'` 时，`工作区/选材.json`
+ * 缺失／损坏或选中成员已不在当前知识点图上 ⇒ 单列一项 `fail`（`checkBlocksDelivery` 拦交付）。
+ * 老书（缺键／非法存量值按 `full`）不触发这一行。
+ */
+function selectionAxisDeliveryCheck(projectId, meta) {
+  if (selectionOf(meta) !== 'excerpt') return null
+  const collection = readCoverageCollection(projectId)
+  if (collection.selectionProblems.length === 0) return null
+  const named = collection.selectionProblems.slice(0, 3).join('；')
+  const more = collection.selectionProblems.length > 3 ? `……共 ${collection.selectionProblems.length} 处` : ''
+  return {
+    name: '选材记录有效（文海拾贝）',
+    ok: false,
+    state: 'fail',
+    note: `选材是文海拾贝，但选材记录不成立（${named}${more}）。${SELECTION_RECORD_REL} 必须在盘、可读、成员都在当前知识点图上（选中簇＝最高分、≤20 条）；改好它或回站 2 重新判簇，⛔ 机器不静默改回整本。`,
+  }
+}
+
+function runQualityChecks(projectId, options = {}) {
   const meta = readMeta(projectId)
+  const allowCheckingResidual = options?.allowCheckingResidual === true
   const bookPath = bookAbsPath(projectId)
   const sourceCount = (meta?.sources ?? []).length
   const chapterCount = meta?.outline?.chapters?.length ?? 1
@@ -7221,6 +7246,7 @@ function runQualityChecks(projectId) {
     ? legacyAuditNames.length < chapterCount
     : auditCoverage.length < chapterCount
   const auditWaived = waived(projectId, 'audit-skip')
+  const auditCheckOk = auditWaived || (!auditScopeShort && auditBlocked.length === 0)
   const scaffoldWaived = waived(projectId, 'scaffold-keep')
   const gateWaived = waived(projectId, 'gate-skip')
   // ⚠️ 这里原先有一个 `const otherWaived = waived(projectId, 'other')`：**一票放行整族**的旧形状。
@@ -7316,7 +7342,10 @@ function runQualityChecks(projectId) {
       // 机器检查 `name` 是机器身份词），改的是它背后那条判据：从「数 audit 文件个数」变成
       // 「每章都有且不过期」。点名时给正文与检查记录各自的时刻，交付面能当场核。
       name: '所有章节都有审计记录',
-      ok: auditWaived || (!auditScopeShort && auditBlocked.length === 0),
+      ok: auditCheckOk,
+      // 到界收下（checking-liveness/03）：检查期未清是残余，不写成通过（ok 仍为 false），
+      // 只把 state 标成 residual-accepted，由 `final-approve` 的到界分支按残余放行并另立残余行。
+      ...(allowCheckingResidual && auditCheckOk !== true ? { state: 'residual-accepted' } : {}),
       note: auditWaived
         ? '你已同意：不要求每章都有独立检查'
         : (auditScopeShort
@@ -7386,6 +7415,10 @@ function runQualityChecks(projectId) {
   // `user`／认不出 ⇒ 「已跳过（未验）」（`skipped`）。行形状与每一句的唯一出处是
   // `domain-rules.skippedStepCheckRow`（⛔ 本文件不手拼；`ok` 三档都是 false，没有一档验过）。
   // ⚠️ 这些行不是「又一道闸」：放行判定按 `NON_BLOCKING_CHECK_STATES` 把它们排除在「没过」之外。
+  {
+    const selectionCheck = selectionAxisDeliveryCheck(projectId, meta)
+    if (selectionCheck !== null) checks.push(selectionCheck)
+  }
   for (const skip of skippedSteps) checks.push(skippedStepCheckRow(skip))
   // 声明项**只在写作规范显式声明时才追加这一条**。状态四分：
   //   `declared`      有条目 → 真查；
@@ -8256,6 +8289,7 @@ async function runLoop(ctx, projectId) {
       || meta.status === 'awaiting-gold' || meta.status === 'awaiting-explore'
       || meta.status === 'awaiting-outline' || meta.status === 'awaiting-chapters-review'
       || meta.status === 'awaiting-final-approval'
+      || meta.status === 'awaiting-final-decision'
       || meta.status === 'delivered') return
     let result
     switch (meta.phase) {
@@ -9914,14 +9948,15 @@ function attachInvariants(brief, stageKey, ctx) {
  * 判据正文仍只在 `resources/references/subagent-prompts/writing-agent-prompt.md` 与
  * `resources/references/invariants.md` 一处。⛔ 不新增注入节、不新增恒载——落在既有的
  * 随阶段变的 `hints` 里。
- * ⚠️ 枚举面窄处：只点名基线那三种形状（加粗标签行／纯标签行／用板块名起头的表格单元格），
- * 标题行那一档没写进去；这句的强度＝「让 AI 知道有闸」，⛔ 不是 G3′ 的完整形状表。
- * ⚠️ 后果句点名**章交工验**：G3′ 的唯一调用点在 `actions/chapters.js` 的
- * `chapterHandbookReading`（`stage-submit(chapters)`）；`gold` 站自己的交工**不跑这道闸**
- * （范例章那一章被 `chapterDone` 过滤出 `remaining`），所以这里不写「机器交工时就拒」——
- * 那句话在 gold 站不成立，会让 AI 以为本站有闸。
+ * ⚠️ 枚举面窄处：形状那三种照实点名（标题行／加粗标签行／纯标签行）＋ 用板块名起头的表格单元格；
+ * 这一句的强度＝「让 AI 知道有闸、知道板内小节标签走声明」，⛔ 不是 G3′ 的完整形状表
+ * （表格里出现英文块名、围栏里那两档都不在这一句里，判据正文仍在上面点名的那两份）。
+ * ⚠️ 后果句点名**范例章交工与逐章交工两处**：G3′ 的调用点在 `actions/chapters.js` 的
+ * `stage-submit(gold)`（站 9，范例章交工）与 `stage-submit(chapters)`（逐章交工），
+ * 两处调的是**同一份** `chapterHandbookReading()`——范例章是每章照抄的锚，它不过闸就不进写作派单。
  */
-const CHAPTER_BODY_G3_HINT = '章正文（教学区之前）写散文与内容表格；加粗的标签行、纯标签行、用板块名起头的表格单元格，章交工验时按 G3′ 拒收。'
+const CHAPTER_BODY_G3_HINT = '章正文（教学区之前）写散文与内容表格；标题行（`### …`）、加粗的标签行、纯标签行、英文块名、以及用板块名起头的表格单元格，范例章交工与逐章交工验时都按 G3′ 拒收。'
+  + '板块内部的小节标签（`### Definition: 术语名`、`**读题**：…` 这一类，不是并列板块）写进写作规范第 2 项的 `板内小节标签：…` 声明行后按声明放行；没写进那一行的一律拒收。'
 
 /**
  * 这本书**此刻锁着的体式**：AFK 开着且预选里带 `form` ⇒ 那个 slug；其余 ⇒ `null`。
@@ -9938,41 +9973,104 @@ function lockedPresetFormOf(meta) {
 }
 
 /**
- * 第 2 关起草卡的「体式」那一段——**按这本书的状态分流**（体式唯一权威那一轮）。
+ * 第 2 关起草卡的「体裁」那一段——**按这本书的状态分流**（体式唯一权威那一轮 ＋ ADR-0078 改选重出）。
  *
- * 两种书走两句话，**唯一出处就是这里**（⛔ 别在站卡／工具面／提示词里另抄一份）：
+ * 三种书走三句话，**唯一出处就是这里**（⛔ 别在站卡／工具面／提示词里另抄一份）：
  * · **AFK ＋ 预选了体式**：那句话是「已锁为 X、不得另荐」——预选是用户上传前拍下的值，
  *   提案再推荐一个就是投影改值（spec 不变量 1）。同时点名要读的那一份包与要填的 `values.form`。
- * · **其余（无预选／手动／预选但没选体式）**：照旧「推荐一个体式」，两个合法出口（推荐／不选）不变。
+ * · **手动第 2 关改选体裁重出（有 `formRequest`，且书没有 AFK 预选锁）**：锁死用户改选的那一份
+ *   （或「不选体裁」），要求按它重出、不得另荐；预选锁优先，两者并存按预选那一档说话。
+ * · **其余（无预选／手动／预选但没选体式）**：照旧「推荐一个体裁」，两个合法出口（推荐／不选）不变。
  *
  * ⚠️ 「不选体式」的预选（`preset.values` 没有 `form` 键）归第二档：那条路今天不落实体式
  *    （`afk-takeover` 只在 `presetForm !== ''` 时才走预选落实），起草卡也就不该说「已锁」。
  * ⚠️ 本函数只读 `meta`（不读盘、不写盘），`afkPresetOf()` 已经把形状不对的预选折成 `null`。
  *
  * @param {object|null|undefined} meta 书状态
+ * @param {{form?: string|null}|undefined} [formRequest] 第 2 关当前决策的重出请求（没有则 undefined）
  * @returns {string} 这一段任务词（不带前导换行；调用方自己拼 `\n\n`）
  */
-function gateTwoFormTask(meta) {
+function gateTwoFormTask(meta, formRequest) {
   const lockedForm = lockedPresetFormOf(meta)
+  // `ADR-0078` 决策 5：提案正文只写推荐的／已锁的体裁、为什么、按这个体裁的每章板块设计；
+  // ⛔ 不再写「这一关要定什么」「两件事」「这本书用哪个体裁」——决策项由拍板卡呈现；
+  // 正文里这个轴称「体裁」（提案正文会上屏），机器格仍叫 `values.form`。
+  const noRecap = '**不要再写**「这一关要定什么」「两件事」「这本书用哪个体裁」这类对拍板卡决策区的复述或问句（决策项由拍板卡呈现）；'
+    + '正文里这个轴称「体裁」（提案正文会上屏），机器格仍叫 `values.form`。'
   if (lockedForm !== null) {
-    return '体式（这份成品选哪些板块、按什么骨架拼）：**体式已锁为 `' + lockedForm + '`**——这是用户在上传前拍下的值，'
+    return '体裁（这份成品选哪些板块、按什么骨架拼）：**体裁已锁为 `' + lockedForm + '`**——这是用户在上传前拍下的值，'
       + '你的任务是用它组织全书，**不得另荐**。读 `resources/' + FORM_DIR_REL + lockedForm + '.md`（骨架与铁律都在那一份里），'
       + '并在交办件 `values` 的 `form` 那一格填 `' + lockedForm + '`。'
-      + '⚠️ 交工那一刻机器会核对：`values.form` 与预选不一致当场 400——体式是拍板即锁的值，要改先停跑重拍。'
+      + '提案正文只写「已锁的体裁、为什么、按这个体裁的每章板块设计」；' + noRecap
+      + '⚠️ 交工那一刻机器会核对：`values.form` 与预选不一致当场 400——体裁是拍板即锁的值，要改先停跑重拍。'
+  }
+  // ── 2026-12-28 第 2 关改选体裁＝按新体裁重出（ADR-0078 决策 3）──────────────────
+  // 仅在该书没有 AFK 预选锁时走到这里（上面那一档优先）。请求只活到新提案落地：
+  // 新 `gate-proposal` 一落，`foldGate` 的 `decision` 重置为空，这里自然回到自由档。
+  if (formRequest !== undefined && formRequest !== null) {
+    const requested = typeof formRequest.form === 'string' && formRequest.form !== '' ? formRequest.form : null
+    if (requested !== null) {
+      return '体裁（这份成品选哪些板块、按什么骨架拼）：**体裁已锁为 `' + requested + '`**——这是用户在第 2 关拍板卡上改选的值，'
+        + '要求按它重出方案；按它组织全书，**不得另荐**；交办件 `values.form` 填 `' + requested + '`；交工核对不一致当场 400。'
+        + '读 `resources/' + FORM_DIR_REL + requested + '.md`（骨架与铁律都在那一份里）。'
+        + '提案正文只写「已锁的体裁、为什么、按这个体裁的每章板块设计」；' + noRecap
+    }
+    return '体裁（这份成品选哪些板块、按什么骨架拼）：**用户选定不选体裁**：要求按不选体裁重出方案，**不得另荐**；'
+      + '`values.form` 整格别带，带了当场 400 点名。'
+      + '提案正文只写「不选体裁、为什么、章内板块按写作规范自己写」；' + noRecap
   }
   // ── 期二实施那一轮（`ADR-0051` 决策 9）：**推荐一个体式**那一句 ─────────────────────────
   // 三处派单面之一（另两处＝第 2 关的挂载面加 `references/forms/README.md`、工具面 `values`
   // 的说明补 `form` 一格）。推荐⛔ 不另开字段：它就是提案正文里一句「推荐 X，因为…」。
   // ⚠️「推荐『不选体式』也合法」逐字保留：库存里没有一份经过真书验证的体式，
   // 硬要求必选会逼 AI 编造理由（`ADR-0051` 决策 9 末段）。
-  return '体式（这份成品选哪些板块、按什么骨架拼）：请在提案正文里**推荐一个体式**，并说明为什么不选／为什么选它'
+  return '体裁（这份成品选哪些板块、按什么骨架拼）：请在提案正文里**推荐一个体裁**，并说明为什么不选／为什么选它'
     + '（读 `resources/references/forms/README.md` 的库存与两维取值域）。推荐的**只有两个合法出口**：'
-    + '一是推荐某个体式——把它的 slug 填进交办件 `values` 的 `form` 那一格（与 `boards` 并列，'
-    + '`values.form` 是「选中的体式」、`values.boards` 是「选中的板块」，两者不互相顶替）；'
-    + '二是推荐**不选体式**——那就整格别带（⛔ 别填空串占位）。推荐「不选」也是合法答案：'
-    + '库存里的体式还没有一份经过真书验证，别为了填满这一格编一个理由。'
+    + '一是推荐某个体裁——把它的 slug 填进交办件 `values` 的 `form` 那一格（与 `boards` 并列，'
+    + '`values.form` 是「选中的体裁」、`values.boards` 是「选中的板块」，两者不互相顶替）；'
+    + '二是推荐**不选体裁**——那就整格别带（⛔ 别填空串占位）。推荐「不选」也是合法答案：'
+    + '库存里的体裁还没有一份经过真书验证，别为了填满这一格编一个理由。'
     + '⚠️ 机器不判你的理由好不好，只判形状与覆盖：`values.form` 不是字符串、查不到那份文件、'
-    + '或那份体式声明的支持矩阵不覆盖本书的路线 × 选材，交工当场 400 并点名。'
+    + '或那份体裁声明的支持矩阵不覆盖本书的路线 × 选材，交工当场 400 并点名。'
+    + '⚠️ 界面⛔ 不挂「推荐」字样：推荐只活在这份提案正文里。'
+    + '提案正文只写「推荐哪个体裁、为什么、按这个体裁的每章板块设计」；' + noRecap
+}
+
+/**
+ * 第 1 关起草卡的「路线」那一段——按这本书的状态分流。
+ *
+ * · **没有重出请求（自由档）**：请提案给出**推荐路线与理由**，把推荐的那一条填进交办件
+ *   `values.route`（与 `values.starterPack` 并列）。正文只写「推荐哪条路线、为什么、按这个路线
+ *   怎么组织全书」；⛔ 不再写「这本书主要怎么学」「这一关要定什么」这类对拍板卡决策区的复述
+ *   或问句（决策项由拍板卡呈现）；正文里这个轴称「路线」。
+ * · **第 1 关改选路线重出（有 `routeRequest`）**：锁死用户改选的那一条，要求按它重出、
+ *   **不得另荐**；`values.route` 填它，交工核对不一致当场 400。请求只活到新提案落地：
+ *   新 `gate-proposal` 一落，`foldGate` 的 `decision` 重置为空，这里自然回到自由档。
+ *
+ * ⚠️ 本函数只读 `routeRequest`（不读 `meta.route`）：第 1 关任务词**不按路线分岔**
+ *   （`test-brief-doc-closure.mjs` ③d 的静态格），这里的锁只来自用户的手动改选请求。
+ *
+ * @param {{route?: string}|undefined|null} [routeRequest] 第 1 关当前决策的重出请求（没有则 undefined）
+ * @returns {string} 这一段任务词（不带前导换行；调用方自己拼 `\n\n`）
+ */
+function gateOneRouteTask(routeRequest) {
+  const noRecap = '**不要再写**「这本书主要怎么学」「这一关要定什么」这类对拍板卡决策区的复述或问句'
+    + '（决策项由拍板卡呈现）；正文里这个轴称「路线」。'
+  const requested = routeRequest !== null && typeof routeRequest === 'object'
+    && FORM_ROUTE_VALUES.includes(routeRequest.route)
+    ? routeRequest.route
+    : null
+  if (requested !== null) {
+    return '路线（`human`＝自己也要读／`blueprint`＝只让 AI 老师带着学）：**路线已锁为 `' + requested + '`**——'
+      + '这是用户在第 1 关拍板卡上改选的值，要求按它重出方案；按它组织全书，**不得另荐**；'
+      + '交办件 `values.route` 填 `' + requested + '`；交工核对不一致当场 400。'
+      + '提案正文只写「已锁的路线、为什么、按这个路线组织全书」；' + noRecap
+  }
+  return '路线（`human`＝自己也要读／`blueprint`＝只让 AI 老师带着学）：请在提案正文里**推荐一条路线**并说明理由，'
+    + '把推荐的那一条填进交办件 `values` 的 `route` 那一格（与 `values.starterPack` 并列）。'
+    + '**只有两个合法值**：`human`／`blueprint`；交工核对出别的值当场 400 并点名。'
+    + '提案正文只写「推荐哪条路线、为什么、按这个路线怎么组织全书」；' + noRecap
+    + '⚠️ 机器不判你的理由好不好，只判 `values.route` 是不是 `human`／`blueprint` 之一。'
     + '⚠️ 界面⛔ 不挂「推荐」字样：推荐只活在这份提案正文里。'
 }
 
@@ -10163,7 +10261,7 @@ const STAGE_FACTS = Object.freeze({
       // **跨材料那一层**由探索段内再派的一路产（spec §1）——主笔是交工者，
       // 但判断在那一路上。这一句是它**唯一的调用点**：不写它，第八档在主笔眼里就是一个不知何时用的档位。
       // 成本是一行提示（约 250 字符、只在 explore 段出现一次），换来的是主笔不必自己读全部卡片。
-      `跨材料对齐：全部精读分片落盘之后**再派一路对齐小助手**（\`workbench_act(action=agent-assign, dispatchKind=alignment, note=…)\`，机器按 resources/references/subagent-prompts/alignment-prompt.md 代填：它读**全部卡片**），它带回来的是**跨材料的边**与「同一件事跨材料合并」的结论。交工时把它的 \`edges\` 与 \`alignment\` 两个参数**原样**带上（机器把书级边接在各片边之后、把合并落成一张卡 ＋ \`mergedFrom\` ＋ 位置索引，并当场现算查环）。⛔ 别自己改分片里的卡、也别自己改知识点图。`,
+      `跨材料对齐：全部精读分片落盘之后**再派一路对齐小助手**（\`workbench_act(action=agent-assign, dispatchKind=alignment, note=…)\`，机器按 resources/references/subagent-prompts/alignment-prompt.md 代填：它读**全部卡片**），它带回来的是**跨材料的边**与「同一件事跨材料合并」的结论。交工时把它的 \`edges\` 与 \`alignment\` 两个参数**原样**带上：\`alignment.merges\` 有合并就逐组交；一条都合并不了也必须交 \`merges:[]\` ＋ \`noMerges:[{a,b,reason}]\`（逐对说明哪两张卡看着像、为什么不该合并；同一张卡只点一次名；每一对都必须是跨材料的两张卡）——空数组不是「没得说」的出口。两份的形状与样例照 resources/references/subagent-prompts/alignment-prompt.md 的「输出」一节，⛔ 别自己改（机器把书级边接在各片边之后、把合并落成一张卡 ＋ \`mergedFrom\` ＋ 位置索引，并当场现算查环）。⛔ 别自己改分片里的卡、也别自己改知识点图。`,
       '无论自己读还是派小助手，文件操作用文件工具（read/write/edit/glob/grep），别用 shell（工具纪律见 audit-and-testing.md §九，跨平台一致）。',
       `写完用 stage-submit（stage=explore）交工，带 teachingFocus、chapterSuggestion 与 readerSlices（片，实在分不出来可以不交）；机器会验 工作区/explore.md（必做小节逐项在场，见 outputs）、每份转换完成的材料各有一片 ${knowledgeShardRel('NN')} 与一份 ${readingRel('NN')}、材料分量声明（≥2 份源时逐源要有 standing，真题源还要显式表态有无配套答案与评分标准——单源可省）、chapterSuggestion（${CHAPTER_COUNT_POLICY_TEXT}）、以及 readerSlices 的形状（片数 ≥1、片级非空、members 按 title 在知识点图上对得上），缺一件当场 400 并逐件点名；知识点图由机器拼，不用你交。`,
     ]
@@ -10188,7 +10286,7 @@ const STAGE_FACTS = Object.freeze({
       // 照旧适用，只是它现在管的对象是**目标**；改判落纸见 `docs/adr/0037-*.md` 的 `## Amendment`）。
       // ⚠️ 这里⛔ 不写上游结论件的路径：站 3 的结论件与 `工作区/目标-v<版本>.md` 由**站 3 那一票**落，
       // 站 4 吃它要走的指针也归那一票接线（本票只改这一关**怎么做**，不替上游编一个还不存在的路径）。
-      '1': '复核并细化学习目标（这一关**不再从零推导**）：对着上游那一站已经拍定的 3–5 条目标逐条过一遍，把这一关要动的地方记成三条——新增哪一条、把哪一条改写成什么、删掉哪一条；这三条随本关提案一起交给用户拍板。另外答一句：这本书主要怎么学（用户会在这张卡上把这一项拍定）。最大的坑是什么？',
+      '1': '复核并细化学习目标（这一关**不再从零推导**）：对着上游那一站已经拍定的 3–5 条目标逐条过一遍，把这一关要动的地方记成三条——新增哪一条、把哪一条改写成什么、删掉哪一条；这三条随本关提案一起交给用户拍板。最大的坑是什么？',
       '2': '教学模式选型与板块语法：读了模式库，考虑过哪些、拒绝哪些、为什么；选中的模式解决本书哪个教学问题；设计每章的板块结构。'
         // 2026-11 可组合板块一期（2026-11 可组合板块那一轮决定 7）：交办件明写两句
         // ——**该交什么形状**与**缺了会怎样**。⛔ 不只住在工具参数的描述里（那一处主笔读交办件时看不到）。
@@ -10198,8 +10296,9 @@ const STAGE_FACTS = Object.freeze({
         + '**这一格可选**：不交就整格别带（⛔ 别填 `[]` 或 `null`，那会被读成「本书一块都不要」）。'
         + '缺了会怎样：这一次拍板照旧能过，但机器基线只从写作规范读——你选中的那几块在交付前的机器检查里不会被要求「每章都有」。'
         // ── 体式唯一权威那一轮：体式那一段**按书的状态分流**（AFK 有预选 ⇒「已锁，不得另荐」；
-        // 其余 ⇒ 照旧「推荐一个体式」）。文案的唯一出处是 `gateTwoFormTask()`，⛔ 别在这里再抄一份。
-        + '\n\n' + gateTwoFormTask(meta),
+        // 手动改选重出 ⇒ 同样锁死；其余 ⇒ 照旧「推荐一个体裁」）。文案的唯一出处是
+        // `gateTwoFormTask()`，⛔ 别在这里再抄一份。
+        + '\n\n' + gateTwoFormTask(meta, gateDecision?.decision?.formRequest),
       '3': '整书教学架构：知识链主线、卷/部划分、特殊章、跨章引用机制、附录策略、贯穿案例约定、跨章事实表（每章的**锚定知识点来自知识地图**：探查段拼出来的知识点图 工作区/knowledge-map.json；无源书没有知识点清单时，改写锚定的源任务或概念）。⚠️ **逐章骨架表不在这一关写**（它归「章节安排」那一站按本关定下的架构逐章落——两处各写一张表正是「一处说 10 章、另一处 12 章」那个打架实例的来路）。**另有两件在**这一步**就要答、不能拖到写范式章才答**：①本书第一读者是谁（AI 老师 / 人类读者）；②防螺旋铁律的**设计期禁令**——从这一关拍板到写作规范产出之间，不许自行加章/加附录/加机制级板块，真要加等用户走定点修改重新拍板（style-spec 里的「防螺旋铁律」那一项记的是**定稿之后**的回炉规则，两半不是一回事）。\n\n**这一关必须交结构化架构值**：`values = {chapters: 正整数, volumes: [{name, from, to}]}`——`volumes` 从 1 起无缝覆盖到 `chapters`（1 章也可交付、不设上下限）；大纲的章数与每章所属卷都按这一份硬对账，不一致当场 400。**同一次交工还要把教学点预算放进 `values.budget`**（工具面会把它剥成服务端的 `body.budget`）：`{version:1, chapters, perChapterMax:20, budget: chapters×20, required:[{title,id?,why}], reference:[{title,why}], cut:[{title,reason}]}`——三类并起来必须等于知识地图的全量 title、两两不交、必教条数不超过 `budget`；超预算当场 400，并给出「至少 N 章或裁 M 点」。',
     }[String(gate)] ?? ''
     // ── 2026-12 起始包那一轮：站 4 的「起点建议」与站 5 的「默认体式」两段任务词 ─────────────
@@ -10210,6 +10309,9 @@ const STAGE_FACTS = Object.freeze({
     //    那份包），⛔ 不按这本书当前的路线分岔——本支的代码行零 `route` 是既有判据
     //    （`test-brief-doc-closure.mjs` 的静态格）钉住的形状。
     if (String(gate) === '1') {
+      // 第 1 关路线那一段：自由档给结构化推荐口径；手动改选重出时锁死用户选的那一条。
+      // 文案的唯一出处是 `gateOneRouteTask()`，⛔ 别在这里再抄一份。
+      facts.gateTask += '\n\n' + gateOneRouteTask(gateDecision?.decision?.routeRequest)
       const catalog = readStarterPackCatalog()
       const listed = (catalog === null ? [] : catalog.packs)
         // 当时 · B：stale 的包不列——它不能当起点，列出来只会引 AI 去交一只会被判 `stale` 的包。
@@ -10235,8 +10337,10 @@ const STAGE_FACTS = Object.freeze({
       const starterForm = starter === null ? '' : String(starter.cell).split('/')[0]
       // 体式唯一权威那一轮：预选把体式锁死时**不再给「起点默认体式」**——那一段会让 AI 推荐
       // 一个与预选不同的值，而预选是拍板即锁的（上面 `gateTwoFormTask()` 已经说了「已锁」）。
-      // 预选没选体式／手动模式不受影响（`lockedForm === null` 照旧给这一段）。
-      if (starter !== null && starterForm !== '' && lockedPresetFormOf(meta) === null) {
+      // 第 2 关改选体裁重出请求在场时同一处置（ADR-0078 决策 3）：那一段同样会让 AI 另荐一个。
+      // 预选没选体式／手动模式且无请求时不受影响（`lockedForm === null` 且无请求照旧给这一段）。
+      if (starter !== null && starterForm !== '' && lockedPresetFormOf(meta) === null
+        && gateDecision?.decision?.formRequest === undefined) {
         const starterName = typeof starter.face.name === 'string' && starter.face.name !== '' ? starter.face.name : starter.id
         facts.gateTask += `\n\n起点给的默认体式：这本书的起点是「${starterName}」（格 \`${starter.cell}\`），`
           + `它的默认体式是 \`${starterForm}\`——先按它在提案里推荐、把 slug 填进 values.form（用户仍可改）。`
@@ -10264,6 +10368,8 @@ const STAGE_FACTS = Object.freeze({
     facts.previousDecision = current === null || current.gate !== gate ? null : {
       version: current.version, status: current.status,
       reasons: current.decision?.reasons ?? [], note: current.decision?.note ?? '',
+      ...(current.decision?.formRequest === undefined ? {} : { formRequest: current.decision.formRequest }),
+      ...(current.decision?.routeRequest === undefined ? {} : { routeRequest: current.decision.routeRequest }),
     }
     // ── 2026-10 确认点重构那一轮（票面落点 (b)）：站 4 → 站 5 那一根 tracer bullet ──
     // 站 5（＝第 2 关）的派单件里**逐字**出现那句三行指针：①上一站结论件的路径 ②读哪些键
@@ -10359,7 +10465,7 @@ const STAGE_FACTS = Object.freeze({
     // 2026-10-27 维护者裁决：「章节：上限不再限制。」
     // 「章数允许只出一章」——章数政策只引用 `domain-rules.CHAPTER_COUNT_POLICY_TEXT` 这一句，
     // ⛔ 不在这里写区间、也⛔ 不新造「建议区间」的软读数（交办、工具说明与交工判据同源）。
-    facts.outputs = `chapters 数组通过 stage-submit（stage=outline）提交：[{title,outline(一句话),source:"资料N：小节或主题",targetWords,points:[知识点…],volumeReason(一句依据)}]（${CHAPTER_COUNT_POLICY_TEXT}），外加 goldChapter（1 基章号）与 goldChapterReason（一句理由）。`
+    facts.outputs = `chapters 数组通过 stage-submit（stage=outline）提交：[{title,outline(一句话),source:"资料N：小节或主题",targetWords,points:[知识点…],volumeReason(一句依据),volume(所属卷名;上游拍板过卷结构时逐章必填、逐字等于所属分区的名字;⛔ 没拍过就别写占位)}]（${CHAPTER_COUNT_POLICY_TEXT}），外加 goldChapter（1 基章号）与 goldChapterReason（一句理由）。`
       // **站 6 拍板的章数落进交办件**——它取代了原先
       // 「篇幅档位派生的上限」（三档删除）。⚠️ 这一句是**承诺面**，与 `actions/chapters.js` 里
       // 那条对账读数读的是**同一个数**（`readDecisionChapterCount`）。
@@ -10427,14 +10533,13 @@ const STAGE_FACTS = Object.freeze({
       const orderCollection = readCoverageCollection(projectId)
       const ordered = knowledgeOrderFromCoverage(orderCollection, meta.outline?.chapters ?? null)
       if (ordered !== null) {
-        const nameOf = new Map(orderCollection.cards.map((card) => [card.key, card.name ?? card.key]))
         const readings = ordered.readings
         const fields = orderReadingFieldsOf(readings)
         let sentence = ' **按图排序的起草建议**（只按 `prereq` 边算出的先后；⛔ 不是章序、⛔ 不是段边界）：'
         if (ordered.status === 'ok') {
-          sentence += `下面这 ${ordered.order.length} 条是按图排出的先后（纯标题，供你起草时参考；`
-            + '章怎么分、每章收哪些点仍由你定）：\n'
-            + ordered.order.map((key, index) => `${index + 1}. ${nameOf.get(key) ?? key}`).join('\n')
+          sentence = ` **按图排序的起草建议**（⛔ 不是章序、⛔ 不是段边界）：共 ${ordered.order.length} 条`
+            + `（排序口径：只按 \`prereq\` 边拓扑序、同层 \`card.key\` 字典序；纯标题）。`
+            + `**必读** \`${OUTLINE_ORDER_REL}\`（完整清单，每次派单现算覆盖）。`
         } else if (ordered.status === 'cycle') {
           sentence += `图里有环（${ordered.cycleMembers.join('、')}），这一次**不按图排序**——`
             + '先按你自己的判断写，机器不改图、也不剪环。'
@@ -10444,6 +10549,9 @@ const STAGE_FACTS = Object.freeze({
           const named = readings.unknownEndpoints.length > 0 ? readings.unknownEndpoints.join('、') : '缺一端的边'
           sentence += `图里有 ${fields.unresolvedPrereq} 条 \`prereq\` 边的端点不在卡表里（${named}），`
             + '这一次**不按图排序**——先按你自己的判断写，机器不改图。'
+        }
+        if (ordered.status !== 'ok') {
+          sentence += `（本次没有可读的有序清单；\`${OUTLINE_ORDER_REL}\` 只记了这一次不排序的原因。）`
         }
         const vsGraph = fields.outlineVsGraph === null
           ? 'null（本次是首稿，还没有 outline 可对账）'
@@ -10644,7 +10752,7 @@ const STAGE_FACTS = Object.freeze({
       // ⚠️ `dispatchKind=audit` 自此后就是铺章的正常那一跳（不再是「脚本跑不了时的口子」）。
       '章级审计（dispatchKind=audit）就是写完整本时的正常那一跳：用 `workbench_act(action=agent-assign, dispatchKind=audit, chapter=N)` 派，机器按模板代填、结算后替你判；别再手写或转发审计模板正文。',
       '每交一章前先 workbench_status 查有没有新抽查意见，有就先处理（修订 → 重新审计 → 机器验货）再继续；该章意见未处置机器会拒收。',
-      '写完整本途中的引导杠杆：来了用户意见/风格线变化 → 先 send_message 转达给正在写那一章的小助手（别等整章写完再打回），并落一行 progress；小助手跑完没交齐 → 优先用 send_message 唤醒原来那个小助手（忘了是谁就用 list_agents 按「章号 + 角色」的 label 召回），不用重派。细则见 audit-and-testing.md §十一。',
+      '写完整本途中的引导杠杆：来了用户意见/风格线变化 → engine 已按章自动转给正在写那一章的小助手并通知你的 inbox，你不用再为同一条调 send_message（通道未覆盖的额外引导仍可用它，并落一行 progress）；小助手跑完没交齐 → 优先用 send_message 唤醒原来那个小助手（忘了是谁就用 list_agents 按「章号 + 角色」的 label 召回），不用重派。细则见 audit-and-testing.md §十一。',
       // 当时 · P30＋P42：焦点区主卡逐字显示最近一条 progress（顶部横幅只出状态词那半截，
       // 见 audit-and-testing.md §11.5②），所以「只在开工时发一条」等于对外宣称一件
       // 已经结束的事；而要用户拍板的那类决定记进 progress，机器侧就无从知道有**一个问题悬着**。
@@ -10663,7 +10771,7 @@ const STAGE_FACTS = Object.freeze({
       '要用户拍板时先把影响预告给出来：凡是你要在几个选项里请用户选、而选哪条会牵动已经写好或已经拍板的内容（例如全书体量、章节结构、范例章写法），**每个选项的说明都要各带一句影响预告**，照「影响预告：这一步改了，这些要一起重做：…」那个形状说人话——按现在已写 N 章、累计多少汉字说清：选它要重写哪几章、最终落在多少汉字。三条路各有各的代价（实测里最忠于用户当初拍板的那条恰好最贵），不许等用户点完再在正文里补一句「我倾向」。',
       // 写作那一路的派单也改机器代填（dispatchKind=writing）——上面那一行
       // 要带的东西仍由模板规定，但**填模板的人是机器**，主笔只给章号＋一句叮嘱。
-      '派写作小助手用 `workbench_act(action=agent-assign, dispatchKind=writing, chapter=N, shard=MM, note=…)`：机器按 writing-agent-prompt.md 模板代填本章骨架／知识点清单／材料定位／范例章路径／写作规范；必须带的东西仍以那份模板为准（本章知识点清单 remaining[].points、本章在知识链中的位置与跨章引用指向、范例章路径与写作规范），**你不再手抄模板**。',
+      '派写作小助手用 `workbench_act(action=agent-assign, dispatchKind=writing, chapter=N, shard=MM, note=…)`：机器按 writing-agent-prompt.md 模板代填本章骨架／知识点清单／材料定位／范例章路径／写作规范；必须带的东西仍以那份模板为准（本章知识点清单 remaining[].points、本章在知识链中的位置与跨章引用指向、范例章路径与写作规范），**你不再手抄模板**。模板里「本章 points 的 title 要原样落进正文（完整 title 可放章首「本章要点」列表或章末小结，正文用核心词自然行文）」是硬约束（机器只认原串，换说法读不到）：收工回报里要看得出缺不缺，缺了先补再交，⛔ 不用清单句凑在场。',
       '跨章引用纪律：前向引用只到大纲承诺粒度（「第 N 章会展开」），禁止编造未写章节的具体数字/结论/例题；审计小助手按 audit-agent-prompt.md 派，要求其扫跨章引用存在性（含前向承诺失配）。',
       // 2026-10 上下文预算那一轮（ADR-0030 决策 4）：回灌预算从交办说明这一层点一次名——形状与逐类
       // 一档表的唯一出处是 audit-and-testing.md §九「回灌三件套」，这里只点两档与出处，不重述形状。
@@ -11153,6 +11261,9 @@ function cardStatusLines(brief) {
     lines.push(`- ${brief.sectionMismatch.length} 处不变量小节切不出（按指针回读原文）`)
   }
   if (typeof brief?.customPatterns === 'string' && brief.customPatterns.trim() !== '') lines.push('- 有用户自定义模式卡：逐张读完再选型（见 customPatterns）')
+  if (typeof brief?.selectionAxis === 'string' && brief.selectionAxis.trim() !== '') {
+    lines.push(brief.selectionAxis.startsWith('- ') ? brief.selectionAxis : `- ${brief.selectionAxis}`)
+  }
   if (lines.length === 0) lines.push('- 无阻断项')
   return lines
 }
@@ -11261,7 +11372,7 @@ function cardFailureLines(brief) {
     case 'outline':
       return [
         '- 400 points 漏/多 → 按知识地图逐条对',
-        '- 400 字段缺 → 补 targetWords/volumeReason',
+        '- 400 字段缺 → 补 targetWords/volumeReason（拍过卷结构时还要 volume）',
         '- 400 goldChapter 越界 → 1..章数',
       ]
     case 'gold':
@@ -11642,13 +11753,13 @@ export function draftCardProblems(card) {
 //   没有任何理由付方法论全文（改前回包 5,602 字符，站卡 394 字符躺在 `brief.card` 里没发）。
 export const STAGE_BRIEF_CARD_ONLY_STAGES = Object.freeze({
   explore: Object.freeze(['stage', 'task', 'materials', 'parallelReads', 'requiredSections', 'userFeedback', 'pendingInterventions', 'dir']),
-  gold: Object.freeze(['stage', 'chapter', 'title', 'targetWords', 'chapterSource', 'dir', 'decisionPointer', 'goldOpinions', 'userFeedback']),
-  chapters: Object.freeze(['stage', 'total', 'remaining', 'pendingReviews', 'userFeedback', 'dir', 'maxConcurrentSubagents']),
-  merge: Object.freeze(['stage', 'task', 'outputs', 'dir']),
-  final: Object.freeze(['stage', 'finalScopes', 'finalSummary', 'userFeedback', 'redoItems', 'dir']),
-  goal: Object.freeze(['stage', 'task', 'outputs', 'hints', 'decisionPointer', 'userFeedback', 'materials', 'dir']),
-  gate: Object.freeze(['stage', 'gate', 'gateLabel', 'task', 'gateTask', 'outputs', 'previousDecision', 'customPatterns', 'decisionPointer', 'references', 'materials', 'dir']),
-  outline: Object.freeze(['stage', 'task', 'outputs', 'hints', 'references', 'decisionPointer', 'userFeedback', 'materials', 'dir']),
+  gold: Object.freeze(['stage', 'chapter', 'title', 'targetWords', 'chapterSource', 'dir', 'decisionPointer', 'goldOpinions', 'userFeedback', 'selectionAxis']),
+  chapters: Object.freeze(['stage', 'total', 'remaining', 'pendingReviews', 'userFeedback', 'dir', 'maxConcurrentSubagents', 'selectionAxis']),
+  merge: Object.freeze(['stage', 'task', 'outputs', 'dir', 'selectionAxis']),
+  final: Object.freeze(['stage', 'finalScopes', 'finalSummary', 'userFeedback', 'redoItems', 'dir', 'selectionAxis']),
+  goal: Object.freeze(['stage', 'task', 'outputs', 'hints', 'decisionPointer', 'userFeedback', 'materials', 'dir', 'selectionAxis']),
+  gate: Object.freeze(['stage', 'gate', 'gateLabel', 'task', 'gateTask', 'outputs', 'previousDecision', 'customPatterns', 'decisionPointer', 'references', 'materials', 'dir', 'selectionAxis']),
+  outline: Object.freeze(['stage', 'task', 'outputs', 'hints', 'references', 'decisionPointer', 'userFeedback', 'materials', 'dir', 'selectionAxis']),
 })
 
 /**
@@ -11883,38 +11994,173 @@ export function briefCoreProblems(promptPack) {
 }
 
 /**
+ * 交办拼装的**可预期失败**（结构化 4xx，⛔ 不再冒泡成 HTTP 500）。
+ *
+ * 形状是「机器可读字段 ＋ 可操作中文文案」：边界（`workflow.js` 的 dispatch catch）按类型认它，
+ * 落一条 `textbook/error`（⛔ 不改书状态、不新增停点）并把同一组字段放进 4xx 回包。
+ */
+export class BriefAssemblyError extends Error {
+  constructor({
+    code = 'BRIEF_BUDGET_EXCEEDED',
+    task = '',
+    stage = null,
+    segment = null,
+    actual = 0,
+    limit = 0,
+    over = 0,
+    suggestions = [],
+    segments = {},
+    droppedPointers = 0,
+    message = '',
+  } = {}) {
+    super(message)
+    this.name = 'BriefAssemblyError'
+    this.code = code
+    this.task = task
+    this.stage = stage
+    this.segment = segment
+    this.actual = actual
+    this.limit = limit
+    this.over = over
+    this.suggestions = suggestions
+    this.segments = segments
+    this.droppedPointers = droppedPointers
+  }
+}
+
+/** 交办新增段各分段的 UTF-8 字节数（与 `briefInstructionChars()` 同一把尺子；分段各量自己的 JSON）。 */
+function briefSegmentSizesOf(brief) {
+  const projection = briefInstructionProjection(brief)
+  const sizes = {}
+  for (const key of ['task', 'outputs', 'gateTask', 'promptPack']) {
+    if (!Object.prototype.hasOwnProperty.call(projection, key)) continue
+    sizes[key] = Buffer.byteLength(JSON.stringify(projection[key]), 'utf8')
+  }
+  const core = projection.promptPack?.core
+  if (core !== undefined && core !== null) sizes['promptPack.core'] = Buffer.byteLength(JSON.stringify(core), 'utf8')
+  return sizes
+}
+
+/** 最大的那一段（并列时取声明序靠前者）。 */
+function largestBriefSegmentOf(segments) {
+  let largest = null
+  for (const key of Object.keys(segments)) {
+    if (largest === null || segments[key] > segments[largest]) largest = key
+  }
+  return largest
+}
+
+/** 分段 → 人话段名（⛔ 不把 task／promptPack 这类机器键摆给 AI／用户）。 */
+const BRIEF_SEGMENT_HUMAN = Object.freeze({
+  task: '任务段',
+  outputs: '产物段',
+  gateTask: '拍板任务段',
+  promptPack: '提示词包',
+  'promptPack.core': '交办核心',
+})
+
+/** 按最大段给可照做的减量建议（排第一的是最直接的那一条）。 */
+function briefBudgetSuggestionsOf(segment, droppedPointers) {
+  const name = BRIEF_SEGMENT_HUMAN[segment] ?? '交办正文'
+  const suggestions = []
+  if (segment === 'promptPack' || segment === 'promptPack.core') {
+    suggestions.push(`把${name}改短（交办核心 ≤1,500 字符）；减少或降级非 must 指针（本次已自动摘 ${droppedPointers} 个）`)
+  } else if (segment === 'outputs') {
+    suggestions.push('把产物段改短：只留路径与要点，长说明挪到指针让子助手按路径读')
+  } else if (segment === 'gateTask') {
+    suggestions.push('把拍板任务段改短：去掉重复的前提说明，只留必须照做的判断要点')
+  } else {
+    suggestions.push('把任务段里的长段改短，或去掉任务里的长段（长内容改走指针/产物路径让子助手按路径读）')
+  }
+  if (segment !== 'promptPack' && segment !== 'promptPack.core') {
+    suggestions.push(`减少或降级非 must 指针（本次已自动摘 ${droppedPointers} 个）`)
+  }
+  return suggestions
+}
+
+/**
  * 交办新增段的预算执行（`spec.md` §5.2 的降级顺序）：**只降非 must 指针**，must 与核心一个字不动。
  *
  * 超限时从指针表尾部往前摘非 must 指针（§5.2 没写方向；取「后列的先降」＝裁剪表里越靠后越可选），
- * 摘到 ≤8,192 为止；摘光非 must 仍超 ⇒ **拒发**并点名超出的字符数（⛔ 不截断、⛔ 不砍任务段与产物段）。
+ * 摘到 ≤8,192 为止；摘光非 must 仍超 ⇒ **拒发**并抛出带结构字段的 `BriefAssemblyError`
+ * （哪一段／实际大小／上限／超出量／减量建议；⛔ 不截断、⛔ 不砍任务段与产物段）。
  *
  * ⚠️ 会**就地**摘 `brief.promptPack.pointers`（调用方拿到的就是最终交办件）。
  *
  * @returns {{chars: number, max: number, droppedPointers: object[], pointerCount: number}}
  */
 export function planBriefBudget(brief) {
+  const stage = typeof brief?.stage === 'string' ? brief.stage : null
+  const task = stage === null ? '' : stageLabel(stage, brief?.gate ?? null)
+  const limit = BRIEF_INSTRUCTION_MAX_CHARS
   const coreProblems = briefCoreProblems(brief?.promptPack)
   if (coreProblems.length > 0) {
-    throw new Error(`交办核心不合格（${coreProblems.length} 条）：\n${coreProblems.map((p) => `· ${p}`).join('\n')}`)
+    const actual = briefInstructionChars(brief)
+    const over = Math.max(0, actual - limit)
+    const segments = briefSegmentSizesOf(brief)
+    const suggestions = [
+      '把交办核心换回体裁包 `## 铁律` 整节（≤1,500 字符），⛔ 别塞整份包',
+      '确认每站恰好 1 份 inline 核心、其余包只给路径、指针 ≤5',
+    ]
+    throw new BriefAssemblyError({
+      code: 'BRIEF_CORE_INVALID',
+      task,
+      stage,
+      segment: 'promptPack.core',
+      actual,
+      limit,
+      over,
+      suggestions,
+      segments,
+      droppedPointers: 0,
+      message: `交办核心不合格（${coreProblems.length} 条）：\n${coreProblems.map((p) => `· ${p}`).join('\n')}`
+        + `\n实际新增段 ${actual} 字节（上限 ${limit}）；建议：${suggestions.join('；')}`,
+    })
   }
   const pointers = brief.promptPack.pointers
   const droppedPointers = []
   let chars = briefInstructionChars(brief)
-  while (chars > BRIEF_INSTRUCTION_MAX_CHARS) {
+  while (chars > limit) {
     const index = pointers.map((pointer, at) => (pointer.must === false ? at : -1)).filter((at) => at >= 0).pop()
     if (index === undefined) break
     droppedPointers.push(pointers.splice(index, 1)[0])
     chars = briefInstructionChars(brief)
   }
-  if (chars > BRIEF_INSTRUCTION_MAX_CHARS) {
-    throw new Error(`交办新增段 ${chars} 字符 > ${BRIEF_INSTRUCTION_MAX_CHARS}：只剩 must 指针、核心与任务段不降`
-      + `（非 must 指针已摘 ${droppedPointers.length} 个）。⛔ 不截断、不砍任务段与产物段——先把核心改短或去掉任务里的长段。`)
+  if (chars > limit) {
+    const over = chars - limit
+    // 摘完非 must 指针之后再量各段（否则已摘掉的指针仍会把 promptPack 算得偏大）。
+    const segments = briefSegmentSizesOf(brief)
+    const segment = largestBriefSegmentOf(segments)
+    const suggestions = briefBudgetSuggestionsOf(segment, droppedPointers.length)
+    const segmentText = segment === null
+      ? ''
+      : `最大段是${BRIEF_SEGMENT_HUMAN[segment] ?? segment}（${segments[segment]} 字节）`
+    throw new BriefAssemblyError({
+      code: 'BRIEF_BUDGET_EXCEEDED',
+      task,
+      stage,
+      segment,
+      actual: chars,
+      limit,
+      over,
+      suggestions,
+      segments,
+      droppedPointers: droppedPointers.length,
+      message: `交办新增段 ${chars} 字节 > ${limit}（超出 ${over} 字节；${segmentText}）：只剩 must 指针、核心与任务段不降`
+        + `（非 must 指针已摘 ${droppedPointers.length} 个）。⛔ 不截断、不砍任务段与产物段——${suggestions.join('；')}。`,
+    })
   }
-  return { chars, max: BRIEF_INSTRUCTION_MAX_CHARS, droppedPointers, pointerCount: pointers.length }
+  return { chars, max: limit, droppedPointers, pointerCount: pointers.length }
 }
 
-/** 给主 AI 的阶段任务说明（stage-brief 返回；全部中文、人话）。 */
-function buildStageBrief(projectId) {
+/**
+ * 给主 AI 的阶段任务说明（stage-brief 返回；全部中文、人话）。
+ *
+ * `enforceBudget=false` 只给**不消费交办正文**的派单档位（`pattern-select`／`excerpt-pick`）：
+ * 它们只从 brief 取 `stage`／`resourceRoot`／`dir`／`dispatch`，不该被当前站的 8,192 预算连坐。
+ * 默认仍执行预算与核心形状判据（`stage-brief` 与要交办正文的 `agent-assign` 档位共用）。
+ */
+function buildStageBrief(projectId, { enforceBudget = true } = {}) {
   const meta = readMeta(projectId)
   const stage = meta?.pendingStage ?? null
   if (stage === null) return null
@@ -11922,6 +12168,16 @@ function buildStageBrief(projectId) {
   // 交办件最前那一格——核心＋其余包路径＋指针。它排在第一，AI 先看到「必须照做的」。
   const promptPack = briefPromptPackFor(projectId, stage, ctx)
   const brief = { promptPack, ...commonBriefFacts(projectId, meta, stage, ctx), ...stageFactsOf(stage, meta, ctx) }
+  // 文海拾贝选材轴 · 下游交办注入（ADR-0070 决策 7）：站 3 起按书注入「范围＝选中簇，只造一章」；
+  // 探查这一趟不注入（那时还没选模式）。整本（含缺键／非法存量值）不注入。
+  if (stage !== 'explore' && selectionOf(meta) === 'excerpt') {
+    const scope = readSelectionScope(projectId)
+    const line = selectionAxisLineOf({ selection: scope.selection, record: scope.record, effectiveTitles: scope.effectiveTitles })
+    if (line !== null) {
+      brief.selectionAxis = line
+      brief.hints = [...(brief.hints ?? []), line]
+    }
+  }
   // 不变量底线只对裁决里那四个阶段/关卡追加（explore / 关卡② / 关卡③ / chapters）。
   attachInvariants(brief, stage, ctx)
   // 2026-10 确认点重构那一轮（spec §5.5 E1）：包地图那一行**每一份交办件都挂**
@@ -12003,7 +12259,7 @@ function buildStageBrief(projectId) {
   // 这是把「哪份文档该出现在哪个 brief」变成**可测事实**的那一步，不是给人看的新负担。
   brief.methodologyDocs = [...new Set(ctx.methodologyDocs)]
   // 交办新增段的预算执行（只降非 must 指针；must 与任务/产物不动）。
-  planBriefBudget(brief)
+  if (enforceBudget) planBriefBudget(brief)
   // 站卡六块（≤3,000 字符）排在最前——主 AI 这一站先读它。
   // 起草站（goal／gate／outline）另有一张三块起草卡（`draftCard`），
   // 排在站卡与交办核心之后（第三位）；它是**另一张**卡（`card` 仍是六块站卡，两套判据各管各的）。

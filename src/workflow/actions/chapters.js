@@ -46,6 +46,8 @@ import {
   STATION_GOALS_DONE_HINT,
   workFile,
   writeWork,
+  writeSelectionRecord,
+  discardSelectionRecord,
   // 交付物四族的写口（按签名挑落点 ＋ 建父目录）与签名判法。
   writeDeliverableFile,
   outlinePath,
@@ -72,6 +74,8 @@ import {
   writeSnapshot,
   proposeGate,
   proposeRevision,
+  // 第 2 关改选体裁重出（ADR-0078 决策 3）：写点要读当前折叠态里的 `formRequest`，⛔ 不自己扫账本。
+  foldGate,
   // `vM` 兼容兜底的**盘上判据**只有这一份（`actions/chapters.js` 的 gate 内联按它取该关
   // 最新版次；⛔ 本文件不另写一份 readdir）。
   proposalFilesOnDisk,
@@ -104,6 +108,9 @@ import {
   // 数「此时还有几个小助手在跑」**只此一份实现**——暂停那一族用的就是它
   // （`collab-signals.js` 的 pause、`gates.js` 重做前那道闸），本跳复用，⛔ 不另写一份计数。
   countRunningSubagents,
+  // 2026-12 章审计失败 AFK 叫醒：只叫醒主笔让它按账本 hint
+  // 看报告或重派，⛔ 不在这里自动重复派审计（那会绕开轮次上限与主笔的节奏）。
+  wakeMainAI,
   // 章级流水线阶段的**唯一写入口**（真书这一跳与演示支那几步共用它）。
   recordChapterStage,
   // 派单件里「这份骨架自己的写法指引」那一格的读点——读
@@ -125,6 +132,27 @@ import {
   // ⛔ 本文件不拼第二份书夹路径表（裸名那一半走 `workFile()`）。
   bookRelOnDisk,
 } from '../engine.js'
+// 检查期计波（`checking-liveness/01`）：派发/交工入口只调这一份，燃料与指纹都归它。
+import {
+  CHECKING_DECISION_TITLE,
+  appendCheckingAppendix,
+  checkingDispatchBlocked,
+  checkingConvergenceProblems,
+  checkingReadings,
+  checkingStopTextOf,
+  discoveryAuditReportPath,
+  discoveryAuditReportRel,
+  discoveryDispatchPlacement,
+  markCheckingConverged,
+  noteCheckingWave,
+  recordDiscoveryRound,
+  settleCheckingTerminal,
+  syncCheckingState,
+} from '../checking-readings.js'
+// 章节安排的**两代落点**与「盘上真有的那一份」（范例章审计矩阵那一格的唯一对账口径；
+// ⛔ 本文件不另写一份「outline.json 还是 outline.md」的扩展名表）。
+// 与 `actions/books.js` 同形：路径族从 `engine/paths.js` 直取，不借道 engine 再导出（不撑宽那个导出面）。
+import { outlineRelCandidates, outlineRelOnDisk } from '../engine/paths.js'
 // 路线默认出口只有一处（ADR-0066）：缺 `meta.route` 时落到 `DEFAULT_ROUTE`（人读）。
 import { routeOf } from '../route-default.js'
 // 站 7 的选卡回路：AFK 开着又缺 `values` 时，机器在**收下交工之前**取组合
@@ -150,7 +178,7 @@ import { finalRedoCheckProblem, mergeFinalRedoCheck, finalRedoCheckText } from '
 // 读数行 `{errors_open, warnings_open, prompts_open, fixed, accepted}` 与形状问题都在那一份实现里。
 // ⛔ 章交工闸／范例章提审／合稿与终检／界面摘要都读它，不各写一份「怎么算通过」。
 // `auditRejectLine` 是「拒收文案只有一个数」的唯一出口。
-import { auditVerdict, auditRejectLine, readingsLine, auditShapeRejectReason, auditScopeOf, AUDIT_READING_KEYS } from '../../audit-semantics.js'
+import { auditVerdict, auditRejectLine, readingsLine, auditShapeRejectReason, auditScopeOf, auditLevelBlocks, AUDIT_READING_KEYS } from '../../audit-semantics.js'
 // payload 字段词汇层（层一）。⚠️ 本文件三处「理由类」字段
 //   （`volumeReason` / `goldChapterReason` / 抽查意见处置 `how`）**共用 `CHAPTER_SIDE_REASON_MAX`**——
 //   它们真的是同一个「人读理由句」那一档；而 `label` / `detail` / 撤销备注各自是另一档。
@@ -179,7 +207,7 @@ import { readDecisionChapterCount, readDecisionValues } from '../decisions.js'
 // ⚠️ 判据本体（「件在不在」）在 `decision-record.js`，⛔ 本文件不另写一份存在性判定。
 // 用户写了意见 ⇒ 自动暂停（判定与落账只此一处，三条意见通路共用）。
 // 站 7 缺 values ＋ AFK 开着时，选卡回路两路都不过要停 AFK——落哪一档用 `afk-stop.js` 的同一份枚举。
-import { AFK_STOP_SHAPE, pauseAfkOnUserVoice } from '../afk-stop.js'
+import { AFK_STOP_SHAPE, pauseAfkOnUserVoice, stopAfk } from '../afk-stop.js'
 // 终检交工那一跳要读「这本书的自动跑开着没有」——读面只此一处（`afkOn`），
 // ⛔ 不在这里自己 `meta.afk?.on === true` 另写一份判据。
 // 体式唯一权威那一轮：第 2 关交工要与**预选**对账（`afkPresetOf()` 是那格的唯一读口）；
@@ -207,7 +235,7 @@ import { valuesBoardsProblems, boardIdProblems } from '../../board-values-contra
 import { scanStyleSpecPointers } from '../../style-spec-pointers.js'
 // 期二实施那一轮：`values.form` 那一格的形状闸**只有一份**（纯叶子 `src/form-asset.js`）——
 // 工具面抛形状错、这一处写点 400（形状 ＋ 存在性 ＋ 支持矩阵），⛔ 不在这里另拼一份。
-import { FORM_DIR_REL, formSelectionProblems, packLawSectionOf, packValueProblems } from '../../form-asset.js'
+import { FORM_DIR_REL, FORM_ROUTE_VALUES, formSelectionProblems, packLawSectionOf, packValueProblems } from '../../form-asset.js'
 // 写作规范 frontmatter 的唯一解析处（`src/frontmatter.js`）——体式唯一权威那一轮要读
 // `style-spec.md` 顶部那一行的 `form:`，⛔ 不在这里另写一份 `---` 围栏正则。
 import { splitFrontmatter } from '../../frontmatter.js'
@@ -277,10 +305,11 @@ import { normalizeTeachingFocus, normalizeKnowledgePointDifficulties, outlinePoi
 import { artifactDataForChapter, artifactDataForGate, artifactDataForStage, artifactDataForLabel } from '../artifact-fields.js'
 // 派单正文的机器代填（纯函数、同输入同输出）——形状出处＝九份派发模板
 // ＋ 终检那一节方法论文档，本动作只负责「读形状 ＋ 填值 ＋ 起子代理 ＋ 落账」。
-import { DispatchShapeError, auditGuideRelFor, dispatchKindSpec, dispatchKinds, selectPacks } from '../dispatch-assembly.js'
+import { DispatchShapeError, EXCERPT_PICK_KIND, auditGuideRelFor, dispatchKindSpec, dispatchKinds, selectPacks } from '../dispatch-assembly.js'
 // 一档派单的「按档读盘 → 拼装 → 失败分档」收在这一扇门里：
 // 本层只递 reader 表与调用方输入，再把结果翻译成 HTTP 码／落账。
 import { buildDispatchPrompt } from '../dispatch-entry.js'
+import { defaultSubagentDeadlineTracker, promptWithDeadline } from '../subagent-deadline.js'
 // 九份模板的正文（`resources/` 下的原样导出层）：唯一读法是 `readResource`（分档答案，带 mtime+size 缓存）。
 // 读不出这一个结局要**显式**处理（500 点名「读不出」），不再靠假串。
 import { readResource, RESOURCES_DIR } from '../../content-lib.js'
@@ -294,6 +323,18 @@ import { verifyChapterAtSubmit, chapterAssemblyReject } from '../chapter-assembl
 // 拼章不再等主笔手动叫——小助手结算／主笔下一次动作时机器自己对账
 // （落账与「只补缺、只重拼过期」的判据都住那一份，⛔ 本文件不另写一套）。
 import { assembleChapterAndRecord, assembleStaleChaptersAndRecord, reconcileReadyChapters } from '../chapter-auto-assemble.js'
+// 写章途中中断通道的数据面（PEP 幂等信号、按章路由、派发映射）。只由动作族调用，
+// `engine.js` 不反向 import 它。
+import {
+  recordReviewSignal,
+  recordWriterDispatch,
+  recordWriterDispatchOutcome,
+  recordChapterDispatch,
+  recordChapterDispatchOutcome,
+  CHAPTER_DISPATCH_KINDS,
+  WRITER_DISPATCH_KINDS,
+  advanceMidrun,
+} from '../midrun-channel.js'
 // 成品 `工作区/book.md` 的拼装口径**只此一份**（纯函数）——合并那一跳与
 // 「最后检查阶段改章后重拼成品」都调它，⛔ 本文件不再自己拼一遍（两份拼装逻辑＝判据自己会漂）。
 import { composeBook } from '../book-assembly.js'
@@ -306,10 +347,21 @@ import { readCrossAuditEdgeLedger } from '../cross-audit-ledger.js'
 // 那份**人的裁决产物**（`工作区/knowledge-map-exclusions.json`）的
 // 读写侧——覆盖闸门与 `outline` 交办读的是**同一份集合**（「知识点 − 被剔除的」），而那份集合的
 // 唯一读侧入口就是这个 `readCoverageCollection`（⛔ 闸门自己一个字不改）。
-import { readCoverageCollection, readExclusions, writeExclusions } from '../knowledge-map-exclusions.js'
+import { readCoverageCollection, readExclusions, writeExclusions, readSelectionScope } from '../knowledge-map-exclusions.js'
+// 文海拾贝选材轴（ADR-0070）：模式读侧、选材记录校验、第 3 关／大纲／章交工与下游形状。
+import {
+  SELECTION_RECORD_REL,
+  excerptThirdGateProblems,
+  selectionOf,
+  selectionRecordProblems,
+  selectionValueProblem,
+} from '../selection-axis.js'
 // 交工那一跳的「outline 与图序」读数——排序本体住 `knowledge-order.js`，
 // ⛔ 本文件不自己写拓扑排序，也不把这条读数接进任何拒收分支。
 import { knowledgeOrderFromCoverage, orderReadingFieldsOf } from '../knowledge-order.js'
+// 站 7 交办的按图清单文件：`buildStageBrief` 是纯读，
+// 「每次派单现算并覆盖写」落在下面 `case 'stage-brief'` 的调用方（与终检汇总件同一条口径）。
+import { refreshOutlineOrderFile } from '../outline-order-file.js'
 // 写作面两个**既有槽**（`{{本章知识链位置说明}}`／`{{知识链前置小节}}`）的
 // 「知识链」——读图那一步只住这里（动作层），读出来的两样**当值**交给 `dispatchValues`（它不碰盘）。
 import { readKnowledgeChainGraph } from '../knowledge-graph-chain.js'
@@ -324,6 +376,7 @@ import {
   STALE_REAUDIT_META_KEY,
   auditCycleReading,
   auditDispatchRoundVerdict,
+  auditIssueKey,
   auditRoundsRowOf,
   auditStatOf,
   bookAuditOpenIssues,
@@ -433,7 +486,7 @@ export function readQuestionnaireAnalyzeTarget(project) {
       // 的值层点名，⛔ 本票不改这个既有行为。
       const entry = buildDispatchPrompt({
         kind: 'questionnaire-author',
-        input: { meta, brief },
+        input: { meta, brief, selectionScope: readSelectionScope(project) },
         readers: { questionnaireAuthor: () => questionnaireAuthor },
         shapeText: raw.text,
       })
@@ -516,7 +569,24 @@ function readPackLaws() {
  *
  * @type {Readonly<Record<string, (projectId: string, meta: object|null) => object>>}
  */
+/**
+ * 选材判簇那一档的读盘位：知识点图路径与知识点数（拼装器本身不读盘）。
+ * 图缺失／形状不对 ⇒ 响着失败（不编一份空图出去）。
+ */
+export function readExcerptPickTarget(project) {
+  const map = readMergedMap(project).map
+  const points = Array.isArray(map?.knowledgePoints) ? map.knowledgePoints : null
+  if (map === null || points === null) {
+    throw new DispatchShapeError('选材判簇派单读不出 工作区/knowledge-map.json 的 knowledgePoints——这是站 2 选材之前必须已有的知识点图；先补探查交工再派')
+  }
+  return {
+    knowledgeMapRel: productFamilyPath('知识地图'),
+    knowledgePointsCount: points.length,
+  }
+}
+
 export const DISPATCH_INPUT_READERS = Object.freeze({
+  excerptPick: (project) => readExcerptPickTarget(project),
   graphReview: (project) => readGraphReviewTarget(project),
   graphInputs: (project) => readKnowledgeChainGraph(project),
   // 写作面两档的「本章要写哪些点」——唯一读侧入口原样当值传下去，
@@ -548,7 +618,18 @@ export const DISPATCH_INPUT_READERS = Object.freeze({
   boundary: (project) => readReaderBoundary(project),
   // 章级审计的**跨轮交接**——上一轮 findings（含每条状态）＋ 本轮正文
   // 相对上一轮审计快照的 diff ＋ 本轮轮次／硬上限。读盘只住 `chapter-audit-rounds.js`（⛔ 拼装器不碰盘）。
-  auditRound: (project, meta, body) => readAuditRoundInput(project, Number(body?.chapter), meta),
+  auditRound: (project, meta, body) => {
+    const n = Number(body?.chapter)
+    const placement = discoveryDispatchPlacement(project, n, meta)
+    const input = readAuditRoundInput(project, n, meta, { round: placement.floor })
+    if (placement.discovery === true) {
+      // 发现双审的两路各占一个普通轮号、各写自己的报告文件（避免两路共用 `audit-NN.md`）。
+      const round = Number.isSafeInteger(input.lifetimeRound) ? input.lifetimeRound : null
+      input.reportRel = discoveryAuditReportRel(n, round)
+      input.reportPath = discoveryAuditReportPath(project, n, round)
+    }
+    return input
+  },
   edgeLedger: (project, meta) => readCrossAuditEdgeLedger(project, meta),
   survey: (project, meta) => materialSurveyInput(project, meta),
   // 写卷那一档的条目清单。
@@ -760,8 +841,8 @@ const ASSEMBLY_WATCH_KINDS = Object.freeze(new Set(dispatchKinds().filter((kind)
  *
  * @returns {{round: number, before: {mtimeMs: number, size: number} | null}}
  */
-function snapshotChapterAuditBeforeDispatch(project, n) {
-  return snapshotAuditRound(project, n)
+function snapshotChapterAuditBeforeDispatch(project, n, options = {}) {
+  return snapshotAuditRound(project, n, options)
 }
 
 /**
@@ -807,13 +888,48 @@ function continueStaleReaudit(ctx, project) {
 }
 
 /**
+ * 审计异常结束时给主笔的叫醒正文（形状契约见 `notice-text.js`：单行、≤120 code point、
+ * 恰一个 `→`、右侧白名单指针）。`detail` 超长时截断，`stopReason`／错误文本必须留可读前缀。
+ */
+function auditFailureWakeText(n, detail) {
+  const prefix = `【工作台】第 ${n} 章审计异常结束（`
+  const suffix = '）：按账本 hint 看报告或重派这一章审计 → workbench_act(action=agent-assign)'
+  const budget = 120 - [...prefix].length - [...suffix].length
+  const raw = String(detail ?? '').replace(/\s+/g, ' ').trim() || '原因不详'
+  const points = [...raw]
+  const clipped = points.length <= budget
+    ? points.join('')
+    : `${points.slice(0, Math.max(0, budget - 1)).join('')}…`
+  return `${prefix}${clipped}${suffix}`
+}
+
+/**
+ * 章审计失败支的 AFK 叫醒（2026-12）：AFK 开着且非演示书时叫醒主笔，
+ * 让它按刚落到账上的 hint 看报告或重派；AFK 关的手动模式保持只落 hint。
+ *
+ * ⚠️ 叫醒只是把停住的主笔推回对话流，⛔ 不替它派第二次审计（轮次上限与重派节奏归主笔）。
+ * ⚠️ `wakeMainAI` 自己处理 no-session／no-agent 等早退；整段再 try/catch，结算钩子绝不抛。
+ */
+function wakeMainOnAuditFailure(ctx, project, n, detail) {
+  try {
+    const meta = readMeta(project)
+    if (!afkOn(meta) || meta?.demo === true) return
+    wakeMainAI(ctx, project, {
+      text: auditFailureWakeText(n, detail),
+      summary: `工作台：第 ${n} 章审计异常结束，请重派`,
+      idPrefix: 'tb-audit-retry',
+    })
+  } catch { /* 叫醒是内务：失败不拖垮结算钩子 */ }
+}
+
+/**
  * 章审计的结算钩子（commit 26bc9db8）——**三支都要落一条 `textbook/hint`**，三支都不许抛。
  *
  * 判定只有一份：`completed` 支读盘后调 `auditVerdict()`（`src/audit-semantics.js`）；
  * ⛔ 不读自报的 `passed` 布尔、⛔ 不另写「读 JSON 看 issues」的第二套。
  * 失败支也必须说话——A/B 实测审计员跑 13–17 分钟是常态，静默等于让主笔等 `wait_agent` 超时。
  *
- * @param {object} ctx 宿主能力（自动跑把轮数上限调高之后要再推一趟状态机）
+ * @param {object} ctx 宿主能力（结算失败要叫醒主笔）
  * @param {string} project 书 id
  * @param {number} n 章号
  * @param {{round: number, before: {mtimeMs: number, size: number} | null}} snapshot
@@ -822,6 +938,11 @@ function continueStaleReaudit(ctx, project) {
  */
 export function recordChapterAuditSettlement(ctx, project, n, snapshot, outcome = {}) {
   const round = snapshot.round
+  // 检查期发现双审的另一路写自己的报告文件；其余轮次仍是工作区那份 `audit-NN.md`。
+  const reportPathFromSnapshot = typeof snapshot?.reportPath === 'string' && snapshot.reportPath !== ''
+    ? snapshot.reportPath
+    : null
+  const reportSourcePath = reportPathFromSnapshot ?? chapterArtifacts(project, n).auditPath
   // 这一轮是不是**机器自己**派的那一路重审：
   // 是 ⇒ 结算那句话要写明「机器自动重审」，让账上一眼看出「谁让它重新变新鲜的」（人／AI／机器）。
   // ⚠️ 标记只在**结算成功**之后才清（见下面 `settled` 之后那一段）：失败／没落盘那几支照旧
@@ -833,24 +954,27 @@ export function recordChapterAuditSettlement(ctx, project, n, snapshot, outcome 
     if (outcome.error !== undefined && outcome.error !== null) {
       const detail = String(outcome.error instanceof Error ? outcome.error.message : outcome.error)
       appendEvent(project, 'textbook/hint', {
-        text: `第 ${n} 章审计结算失败（第 ${round} 轮${byline}）：${detail}——没拿到审计员的结算报告，${auditRel(n)} 可能还是上一轮那一份；按需重派。`,
+        text: `第 ${n} 章检查结算失败（第 ${round} 轮${byline}）：${detail}——没拿到这一轮检查的结算报告，${auditRel(n)} 可能还是上一轮那一份；按需重派。`,
       })
+      wakeMainOnAuditFailure(ctx, project, n, detail)
       return
     }
     if (outcome.stopReason !== 'completed') {
       appendEvent(project, 'textbook/hint', {
-        text: `第 ${n} 章审计没有正常结束（第 ${round} 轮${byline}）：stopReason=${String(outcome.stopReason)}——它可能被中止／出错／超 tokens／拒答；${auditRel(n)} 不一定更新，先看报告或重派。`,
+        text: `第 ${n} 章检查没有正常结束（第 ${round} 轮${byline}）：stopReason=${String(outcome.stopReason)}——它可能被中止／出错／超 tokens／拒答；${auditRel(n)} 不一定更新，先看报告或重派。`,
       })
+      wakeMainOnAuditFailure(ctx, project, n, `stopReason=${String(outcome.stopReason)}`)
       return
     }
     // L5：completed 不等于真写过。派单前有旧报告、而此刻它的 `mtimeMs + size` 一个都没变
     // ⇒ 审计员没落盘；⛔ 不许把派单前那份旧报告当本轮判定（那会把上一轮的结论当成这一轮的）。
     const before = snapshot.before
-    const after = before === null ? null : auditStatOf(chapterArtifacts(project, n).auditPath)
+    const after = before === null ? null : auditStatOf(reportSourcePath)
     if (before !== null && after !== null && after.mtimeMs === before.mtimeMs && after.size === before.size) {
       appendEvent(project, 'textbook/hint', {
-        text: `第 ${n} 章审计结算了（第 ${round} 轮${byline}），但 ${auditRel(n)} 没更新（mtime 与字节数都没变）——像没写过，不是本轮报告；别把上一轮那份当本轮判定，按需重派。`,
+        text: `第 ${n} 章检查结算了（第 ${round} 轮${byline}），但 ${auditRel(n)} 没更新（mtime 与字节数都没变）——像没写过，不是本轮报告；别把上一轮那份当本轮判定，按需重派。`,
       })
+      wakeMainOnAuditFailure(ctx, project, n, '报告没更新')
       return
     }
     // ── **读报告 → 合账 → 求值**（⛔ 不许在合账之前求值）──────────
@@ -859,11 +983,21 @@ export function recordChapterAuditSettlement(ctx, project, n, snapshot, outcome 
     // 「open 全 0、未处置 4 条 ⇒ 未通过」，两条分钟后的账本却是 `open=0、passed=true`。
     // 现在只读报告；求值那一次由 `settleAuditRound` 在**合并后的账本**上调用（`evaluate` 回调），
     // 判据仍是那一份 `auditVerdict`（报告 ＋ 合并后的账本），⛔ 不新造第二套「结算专用」读数。
-    const report = readChapterAudit(project, n)
+    let report = null
+    if (reportPathFromSnapshot === null) {
+      report = readChapterAudit(project, n)
+    } else {
+      try {
+        report = parseAuditJson(readFileSync(reportPathFromSnapshot, 'utf8')).audit
+      } catch {
+        report = null
+      }
+    }
     if (!isPlainObject(report)) {
       appendEvent(project, 'textbook/hint', {
-        text: `第 ${n} 章审计结算了（第 ${round} 轮${byline}），但 ${auditRel(n)} 读不出来（不存在或不是合法 JSON）——没有可判的记录，让审计员补落盘或重派。`,
+        text: `第 ${n} 章检查结算了（第 ${round} 轮${byline}），但 ${auditRel(n)} 读不出来（不存在或不是合法 JSON）——没有可判的记录，让检查方补落盘或重派。`,
       })
+      wakeMainOnAuditFailure(ctx, project, n, '报告读不出来')
       return
     }
     // ── 2026-12 章审计循环那一轮：跨轮账与轮数上限 ─────────────────────────────────────
@@ -873,10 +1007,41 @@ export function recordChapterAuditSettlement(ctx, project, n, snapshot, outcome 
     //    那是「轮次预算按收敛循环算」在账本上唯一能被人读到的位置；原来的顺序读不到它。
     // ⚠️ 求值只算一次：`evaluate` 在合并后的账本上算，返回的同一份 `verdict` 同时决定
     //    `rounds[].passed`（settleAuditRound 写）与下面这条结算行（⛔ 各算一次）。
+    // 发现轮：结算前把这一轮的普通章审计轮号记进 `discovery.rounds[章]`（派单那一跳已记则幂等）。
+    recordDiscoveryRound(project, n, round)
+    // 冻结后：报告里**不在 O 的阻断级** issue 标 `appendix: true`，并追加进新发现附录；
+    // 合账保留该标记（`mergeAuditLedger`），`audit-semantics` 的阻断计数排除它。
+    let reportForSettle = report
+    const settlementMeta = readMeta(project)
+    const checkingAtSettle = settlementMeta?.checkingState
+    const checkingFrozen = checkingAtSettle !== null && checkingAtSettle !== undefined
+      && checkingAtSettle.frozenAt !== null && checkingAtSettle.frozenAt !== undefined
+      && checkingAtSettle.status !== 'discovering'
+    const beforeReading = checkingFrozen ? checkingReadings(project, settlementMeta) : null
+    if (checkingFrozen && Array.isArray(report.issues)) {
+      const obligations = Array.isArray(beforeReading?.obligations?.items) ? beforeReading.obligations.items : []
+      const chapterObligations = new Set(obligations.filter((item) => item.origin === 'chapter').map((item) => item.key))
+      let marked = false
+      const freshAppendix = []
+      const issues = report.issues.map((issue) => {
+        if (!isPlainObject(issue) || issue.tracked === false) return issue
+        if (!auditLevelBlocks(issue.level)) return issue
+        // 书级 lane 的 key 带 `b:` 前缀（与书级账同一命名空间）；冻结后新书级阻断项同样标附录。
+        const key = issue.scope === 'book' ? `b:${auditIssueKey(issue)}` : auditIssueKey(issue)
+        if (chapterObligations.has(key)) return issue
+        if (issue.appendix === true) return issue
+        marked = true
+        freshAppendix.push({ key, origin: 'chapter', chapter: n, level: issue.level ?? null, text: issue.text ?? '' })
+        return { ...issue, appendix: true }
+      })
+      if (marked) reportForSettle = { ...report, issues }
+      if (freshAppendix.length > 0) appendCheckingAppendix(project, freshAppendix, settlementMeta)
+    }
     const settled = settleAuditRound(project, n, {
       round,
-      report,
-      evaluate: (merged) => auditVerdict(report, { ledger: merged }),
+      report: reportForSettle,
+      reportPath: reportPathFromSnapshot,
+      evaluate: (merged) => auditVerdict(reportForSettle, { ledger: merged }),
     })
     if (settled.error !== undefined) {
       try { console.error('[textbook-workflow] 章审计跨轮账落账失败', settled.error) } catch { /* 日志出口坏了也不外泄 */ }
@@ -885,10 +1050,11 @@ export function recordChapterAuditSettlement(ctx, project, n, snapshot, outcome 
       // 这一条是账本上人能看到的那一句：哪一章、哪一份、下一步做什么。
       // ⛔ 合账失败不是「干净」：没有合并后的账本就没有求值结果，**不许**再打印一条结算行（更不许打印通过）。
       appendEvent(project, 'textbook/hint', {
-        text: `⏹ 第 ${n} 章审计结算没能落账（第 ${round} 轮${byline}）：`
+        text: `⏹ 第 ${n} 章检查结算没能落账（第 ${round} 轮${byline}）：`
           + `${String(settled.error instanceof Error ? settled.error.message : settled.error)}。`
           + '这一轮**不记账**——⛔ 不拿「读不到」当「没有未处置」；把那一份修好（或删掉它让下一轮从零重来）再重审。',
       })
+      wakeMainOnAuditFailure(ctx, project, n, `落账失败：${String(settled.error instanceof Error ? settled.error.message : settled.error)}`)
       return
     }
     if (machineReaudit !== null) {
@@ -901,23 +1067,69 @@ export function recordChapterAuditSettlement(ctx, project, n, snapshot, outcome 
     if (!isPlainObject(verdict)) {
       // `settleAuditRound` 正常支一定带回求值结果；回不来时按内务错误兜住，⛔ 不编一份读数打印。
       try { console.error('[textbook-workflow] 章审计结算缺少求值结果') } catch { /* 日志出口坏了也不外泄 */ }
+      wakeMainOnAuditFailure(ctx, project, n, '结算缺少求值结果')
       return
     }
     const shape = verdict.problems.length === 0 ? '' : `；记录形状问题：${auditShapeRejectReason(verdict.problems)}`
     const cycleRound = settled?.row?.cycleRound
     const cycleText = Number.isSafeInteger(cycleRound) ? `（本循环第 ${cycleRound} 轮）` : ''
     appendEvent(project, 'textbook/hint', {
-      text: `第 ${n} 章审计结算（第 ${round} 轮${cycleText}${byline}）：${verdict.passed ? '通过' : '未通过'}——报告读数 ${readingsLine(verdict.readings)}；`
-        + `未处置 ${verdict.blockingOpen} 条（阻断级；报告与跨轮账按 key 去重）；报告 ${auditRel(n)}${shape}`,
+      text: `第 ${n} 章检查结算（第 ${round} 轮${cycleText}${byline}）：${verdict.passed ? '通过' : '未通过'}——报告读数 ${readingsLine(verdict.readings)}；`
+        + `未处置 ${verdict.blockingOpen} 条（阻断级；报告与跨轮账按 key 去重）；报告 ${auditRel(n)}${shape}。`
+        + '这份检查对应当时盘上那份正文；正文以后若再改过，这份记录就不算数、要重审。',
       // 机器自动重审那一轮：账上留形状化的标记（文本之外，机器读得到「谁让它变新鲜的、第几轮」）。
       ...(machineReaudit === null ? {} : { staleReaudit: { chapter: n, round, by: 'machine', cleared: true } }),
       ...(Number.isSafeInteger(cycleRound) ? { cycleRound } : {}),
     })
-    // ── 自动跑把「本循环轮次撞满」自动调高之后，**把状态机再推一趟** ──
-    // 撞满那一刻结算钩子之外没有第二只手会推 `runLoop`（主笔那一趟的审计已经交回、它的 turn 也结束了），
-    // 不推这一下，调高就只是改了一个数：下一轮审计永远派不出去，「继续」是假的。
-    // ⚠️ 与 `continueStaleReaudit` 同一条口径（先问 `isRunning`，`kick` 不幂等）。
-    if (settled?.autoRaised?.raised === true) continueStaleReaudit(ctx, project)
+    // 结算之后同步一次检查期：最后一个发现轮到齐就冻结；已冻结则把报告新发现追加进附录。
+    try { syncCheckingState(project) } catch { /* 检查期同步是内务：坏了不拖垮结算钩子 */ }
+    // 每轮 O 状态变化与回归、O 清空（人话，不把内部 key 上屏）。
+    if (beforeReading !== null) {
+      const afterReading = checkingReadings(project, readMeta(project))
+      const beforeItems = new Map((beforeReading.obligations?.items ?? [])
+        .map((item) => [`${item.origin}|${item.key}`, item]))
+      const changed = []
+      for (const item of afterReading.obligations?.items ?? []) {
+        const prior = beforeItems.get(`${item.origin}|${item.key}`)
+        if (prior !== undefined && prior.status !== item.status) changed.push({ item, from: prior.status, to: item.status })
+      }
+      if (changed.length > 0) {
+        const statusLabel = (status) => status === 'fixed'
+          ? '已修复'
+          : (status === 'accepted-risk' ? '已接受' : (status === 'open' ? '未清' : String(status)))
+        const describe = (entry) => {
+          const where = entry.item.origin === 'chapter'
+            ? `第 ${entry.item.chapter} 章`
+            : (entry.item.origin === 'final' ? '终检' : '跨章')
+          const shortText = String(entry.item.text ?? '').replace(/\s+/gu, ' ').slice(0, 40)
+          return `${where}「${shortText}」${statusLabel(entry.from)}→${statusLabel(entry.to)}`
+        }
+        const openNow = afterReading.obligations?.open ?? 0
+        const openBefore = beforeReading.obligations?.open ?? 0
+        appendEvent(project, 'textbook/hint', {
+          text: `检查期第 ${afterReading.period ?? '?'} 期复核：义务集 O 变化 ${changed.length} 处——${changed.map(describe).join('；')}；`
+            + `未清 ${openBefore} → ${openNow} 条。`,
+          checkingObligations: {
+            period: afterReading.period ?? null,
+            changed: changed.map((entry) => ({
+              key: entry.item.key,
+              origin: entry.item.origin,
+              from: entry.from,
+              to: entry.to,
+            })),
+            open: openNow,
+          },
+        })
+        if (openNow === 0 && openBefore > 0) {
+          appendEvent(project, 'textbook/hint', {
+            text: `检查期第 ${afterReading.period ?? '?'} 期：义务集 O 已清空（未清 0 条）。`,
+            checkingObligationsCleared: { period: afterReading.period ?? null },
+          })
+        }
+      }
+    }
+    // 到界判定（checking-liveness/03）：最后一枚在飞审计结算后仍不清 ⇒ 停在这里交回人。
+    try { settleCheckingTerminal(project) } catch { /* 到界判定是内务：坏了不拖垮结算钩子 */ }
   } catch (error) {
     // 结算钩子是内务：读盘／落账坏了不许拖垮派单（更不许让主笔只看到 wait_agent 超时）。
     // 但空吞会让「四支 hint 全没有」在真机上无声无息，所以留一行日志；`console.error` 本身也可能
@@ -1074,23 +1286,70 @@ export function readChapterAuditSummary(project, n) {
  * 这里只是它的机器判据，本票不许在别处再抄一份契约。
  *
  *  ⚠️ 矩阵里的 `file` 是**书夹相对路径**（`工作区/…`），且要与那份 prompt 里逐字列的示例对账 ⇒
- *  取 `chapterRel`（相对路径那一个），不是 `chapterName`。 */
+ *  取 `chapterRel`（相对路径那一个），不是 `chapterName`。
+ *
+ *  ⚠️ **章节安排那一格按盘上真有的那份解析**：新契约书的盘上可能同时有
+ *  `工作区/outline.json`（`outline-confirm` 那一跳写的）与 `工作区/outline.md`（站 9 写回时产品
+ *  自己重写的），审计员在矩阵里写的是它**刚读到的那一份**。这一格跟盘走（新名在盘 ⇒ 新名，
+ *  否则退回老名），⛔ 不按扩展名判「哪一份才算数」——签名是用户看不见的事，盘面才是事实。 */
 function goldAuditFiles(n, projectId) {
-  // 前四件从族声明派生（`productFamilyPath`），⛔ 不再逐字照抄清单的 `path` 列。
+  // 前四件从族声明派生（`productFamilyPath`），⛔ 不再逐字照抄清单的 `path` 列；
+  // 章节安排那一格是族里唯一「两代落点」的产物，由 `outlineRelOnDisk()`（paths.js）按盘面定。
   return [
     productFamilyPath('探查报告'),
     productFamilyPath('知识地图'),
-    productFamilyPath('章节安排'),
+    outlineRelOnDisk(projectId),
     productFamilyPath('写作规范'),
     chapterRel(n, contract(projectId) ?? 'legacy'),
   ]
 }
 
 
+/** 两个字符串的编辑距离（**只给报错挑「最接近的那一行」用**：短字符串、零依赖、不进判据）。
+ *
+ * 按**码点**切分（`[...text]`），中文路径不会被算成两个字符；面比「人眼觉得像」窄——
+ * 它只量字符级增删改，不认「同一目录不同扩展名」这类语义接近。 */
+function editDistance(left, right) {
+  const a = [...left]
+  const b = [...right]
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i]
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+    }
+    previous = current
+  }
+  return previous[b.length]
+}
+
+/** `matrix` 里与某个必读路径**最接近**的那一行（报错用）：按 `file` 值的编辑距离取最小，同距离取靠前。
+ *
+ * 只认带字符串 `file` 的行：一行没有 `file` 键时「最接近」无从谈起（报错 ① 那半已经把行键列全）。
+ * @returns {{index: number, file: string, distance: number}|null} 没有任何带 `file` 的行 ⇒ `null`
+ */
+function closestMatrixRow(rows, wanted) {
+  let best = null
+  rows.forEach((row, index) => {
+    if (!isPlainObject(row) || typeof row.file !== 'string') return
+    const distance = editDistance(row.file, wanted)
+    if (best === null || distance < best.distance) best = { index, file: row.file, distance }
+  })
+  return best
+}
+
 /** 范例章审计被拒时的**可行动报错**：一次说清三件事——
- *  ① 机器实际解析到的行（行键＋样例）② 契约要求的行形状与 5 个必读文件 ③ 哪一项不对（由 `detail` 说）。
- *  写入侧 `audit-submit` 与读取侧 `stage-submit(gold)` 共用这一个铸造点：两处不会各写一套说法。 */
-function goldAuditError(n, detail, matrix, projectId) {
+ *  ① 机器实际解析到的行（行键＋**每行实际读到的 `file` 值**＋样例）② 契约要求的行形状与 5 个必读文件
+ *  ③ 哪一项不对（由 `detail` 说）。
+ *  写入侧 `audit-submit` 与读取侧 `stage-submit(gold)` 共用这一个铸造点：两处不会各写一套说法。
+ *
+ * ⚠️ **为什么要列出每行的 `file` 值**（2026-12-19 范例章那一笔真机打回的形状）：判据是 `file === rel` 的**严格等值**，
+ * 而旧报错只印行键与前两行样例——五行都在、其中一行的 `file` 差一个字符（`outline.json` 而不是
+ * `outline.md`、多一个空格、带 `./` 前缀）时，写手看到的是「我明明写了 5 行」，指不出是哪一行。
+ * 所以：`wanted` 给了「缺的是哪个必读文件」时，再补一句**最接近的那一行**（距离最近的 `file` 值）。
+ * 这一句只改报错，⛔ 不改任何一条判定的结果。 */
+function goldAuditError(n, detail, matrix, projectId, wanted = null) {
   const rows = Array.isArray(matrix) ? matrix : []
   const keys = []
   rows.forEach((row, index) => {
@@ -1100,12 +1359,24 @@ function goldAuditError(n, detail, matrix, projectId) {
     }
     for (const key of Object.keys(row)) if (!keys.includes(key)) keys.push(key)
   })
+  const fileValues = rows.map((row, index) => {
+    if (!isPlainObject(row)) {
+      return `第 ${index + 1} 行（${row === null ? 'null' : (Array.isArray(row) ? '数组' : typeof row)}，没有 file）`
+    }
+    return `第 ${index + 1} 行「${typeof row.file === 'string' ? row.file : '（没有 file 键）'}」`
+  })
   const samples = []
   for (const row of rows.slice(0, 2)) {
     try { samples.push(JSON.stringify(row).slice(0, 160)) } catch { /* 序列化不了的行只报行键 */ }
   }
+  const near = wanted === null ? null : closestMatrixRow(rows, wanted)
+  const nearNote = near === null
+    ? ''
+    : `；最接近「${wanted}」的是第 ${near.index + 1} 行（file「${near.file}」，差 ${near.distance} 个字符）`
   const got = Array.isArray(matrix)
-    ? `机器解析到 ${rows.length} 行，行键：${keys.length > 0 ? keys.join('、') : '（无）'}；样例：${samples.length > 0 ? samples.join(' ') : '（无）'}`
+    ? `机器解析到 ${rows.length} 行，行键：${keys.length > 0 ? keys.join('、') : '（无）'}；`
+      + `实际读到的 file 值：${fileValues.length > 0 ? fileValues.join('、') : '（无）'}；`
+      + `样例：${samples.length > 0 ? samples.join(' ') : '（无）'}${nearNote}`
     : '机器没能解析出 matrix（整份文件不是合法 JSON，或顶层没有 matrix 键）'
   return `范例章审计不合格（${detail}）。① ${got}。② 契约要求 工作区/${goldAuditName(n)} 是严格 JSON：matrix 对 5 个必读文件各正好一行——${goldAuditFiles(n, projectId).join('、')}；每行形状 {file, quote}，quote 必须从对应文件里逐字复制一行原文。`
 }
@@ -1490,19 +1761,50 @@ export function checkGoldAudit(project, n, raw) {
   if (matrix.length === 0) {
     return { passed: false, rows: 0, error: goldAuditError(n, '缺文档矩阵（matrix 缺失、为空或不是数组）', matrix, projectId) }
   }
+  // 章节安排那一格的两代落点：新名 `工作区/outline.json` 与老名 `工作区/outline.md`
+  // 是**同一件产物**。`goldAuditFiles()` 已按盘面给出「本书那一份」，这里再补两件事：
+  //   ① 矩阵写的是**另一代**、且那一份**真在盘上** ⇒ 接受（审计员读到的是同一件东西），回执点名用它；
+  //   ② 另一代**不在盘上** ⇒ 不接受，但报错要点名「这本书的章节安排是另一份」（不是含糊的「缺一行」）。
+  // ⛔ 四条强度一个字不动：五件必读、各一行、quote 逐字、缺件红。
+  const outlineCandidates = outlineRelCandidates()
+  const outlineSlot = outlineRelOnDisk(projectId)
+  const rowsOnDisk = (rel) => existsSync(join(projectDir(project), rel))
+  const outlineOnDisk = outlineCandidates.filter(rowsOnDisk)
+  let outlineFile = null
   for (const rel of goldAuditFiles(n, projectId)) {
-    const row = matrix.find((m) => m !== null && typeof m === 'object' && m.file === rel)
+    const isOutlineSlot = rel === outlineSlot
+    // 章节安排那一格：只认**盘上真有的**落点（两份都在就都认；只剩一份就只认那一份）。
+    const accepted = isOutlineSlot ? (outlineOnDisk.length > 0 ? outlineOnDisk : outlineCandidates) : [rel]
+    const row = matrix.find((m) => isPlainObject(m) && accepted.includes(m.file))
     if (row === undefined) {
-      return { passed: false, rows: matrix.length, error: goldAuditError(n, `matrix 里没有「${rel}」那一行（每行要用 file 键写文件相对路径）`, matrix, projectId) }
+      const namedElsewhere = isOutlineSlot
+        ? outlineCandidates.filter((candidate) => candidate !== rel && matrix.some((m) => isPlainObject(m) && m.file === candidate))
+        : []
+      const slotNote = namedElsewhere.length === 0
+        ? ''
+        : `；这本书的章节安排是「${rel}」（盘上没有「${namedElsewhere.join('、')}」——两份是同一件产物的两代落点，按盘上有的那一份写）`
+      // `wanted`＝「缺的是哪一个必读文件」：报错据此挑出**最接近的那一行**（只改文案，判定不变）。
+      return { passed: false, rows: matrix.length, error: goldAuditError(n, `matrix 里没有「${rel}」那一行（每行要用 file 键写文件相对路径）${slotNote}`, matrix, projectId, rel) }
     }
-    const full = join(projectDir(project), rel)
+    const fileRel = row.file
+    const full = join(projectDir(project), fileRel)
     if (!existsSync(full)) {
-      return { passed: false, rows: matrix.length, error: goldAuditError(n, `必读文件 ${rel} 还没写出来（先把它写出来，再验审计矩阵）`, matrix, projectId) }
+      // 章节安排那一格：矩阵指的那一份不在、但另一代落点在盘 ⇒ 说清「本书是另一份」。
+      const sibling = isOutlineSlot ? outlineCandidates.find((candidate) => candidate !== fileRel && rowsOnDisk(candidate)) : undefined
+      if (sibling !== undefined) {
+        return {
+          passed: false,
+          rows: matrix.length,
+          error: goldAuditError(n, `章节安排那一格写成了「${fileRel}」，但盘上这本书的章节安排是「${sibling}」——两份是同一件产物的两代落点，按盘上有的那一份写`, matrix, projectId),
+        }
+      }
+      return { passed: false, rows: matrix.length, error: goldAuditError(n, `必读文件 ${fileRel} 还没写出来（先把它写出来，再验审计矩阵）`, matrix, projectId) }
     }
     const text = readFileSync(full, 'utf8')
     if (typeof row.quote !== 'string' || row.quote.trim() === '' || !hasVerbatimLine(text, row.quote)) {
-      return { passed: false, rows: matrix.length, error: goldAuditError(n, `「${rel}」那一行的 quote 对不上（quote 必须从该文件里逐字复制一行原文）`, matrix, projectId) }
+      return { passed: false, rows: matrix.length, error: goldAuditError(n, `「${fileRel}」那一行的 quote 对不上（quote 必须从该文件里逐字复制一行原文）`, matrix, projectId) }
     }
+    if (isOutlineSlot) outlineFile = fileRel
   }
   // 2026-10 金标准前那一轮（债-24 · R12）：「matrix 对 5 个必读文件各**正好一行**」。
   //
@@ -1524,15 +1826,24 @@ export function checkGoldAudit(project, n, raw) {
   // 契约项名，与本题无关、也不冒充它。
   const requiredFiles = goldAuditFiles(n, projectId)
   const rowFileOf = (row) => (isPlainObject(row) ? row.file : undefined)
+  // 章节安排那一格的两代落点算**同一格**：两份路径都归到 `outlineSlot`（不然「两份各写一行」
+  // 会被当成第 6 行「多出来的」，而它其实是同一件产物写了两遍——两种都是红，但话要说对）。
+  const slotOfFile = (file) => {
+    if (typeof file !== 'string') return null
+    if (outlineCandidates.includes(file)) return outlineSlot
+    return requiredFiles.includes(file) ? file : null
+  }
   const extraRows = []
-  const seenFiles = new Map()
+  const seenSlots = new Map()
   matrix.forEach((row, index) => {
     const file = rowFileOf(row)
-    if (typeof file !== 'string' || !requiredFiles.includes(file)) {
+    const slot = slotOfFile(file)
+    if (slot === null) {
       extraRows.push(`第 ${index + 1} 行（${typeof file === 'string' ? file : '没有 file 键'}）`)
       return
     }
-    seenFiles.set(file, (seenFiles.get(file) ?? 0) + 1)
+    if (!seenSlots.has(slot)) seenSlots.set(slot, [])
+    seenSlots.get(slot).push(file)
   })
   if (extraRows.length > 0) {
     return {
@@ -1541,12 +1852,15 @@ export function checkGoldAudit(project, n, raw) {
       error: goldAuditError(n, `matrix 多出 ${extraRows.length} 行、不在这 5 个必读文件里：${extraRows.join('、')}（每个必读文件正好一行，共 5 行）`, matrix, projectId),
     }
   }
-  const duplicatedRows = requiredFiles.filter((rel) => (seenFiles.get(rel) ?? 0) > 1)
+  const duplicatedRows = requiredFiles.filter((rel) => (seenSlots.get(rel)?.length ?? 0) > 1)
   if (duplicatedRows.length > 0) {
+    const duplicatedText = duplicatedRows.map((rel) => (rel === outlineSlot
+      ? `「${rel}」那一格写了 ${seenSlots.get(rel).length} 行（${seenSlots.get(rel).join('、')}——两代落点是同一件产物，只能写一行）`
+      : `「${rel}」写了 ${seenSlots.get(rel).length} 行`)).join('、')
     return {
       passed: false,
       rows: matrix.length,
-      error: goldAuditError(n, `${duplicatedRows.map((rel) => `「${rel}」写了 ${seenFiles.get(rel)} 行`).join('、')}（每个必读文件正好一行，共 5 行；重复行点名拒收）`, matrix, projectId),
+      error: goldAuditError(n, `${duplicatedText}（每个必读文件正好一行，共 5 行；重复行点名拒收）`, matrix, projectId),
     }
   }
   // `passed` 从 issues（level＋status）与跨轮账**现算**，并把读数行说清。
@@ -1570,7 +1884,9 @@ export function checkGoldAudit(project, n, raw) {
       ),
     }
   }
-  return { passed: verdict.passed, rows: matrix.length, readings: verdict.readings, error: null }
+  // `outlineFile`＝这一份矩阵实际用的章节安排落点（新书两份都在时，写哪一份就点名哪一份）：
+  // 回执据此说清「用的哪一代」，不改任何一条判定。
+  return { passed: verdict.passed, rows: matrix.length, readings: verdict.readings, outlineFile, error: null }
 }
 
 
@@ -1591,7 +1907,7 @@ export function checkGoldAudit(project, n, raw) {
  * @param {number} n
  * @returns {string|null} 不合格时的点名句（含章号与读数行），合格 null
  */
-function chapterAuditGateProblem(project, n, { skipPassed = false } = {}) {
+function chapterAuditGateProblem(project, n, { skipPassed = false, residualChapters = null } = {}) {
   // **一份读数**：存在、读得出、账本可读、形状、通过与否都从 `chapterAuditReading` 取，
   // ⛔ 本函数不再自己 `readAuditLedgerReading`／`auditVerdict` 拼第二份。
   // 报告在这一跳只解析一次（`readChapterAudit`），把解析结果交给读数复用——
@@ -1623,6 +1939,13 @@ function chapterAuditGateProblem(project, n, { skipPassed = false } = {}) {
   }
   if (skipPassed) return null
   if (reading.passed !== true) {
+    // 到界收下只把「检查期未清」当残余（唯一来源 `checkingReadings` 的 open O 章节）：
+    // 结构条件（缺报告／读不出／形状／跨轮形状）已在上面逐条拒过，这里的残余才允许放过。
+    const residualAllowed = residualChapters !== null && residualChapters !== undefined
+      && residualChapters.has(n)
+      && reading.blockingOpen > 0
+      && reading.crossRoundProblems.length === 0
+    if (residualAllowed) return null
     // 停住那一档要在这里说出来（合稿／终检闸与章交工闸共用这一句）。
     // ⚠️ 判停与文案**同源**（`chapterBlockedNow`／`auditCycleReading`），
     // ⛔ 不再读 `row.blocked`／`row.stopped` 这个按旧口径存下来的布尔——真书当前那格文案说
@@ -1659,7 +1982,7 @@ function chapterAuditGateProblem(project, n, { skipPassed = false } = {}) {
  * @param {object|null} [meta] 已读账本（省一次读盘）
  * @returns {{checked: number, problems: string[]}}
  */
-function chapterAuditGateProblems(project, meta = null) {
+function chapterAuditGateProblems(project, meta = null, { residualChapters = null } = {}) {
   const subMeta = meta ?? readMeta(project)
   if (subMeta === null || subMeta.demo === true || waived(project, 'audit-skip')) return { checked: 0, problems: [] }
   const chapters = Array.isArray(subMeta.outline?.chapters) ? subMeta.outline.chapters : []
@@ -1669,7 +1992,7 @@ function chapterAuditGateProblems(project, meta = null) {
     // 「已交工」只认账本里那枚事件：账本脏的章也要进这一轮对账并逐章点名（⛔ 不许从面内消失）。
     if (!chapterHasSubmitEvent(project, n, subMeta)) continue
     checked += 1
-    const problem = chapterAuditGateProblem(project, n)
+    const problem = chapterAuditGateProblem(project, n, { residualChapters })
     if (problem !== null) problems.push(problem)
   }
   // 有交工记录就要求全量：否则「十章只对了一章」也会绿（票面 A4 的「十章」）。
@@ -1820,10 +2143,13 @@ function stageDispatchPreconditionProblem(project) {
  *
  * @param {string} project 书夹 id
  * @param {object|null} [meta] 已读的账本（省一次读盘；不传则现读）
- * @param {{report?: string}} [options] `report` 用于认「style-spec 变更：」声明（认可交付那一跳没有新报告）
+ * @param {{report?: string, allowCheckingResidual?: boolean}} [options]
+ *   `report` 用于认「style-spec 变更：」声明（认可交付那一跳没有新报告）；
+ *   `allowCheckingResidual` 只在到界收下时用：把检查期的残余（章审计闸／封顶清单）放过，
+ *   其余非检查期的交付条件照旧拦。
  * @returns {Array<{status: number, message: string}>}
  */
-export function finalDeliveryProblems(project, meta = null, { report = '', atApproval = false } = {}) {
+export function finalDeliveryProblems(project, meta = null, { report = '', atApproval = false, allowCheckingResidual = false } = {}) {
   const subMeta = meta ?? readMeta(project)
   if (subMeta === null || subMeta.demo === true) return []
   const problems = []
@@ -1840,24 +2166,43 @@ export function finalDeliveryProblems(project, meta = null, { report = '', atApp
       message: '缺 工作区/progress.md（进度账本）：每章一行（写完/审计/验货），是中途换人/重做的参照。不需要可先豁免「跳过进度账本检查」再交工。',
     })
   }
+  // 到界收下的「残余」唯一来源是 `checkingReadings` 的 open O（章来源按章、书级 lane 按 key）；
+  // 结构条件（缺交工／缺报告／读不出／形状）不在此列，照旧拦。
+  const residualReading = allowCheckingResidual === true ? checkingReadings(project, subMeta) : null
+  const residualOpen = residualReading !== null && Array.isArray(residualReading.obligations?.items)
+    ? residualReading.obligations.items.filter((item) => item.status === 'open')
+    : []
+  const residualChapterSet = residualReading === null
+    ? null
+    : new Set(residualOpen
+      .filter((item) => item.origin === 'chapter'
+        && !(typeof item.key === 'string' && item.key.startsWith('b:'))
+        && Number.isSafeInteger(Number(item.chapter)))
+      .map((item) => Number(item.chapter)))
+  const residualBookKeys = new Set(residualOpen
+    .filter((item) => item.origin === 'chapter' && typeof item.key === 'string' && item.key.startsWith('b:'))
+    .map((item) => item.key))
   // 2026-10 审计闸语义那一轮 · A4：合稿／终检前每章 `errors_open = 0`（与 merge 那一跳共用同一份）。
   // 放在分查报告之前：章审计有未解决「错误」时，先修章，不必等终检那五份报告都写完才被告知。
-  const auditGate = chapterAuditGateProblems(project, subMeta)
+  const auditGate = chapterAuditGateProblems(project, subMeta, { residualChapters: residualChapterSet })
   if (auditGate.problems.length > 0) {
     problems.push({ status: 400, message: chapterAuditGateRejectReason(auditGate) })
   }
   // 封顶不是出口：到 3 轮仍 open 的章标 `blocked`、跳过继续，但**交付闸列清单、不豁免**。
   const queue = chapterWriteQueue(project, subMeta)
-  if (queue.blocked.length > 0) {
+  const blockedForGate = residualChapterSet === null
+    ? queue.blocked
+    : queue.blocked.filter((entry) => !(entry.open > 0 && residualChapterSet.has(entry.n)))
+  if (blockedForGate.length > 0) {
     problems.push({
       status: 400,
       message: `这些章已到审计轮数上限、标 blocked（⛔ 到上限不是通过，交付闸不豁免）：`
-        + `${queue.blocked.map((entry) => `第 ${entry.n} 章（未处置 ${entry.open} 条）`).join('、')}`
-        + `。逐条处置那 ${queue.blocked.length} 章的未处置清单（重修、或由人提高审计轮数上限后重审）再交付。`,
+        + `${blockedForGate.map((entry) => `第 ${entry.n} 章（未处置 ${entry.open} 条）`).join('、')}`
+        + `。逐条处置那 ${blockedForGate.length} 章的未处置清单（重修、或由人提高审计轮数上限后重审）再交付。`,
     })
   }
   // 书级 lane：`scope:"book"` 的条目只拦交付（不拦章 done）；列清单、不豁免。
-  const bookOpen = bookAuditOpenIssues(project)
+  const bookOpen = bookAuditOpenIssues(project).filter((entry) => !residualBookKeys.has(entry.key))
   if (bookOpen.length > 0) {
     problems.push({
       status: 400,
@@ -1873,7 +2218,7 @@ export function finalDeliveryProblems(project, meta = null, { report = '', atApp
   if (reportMissing.length > 0) {
     problems.push({
       status: 400,
-      message: `分查报告缺失：${reportMissing.join('、')} —— 五路分查每一路都要有一份落盘报告（由写那份报告的小助手自落，协调员不转写），缺 ${reportMissing.length} 份。`,
+      message: `分查报告缺失：${reportMissing.join('、')} —— 五路分查每一路都要有一份落盘报告（由写那份报告的 AI 自落，协调员不转写），缺 ${reportMissing.length} 份。`,
     })
   } else {
     const unreadable = []
@@ -2078,6 +2423,29 @@ function readOutlineJsonIfReadable(path) {
 }
 
 /** 动作族 · 章节执行与审阅：'audit-submit' / 'review' / 'stage-submit' / 'stage-brief' / 'progress'。 */
+/**
+ * 跟踪一次派给子会话的活：到 `TEXTBOOK_DEADLINE_AT` 时 `dispose()`（有 handle）或
+ * `interrupt(childId, {kind:'ancestor', agent:parent})`（无 handle），并落一条带
+ * `cappedBy:deadline` 的 `textbook/hint` 证据。未设 deadline 时什么都不做（行为不变）。
+ */
+function trackSubagentDeadline(ctx, project, { started = null, childId = null, parent = null, label = null } = {}) {
+  return defaultSubagentDeadlineTracker.track({
+    ctx,
+    started,
+    childId,
+    parent,
+    label,
+    onCapped: (record) => {
+      try {
+        appendEvent(project, 'textbook/hint', {
+          text: `⏳ 到点取消子助手「${record.label ?? 'unknown'}」：预算截止（cappedBy:deadline，${record.stoppedVia}）。`,
+          subagentDeadline: record,
+        })
+      } catch { /* 落账失败不影响取消 */ }
+    },
+  })
+}
+
 export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: action, sessionId: sessionId, project: project, body: body, machine: machine }) => {
   /** 拒收入账（(d)，铺满交工类）：**交工被机器拒收**时一律落一条账本事件（含 stage 与原因）——
    *  账本与工作台读得到「交工被拒：<原因>」，不再只活在对话轨迹里。
@@ -2139,6 +2507,15 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       // 意见一并去掉（engine 的 syncPendingReviewsAfterTruncate），没有这个字段就只能靠
       // 「同章 + 原文」猜，同一章提两次一样的意见就会误留孤儿。
       appendEvent(project, 'textbook/review', { reviewId: opinionId, chapter: n, title, comment })
+      // review 写点落账之后接 PEP：生成 durable signal（幂等键 `mr-review:<reviewId>`）。
+      // 通道是内务，坏了不许把提意见本身打回去。
+      try {
+        recordReviewSignal(project, { reviewId: opinionId, chapter: n, text: comment })
+      } catch { /* 通道内务不影响原有提意见路径 */ }
+      // PEP 成功后推进投递（状态机内务，失败不把提意见本身打回去）。
+      try {
+        await advanceMidrun(ctx, project)
+      } catch { /* 通道内务不影响原有提意见路径 */ }
       // AFK 那一轮 · spec 决定 6：**用户一开口就自动暂停**（ADR-0049 决策 10）。
       // ⚠️ 落在这里（记账之后、交办之前）：先停自动跑，再把这条意见交办给 AI，
       // 否则自动跑可能已经越过下一站。关着 AFK 的书是纯 no-op。
@@ -2235,6 +2612,85 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       assertSessionOwned(project, sessionId)
       const goMeta = readMeta(project)
       if (goMeta === null) throw new Error(`unknown project ${JSON.stringify(project)}`)
+      // ── 文海拾贝选材轴（ADR-0070）：同一个图上动作的两个附加载荷 ──────────────────────
+      // ① `{ selection: 'full' | 'excerpt' }`：站 2 确认前选定材模式（选回整本＝丢弃选材件）；
+      //    选 `excerpt` 默认派一路 `excerpt-pick`（`pick: false` 只落模式、不派单）。
+      // ② `{ selectionResult: object | string }`：主笔/机器拿到判簇子助手交回的严格 JSON 后，
+      //    由这个写点校验并原子落 `工作区/选材.json`（子助手不写书夹）。
+      // ⚠️ 站 2 确认之后（`exploreConfirmed === true`）两者都拒改：锁定在站 2 确认（ADR-0070 决策 3）。
+      if (body.selection !== undefined || body.selectionResult !== undefined) {
+        const onStationTwo = goMeta.status === 'awaiting-explore' && goMeta.exploreConfirmed !== true
+        if (!onStationTwo) {
+          return reject(409, goMeta.exploreConfirmed === true
+            ? '站 2 已确认：选材模式与选材记录已随站 2 锁定，要改请回站 2 重来（⛔ 这里不再改）'
+            : '选材模式与选材判簇结果只收在站 2 的知识点图那一屏（还没确认之前）')
+        }
+        if (body.selection !== undefined) {
+          const valueProblem = selectionValueProblem(body.selection)
+          if (valueProblem !== null) return reject(400, valueProblem)
+          if (body.selection === 'full') {
+            updateMeta(project, (state) => { state.selection = 'full' })
+            discardSelectionRecord(project)
+            return accept({ project, selection: 'full', recordDiscarded: true })
+          }
+          updateMeta(project, (state) => { state.selection = 'excerpt' })
+          if (body.pick === false) return accept({ project, selection: 'excerpt', pickDispatched: false })
+          // 重判即作废旧选材件：新结果回来前站 2 确认不许锁住旧簇（确认前可来回切换并重判）。
+          discardSelectionRecord(project)
+          const dispatched = await actChapters({
+            ctx,
+            action: 'agent-assign',
+            sessionId,
+            project,
+            body: { dispatchKind: EXCERPT_PICK_KIND },
+            humanEvent: null,
+          })
+          if (dispatched?.json?.ok !== true) {
+            return reject(dispatched?.status ?? 500, String(dispatched?.json?.error ?? '选材判簇派单没发出去'))
+          }
+          return accept({
+            project,
+            selection: 'excerpt',
+            pickDispatched: true,
+            kind: EXCERPT_PICK_KIND,
+            agentId: dispatched.json?.agentId ?? null,
+          })
+        }
+        // selectionResult：严格 JSON 交回 ⇒ 机器校验形状／成员／最高分／≤20 ⇒ 原子落盘。
+        let record = body.selectionResult
+        if (typeof record === 'string') {
+          try { record = JSON.parse(record) } catch {
+            return reject(400, '选材判簇结果不是严格 JSON（收到一段解析不了的文本）——只收 JSON 对象，⛔ 不收散文')
+          }
+        }
+        if (selectionOf(goMeta) !== 'excerpt') {
+          return reject(400, `这本书的选材模式不是文海拾贝（meta.selection=${JSON.stringify(goMeta.selection)}），不收选材判簇结果`)
+        }
+        const map = readMergedMap(project).map
+        const points = map !== null && Array.isArray(map.knowledgePoints) ? map.knowledgePoints : null
+        if (points === null) {
+          return reject(409, '读不出 工作区/knowledge-map.json 的 knowledgePoints——选材判簇要对着当前知识点图验成员，先补探查交工再交回结果')
+        }
+        const pickProblems = selectionRecordProblems(record, { knowledgePoints: points })
+        if (pickProblems.length > 0) {
+          if (afkOn(goMeta) && goMeta.demo !== true) {
+            stopAfk(project, {
+              station: 2,
+              reason: `选材判簇结果不成立：${pickProblems.slice(0, 3).join('；')}`,
+              shape: AFK_STOP_SHAPE.AWAIT,
+            })
+          }
+          return reject(400, `选材判簇结果不成立（${pickProblems.length} 处）：${pickProblems.join('；')}。⛔ 不静默回落整本；改好 JSON 再交回来`)
+        }
+        writeSelectionRecord(project, record)
+        return accept({
+          project,
+          selection: 'excerpt',
+          selectedCluster: record.selectedCluster,
+          clusters: record.clusters.length,
+          record: SELECTION_RECORD_REL,
+        })
+      }
       // ① 阶段守卫（此后**两条入口**；2026-10 读者边界那一轮）：
       //    · **站 2 那张卡**：`awaiting-explore` 且**还没拍过板**（`exploreConfirmed !== true`）——
       //      既有那条，一个字不放宽；
@@ -2403,7 +2859,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         ? body.auditJson
         : (existsSync(asPath) ? readFileSync(asPath, 'utf8') : '')
       if (asRaw.trim() === '') {
-        return rejectSubmit('gold', `没拿到范例章审计结论：工作区/${asName} 不在或为空，也没带 auditJson 正文——先让审计小助手把结论落盘（或把 JSON 正文带来）再提交`)
+        return rejectSubmit('gold', `没拿到范例章审计结论：工作区/${asName} 不在或为空，也没带 auditJson 正文——先让审计 AI 把结论落盘（或把 JSON 正文带来）再提交`)
       }
       const asVerdict = checkGoldAudit(project, asN, asRaw)
       if (asVerdict.error !== null) {
@@ -2411,7 +2867,8 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       }
       // 带了正文就由机器落盘：验过的就是落盘的那一份（写入侧的唯一写入者），中间不再经手。
       if (inline) writeWork(project, asName, asRaw)
-      return accept({ project, chapter: asN, rows: asVerdict.rows, passed: asVerdict.passed, readings: asVerdict.readings })
+      // 回执点名章节安排用的是哪一代落点（新书盘上两份都在时，审计员写哪一份就报哪一份）。
+      return accept({ project, chapter: asN, rows: asVerdict.rows, passed: asVerdict.passed, readings: asVerdict.readings, outlineFile: asVerdict.outlineFile ?? null })
     }
     case 'stage-submit': {
       // 主 AI 交工：逐阶段验货，验过才放行（AI 说做了不算，机器验过才算）。
@@ -2422,6 +2879,10 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         return reject(409, '已在暂停，请先点继续（▶）再交工')
       }
       const stage = String(body.stage ?? '')
+      if (subMeta.status === 'awaiting-final-decision' && stage === 'final') {
+        const why = checkingStopTextOf(subMeta, CHECKING_DECISION_TITLE)
+        return reject(409, why)
+      }
       if (subMeta.pendingStage !== stage) {
         return reject(409, `机器现在等的是「${stageLabel(subMeta.pendingStage, subMeta.pendingGate ?? null) ?? '无'}」，不是「${stage}」`)
       }
@@ -2712,6 +3173,17 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
           // ⚠️ 形状只收**对象**（标量／数组一律当没带：这一格的口径是「机器可读的标量／小数组」装在
           // 对象里，见 04 §1 的 `values` 行）；⛔ 没有值时不写这个键（不填 `null` 占位）。
           const gateValues = isPlainObject(body.values) ? body.values : undefined
+          // ── 第 1 关路线同规则：提案的**结构化推荐路线**只认 `human`／`blueprint` ─────────────
+          // `values.route` 是提案的建议（照旧可选：旧提案／旧书没这一格，行为与今天一致）；
+          // 写了就必须落闭集，否则 400 当场点名、不落提案。真值仍只在通过那一下写进 `meta.route`。
+          if (gate === '1' && gateValues !== undefined && Object.hasOwn(gateValues, 'route')) {
+            const routeValue = gateValues.route
+            if (!(typeof routeValue === 'string' && FORM_ROUTE_VALUES.includes(routeValue))) {
+              return rejectSubmit('gate',
+                `values.route 必须是 human 或 blueprint 之一（收到 ${describeRawValue(routeValue)}）`
+                + '——第 1 关提案的推荐路线只认这两个值。')
+            }
+          }
           // ── 2026-11 可组合板块一期：`values.boards` 在**写点**当场把关 ───────────────
           // 2026-11 可组合板块那一轮决定 4 第 ③ 档：不是字符串数组／元素不是合法 id 形状 ⇒ **400
           // 当场点名到那一项**（⛔ 不静默丢、⛔ 不等到十章写完才说）。形状判断读的是
@@ -2735,7 +3207,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             // ⚠️ 这一格**可选**：`gateValues.form` 缺席时这里一个字都不判（与 `values.boards` 同一条纪律）。
             const formProblems = formSelectionProblems(gateValues, {
               route: readMeta(project)?.route ?? null,
-              selection: 'full',
+              selection: selectionOf(readMeta(project)),
               texts: readFormAssetTexts(),
               identityRows: readBoardIdentityRows(),
             })
@@ -2769,13 +3241,29 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             if (volumeProblems.length > 0) {
               return rejectSubmit('gate', `values.volumes 写坏了（${volumeProblems.length} 处）：${volumeProblems.join('；')}`)
             }
+            // 文海拾贝：只造一章 ⇒ 第 3 关拍板值必须 chapters===1 且 volumes 恰好一卷覆盖 1..1。
+            if (selectionOf(subMeta) === 'excerpt') {
+              const excerptProblems = excerptThirdGateProblems(gateValues)
+              if (excerptProblems.length > 0) {
+                return rejectSubmit('gate', `选材是文海拾贝时只造一章（${excerptProblems.length} 处）：${excerptProblems.join('；')}`)
+              }
+            }
             // 预算要对**合并件的全量 title** 验并集：知识地图读不出就没法验，当场点名（不静默放行）。
             const budgetMap = readMergedMap(project).map
             if (budgetMap === null || !Array.isArray(budgetMap.knowledgePoints)) {
               return rejectSubmit('gate',
                 '读不出 工作区/knowledge-map.json 的 knowledgePoints——教学点预算要对着合并件的全量 title 验（探查交工时机器落盘这一份）。先补探查交工，再回这一关。')
             }
-            const budgetIssues = budgetProblems(body.budget, { chapters: chapterCountValue, points: budgetMap.knowledgePoints }, { normalizeTitle: normalizeKnowledgePointTitle, isPlainObject })
+            // 文海拾贝：教学点预算只喂有效范围（选中簇 − 人已划掉的）；整本书照旧喂全量。
+            let gateBudgetPoints = budgetMap.knowledgePoints
+            if (selectionOf(subMeta) === 'excerpt') {
+              const collection = readCoverageCollection(project, budgetMap)
+              if (collection.selectionProblems.length > 0) {
+                return rejectSubmit('gate', `选材记录不成立（${collection.selectionProblems.length} 处）：${collection.selectionProblems.slice(0, 3).join('；')}。选材是文海拾贝时，教学点预算要对着有效范围（选中簇 − 人已划掉的）验——先让站 2 的选材记录成立。`)
+              }
+              gateBudgetPoints = collection.effective
+            }
+            const budgetIssues = budgetProblems(body.budget, { chapters: chapterCountValue, points: gateBudgetPoints }, { normalizeTitle: normalizeKnowledgePointTitle, isPlainObject })
             if (budgetIssues.length > 0) {
               return rejectSubmit('gate', `教学点预算不成立（${budgetIssues.length} 处）：${budgetIssues.join('；')}`)
             }
@@ -2795,6 +3283,49 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
               return rejectSubmit('gate',
                 `values.form 与站 1 的预选不一致：预选 ${afkPresetForm}／提案 ${submittedForm === null ? '（未填）' : submittedForm}`
                 + '——体式是拍板即锁的值，要改先停跑重拍（停掉自动跑、回站 1 重选，别在提案里换一个）。')
+            }
+          }
+          // ── 2026-12-28 第 2 关改选体裁＝按新体裁重出（ADR-0078 决策 3）：写点硬校验 ──────────────
+          // 当前折叠态是「被驳回且有 formRequest」时，本次交工的 `values.form` 必须等于用户选定的
+          // 那一份；请求为 `null` 时 `values` 里**不得**有 `form` 键。不一致 ⇒ 400 点名两值，
+          // 校验不过不落 `gate-proposal`（请求继续有效，直到新提案落地让 `foldGate` 的 decision 重置）。
+          if (gate === '2') {
+            const folded = foldGate(project, '2')
+            const request = folded !== null && folded.status === 'rejected' ? folded.decision?.formRequest : undefined
+            if (request !== undefined && request !== null) {
+              const expected = typeof request.form === 'string' && request.form !== '' ? request.form : null
+              const hasFormKey = isPlainObject(gateValues) && Object.hasOwn(gateValues, 'form')
+              const submitted = hasFormKey ? gateValues.form : undefined
+              const matches = expected === null
+                ? !hasFormKey
+                : (typeof submitted === 'string' && submitted === expected)
+              if (!matches) {
+                const expectedText = expected === null ? '不选体裁（values 里不带 form 键）' : expected
+                const submittedText = hasFormKey ? describeRawValue(submitted) : '（未填）'
+                return rejectSubmit('gate',
+                  `values.form 与用户选定的体裁不一致：用户选定的 ${expectedText}／提案交的 ${submittedText}`
+                  + '——按用户选定的体裁重出方案，交工核对不一致当场 400。')
+              }
+            }
+          }
+          // ── 第 1 关路线同规则：改选路线＝按新路线重出（与体裁同规则）───────────────────────
+          // 当前折叠态是「被驳回且有 routeRequest」时，本次交工的 `values.route` 必须等于用户选定的
+          // 路线；不一致或缺 ⇒ 400 点名两值，校验不过不落 `gate-proposal`（请求继续有效，直到新提案
+          // 落地让 `foldGate` 的 decision 重置）。闭集校验已在上面做过。
+          if (gate === '1') {
+            const folded = foldGate(project, '1')
+            const request = folded !== null && folded.status === 'rejected' ? folded.decision?.routeRequest : undefined
+            if (request !== undefined && request !== null) {
+              const expected = request.route === 'human' || request.route === 'blueprint' ? request.route : null
+              const submitted = isPlainObject(gateValues) && typeof gateValues.route === 'string'
+                ? gateValues.route
+                : null
+              if (expected !== null && submitted !== expected) {
+                const submittedText = submitted === null ? '（未填）' : submitted
+                return rejectSubmit('gate',
+                  `values.route 与用户选定的路线不一致：用户选定的 ${expected}／提案交的 ${submittedText}`
+                  + '——按用户选定的路线重出方案，交工核对不一致当场 400。')
+              }
             }
           }
           updateMeta(project, (state) => {
@@ -2836,6 +3367,10 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
           //   「这个章数对不对得起这份材料」，也不判用户对主笔的自然语言篇幅要求（那条不进机器）。
           const chapterCount = chapters.length
           const decidedChapters = readDecisionChapterCount(project)
+          // 文海拾贝只造一章（ADR-0070 决策 2／5）：大纲交工这一刻再拦一次（站 6 写点已拦过）。
+          if (selectionOf(readMeta(project)) === 'excerpt' && chapterCount !== 1) {
+            return rejectSubmit('outline', `选材是文海拾贝时只造一章：章节安排只能有 1 章（实为 ${chapterCount} 章）。把章节收成 1 章；确要改，请先回站 2 把选材切回整本。`)
+          }
           // ── 2026-10 管线接线缺口那一轮：outline 交工的机器改写不再静默 ──
           // 证据（verification.md 第 7 条）：下面每个字段的归一化原先都是「机器放行、用户无感」——
           // 字数不足静默补 6000、points 超上限/强转/空白项静默丢弃、goldChapter 越界静默回落并清空理由。
@@ -3079,7 +3614,16 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
               budget = budgetRead.budget
             }
             if (budgetProblem === null) {
-              const budgetIssues = budgetProblems(budget, { chapters: decidedChapters, points: hardMap.knowledgePoints }, { normalizeTitle: normalizeKnowledgePointTitle, isPlainObject })
+              // 文海拾贝：教学点预算只喂有效范围（选中簇 − 人已划掉的）；整本书照旧喂全量。
+              let outlineBudgetPoints = hardMap.knowledgePoints
+              if (selectionOf(readMeta(project)) === 'excerpt') {
+                const selectionCollection = readCoverageCollection(project, hardMap)
+                if (selectionCollection.selectionProblems.length > 0) {
+                  return rejectSubmit('outline', `选材记录不成立（${selectionCollection.selectionProblems.length} 处）：${selectionCollection.selectionProblems.slice(0, 3).join('；')}。选材是文海拾贝时，教学点预算要对着有效范围（选中簇 − 人已划掉的）验。`)
+                }
+                outlineBudgetPoints = selectionCollection.effective
+              }
+              const budgetIssues = budgetProblems(budget, { chapters: decidedChapters, points: outlineBudgetPoints }, { normalizeTitle: normalizeKnowledgePointTitle, isPlainObject })
               if (budgetIssues.length > 0) {
                 return rejectSubmit('outline', `教学点预算不成立（${budgetIssues.length} 处）：${budgetIssues.join('；')}——它是第 3 关交工那一刻机器落的件；回第 3 关重交，⛔ 不在这一站改它。`)
               }
@@ -3137,6 +3681,25 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             if (collection.present && collection.problems.length > 0) {
               return rejectSubmit('outline',
                 `这本书上那份人写的裁决记录（${KNOWLEDGE_MAP_EXCLUSIONS_REL}）读不出：${collection.problems.slice(0, 3).join('；')}。它是「图上划掉的那些卡」的归属处，读不出就没法知道该把哪几条从「必须覆盖」里拿出去——所以这里当场拦下。那份件是人写的：改好它的形状、或删掉它（删掉＝这一本书上没有任何裁决），再交工。`)
+            }
+            // 文海拾贝：大纲 points 用归一化 title 只许落在选中簇的有效范围内（簇外不要求列进“裁”）。
+            if (collection.selection === 'excerpt') {
+              if (collection.selectionProblems.length > 0) {
+                return rejectSubmit('outline', `选材记录不成立（${collection.selectionProblems.length} 处）：${collection.selectionProblems.slice(0, 3).join('；')}。选材是文海拾贝时，大纲 points 只能落在选中簇内。`)
+              }
+              const scopeKeys = new Set(collection.effective.map((point) => normalizeKnowledgePointTitle(point?.title)).filter((key) => key !== ''))
+              const outside = []
+              cleaned.forEach((chapter, i) => {
+                for (const point of chapter.points) {
+                  const key = normalizeKnowledgePointTitle(point)
+                  if (key !== '' && !scopeKeys.has(key)) outside.push({ chapter: i + 1, title: point })
+                }
+              })
+              if (outside.length > 0) {
+                const named = outside.slice(0, 5).map((row) => `第${row.chapter}章「${row.title}」`).join('；')
+                const more = outside.length > 5 ? `……共 ${outside.length} 处` : ''
+                return rejectSubmit('outline', `文海拾贝选材：大纲 points 里出现了选中簇外的知识点：${named}${more}。选材是文海拾贝时，points 用归一化 title 只许落在选中簇的有效范围（选中簇 − 人已划掉的）内；簇外知识点不要求列进“裁”，把它们从 points 里拿掉再交工。`)
+              }
             }
             // 覆盖闸只认必教集（ADR-0067 决策 7）：`required ∩ effective`——被剔除的不再要求。
             let requiredTitles
@@ -3371,6 +3934,8 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         case 'gold': {
           const gN = goldN(subMeta)
           const auditName = goldAuditName(gN)
+          // 审计矩阵实际用的章节安排落点（新书两份都在时点名写的是哪一份），进交工回执。
+          let goldOutlineFile = null
           // 本阶段 must 包的「依据」——没报／报错 id／坏 quote／重复 id 一律拒收。
           const goldUsesProblem = submitUsesProblem(project, subMeta, 'gold-writing', submittedUses)
           if (goldUsesProblem !== null) return rejectSubmit('gold', goldUsesProblem)
@@ -3457,6 +4022,29 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
           if (missingSections.length > 0) {
             return rejectSubmit('gold', `style-spec 缺节标题：${missingSections.join('、')}（写作规范十九项契约见任务说明）`)
           }
+          // ── 范例章交工也要过 G3′（**同一把尺子**，`eval-chain/15` 的 A 半）──────────────
+          // 病：G3′ 的唯一调用点原来是下面 `case 'chapters'` 那一跳，而范例章被 `chapterDone`
+          // 过滤出 `remaining`、自己交工时从不过闸 ⇒ 锚里带着 `### Definition:`／`**读题**：…`
+          // 进了写作派单（「先读它，作为『这书长什么样』的锚」），每章照着写、再被逐章打回。
+          // 这里调**同一份** `chapterHandbookReading()`（同一份声明面、同一个判据本体），
+          // 只取 G3′ 那一半：G1′（教学区在场且位置一致）不在这跳加，本票不扩它的射程。
+          // 豁免与逐章同形（`other` 点名「正文没有板块表外的块头」＋ 范例章章号），放行时落一条 hint。
+          if (subMeta.demo !== true) {
+            const goldHandbook = chapterHandbookReading(project, readFileSync(chapterAbsPath(project, gN), 'utf8'), subMeta)
+            const goldBlockHeads = goldHandbook.problems.filter((problem) => problem.code === 'G3')
+            if (goldBlockHeads.length > 0
+              && !otherWaiverFor(project, '正文没有板块表外的块头', gN)) {
+              return rejectSubmit('gold', `第${gN}章（范例章）章末带读手册没过（${chapterRel(gN, chapterContract)}）：`
+                + `${goldBlockHeads.map((problem) => `${problem.name}——${problem.message}`).join('；')} `
+                + '范例章是每章照抄的锚，它过闸之后才进写作派单：先把这几行改到过闸再交工；'
+                + `确因本书设计不适用，经用户同意后让 AI 调 waive（item=other、scope.check=正文没有板块表外的块头、章号 ${gN}）再交工。`)
+            }
+            if (goldBlockHeads.length > 0) {
+              appendEvent(project, 'textbook/hint', {
+                text: `⚠️ 第${gN}章（范例章）按你的豁免放行章末带读手册「正文没有板块表外的块头」。`,
+              })
+            }
+          }
           // 干净审计（真实模式）：范例章交工前 audit 必须带机器可逐条核对的文档矩阵（必读清单逐份摘录原文），
           // 且 `passed === true`（(e)：范例章与普通章同口径，`audit-skip` 豁免可跳过 passed 判定；
           // `gold-skip` 跳过的是「等用户拍板」，不是验货豁免）。判据与报错跟写入侧 `audit-submit` 共用同一份。
@@ -3466,6 +4054,8 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             if (verdict.error !== null) {
               return rejectSubmit('gold', verdict.error)
             }
+            // 回执点名章节安排用的是哪一代落点（与写入侧 `audit-submit` 同一份读数）。
+            goldOutlineFile = verdict.outlineFile ?? null
           }
           // 小说体裁的**章级判决书**（金标准章也是章，走同一份信封判据）。
           // 判据是纯函数（`audit-verdict.js`）；这里只读盘、接既有 `rejectSubmit` 语义。
@@ -3515,7 +4105,17 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
               ? `📖 最佳范例章改好了（本轮照着改了 ${handledThisRound} 条意见），请在工作台查看：满意点「✅ 满意，继续写全书」，不满意点「❌ 重写」。`
               : '📖 最佳范例章写好了，请在工作台查看：满意点「✅ 满意，继续写全书」，不满意点「❌ 重写」。',
           })
-          return accept({ project, stage: 'gold', ...(goldNovelLineDrift > 0 ? { novelAuditLineDrift: goldNovelLineDrift } : {}) })
+          // ── 无人值守 trial 那一轮 · **交工之后状态机要自己往前走** ────────────────────────
+          // 病：`stage-submit(gold)` 置完 `awaiting-gold` 就 `accept`，与 explore／gate／outline／
+          // final 不同没有补 `kick` ⇒ AFK 开着也停在站 8/9 等人再开一次。AFK 关着时它是纯 no-op
+          // （`runLoop` 的检查点 A 有 `afkOn` 守卫、随后在 `awaiting-gold` 上早退），行为不变。
+          void kick(ctx, project)
+          return accept({
+            project,
+            stage: 'gold',
+            ...(goldNovelLineDrift > 0 ? { novelAuditLineDrift: goldNovelLineDrift } : {}),
+            ...(goldOutlineFile === null ? {} : { outlineFile: goldOutlineFile }),
+          })
         }
         case 'chapters': {
           const chapters = subMeta.outline?.chapters ?? []
@@ -3691,8 +4291,34 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
               return rejectSubmit('chapters', `这本书上那份人写的裁决记录（${KNOWLEDGE_MAP_EXCLUSIONS_REL}）读不出：${coverageCollection.problems.slice(0, 3).join('；')}。它是「图上划掉的那些卡」的归属处，读不出就没法知道哪几条不该再写——所以这里当场拦下。那份件是人写的：改好它的形状、或删掉它（删掉＝这一本书上没有任何裁决），再交工。`)
             }
             const liveExclusions = Array.isArray(coverageCollection.live) ? coverageCollection.live : []
+            const excerptSelection = coverageCollection.selection === 'excerpt'
+            if (excerptSelection && coverageCollection.selectionProblems.length > 0) {
+              return rejectSubmit('chapters', `选材记录不成立（${coverageCollection.selectionProblems.length} 处）：${coverageCollection.selectionProblems.slice(0, 3).join('；')}。选材是文海拾贝时，本章的覆盖检查与正文越界检查都要对着有效范围（选中簇 − 人已划掉的）走。`)
+            }
             let chapterPoints = rawChapterPoints
-            if (liveExclusions.length > 0) {
+            if (excerptSelection) {
+              chapterPoints = effectiveChapterPoints(rawChapterPoints, coverageCollection.effective)
+              const scopeKeys = new Set(coverageCollection.effective.map((point) => normalizeKnowledgePointTitle(point?.title)).filter((key) => key !== ''))
+              const outsideTitles = []
+              for (const point of coverageCollection.points) {
+                const title = typeof point?.title === 'string' ? point.title.trim() : ''
+                if (title === '') continue
+                const key = normalizeKnowledgePointTitle(title)
+                if (key === '' || !scopeKeys.has(key)) outsideTitles.push(title)
+              }
+              const outsideHits = excludedPointsInChapterText(outsideTitles, chapterText)
+              if (outsideHits.length > 0) {
+                const hitSplit = splitWaivedPoints(project, '知识点覆盖齐全', outsideHits, n)
+                const named = hitSplit.kept.slice(0, 5).map((t) => `「${t}」`).join('、')
+                const more = hitSplit.kept.length > 5 ? `……共 ${hitSplit.kept.length} 条` : ''
+                if (hitSplit.kept.length > 0) {
+                  return rejectSubmit('chapters', `第${n}章正文里出现了选材有效范围外的知识点：${named}${more}。本书选材＝文海拾贝：有效范围＝选中簇 − 人已划掉的（见 ${SELECTION_RECORD_REL} 与 ${KNOWLEDGE_MAP_EXCLUSIONS_REL}），正文不该写它们——把这${hitSplit.kept.length}条从正文里删掉再交工；若只是正常引用、确要保留，经用户同意后让 AI 调 waive（scope.check=「知识点覆盖齐全」、waivedPoints 逐条点名那几条）再交工——豁免只放行点名的点。`)
+                }
+                appendEvent(project, 'textbook/hint', {
+                  text: `⚠️ 第${n}章按你的逐点豁免放行「知识点覆盖齐全」：${hitSplit.waived.slice(0, 5).map((t) => `「${t}」`).join('、')}${hitSplit.waived.length > 5 ? `……共 ${hitSplit.waived.length} 条` : ''} 是选材有效范围外的知识点（你点名放弃），正文里仍然出现了。`,
+                })
+              }
+            } else if (liveExclusions.length > 0) {
               chapterPoints = effectiveChapterPoints(rawChapterPoints, coverageCollection.effective)
               const droppedHits = excludedPointsInChapterText(liveExclusions.map((item) => item?.title), chapterText)
               if (droppedHits.length > 0) {
@@ -3718,7 +4344,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
               // 只有**这一章**真有点被交集拿掉时才说那句；否则「人已划掉的那些不在其中」是假话（别章划的与本区无关）。
               const derivedNote = chapterPoints.length === rawChapterPoints.length ? '' : '（人已划掉的那些不在其中）'
               if (missSplit.kept.length > 0) {
-                return rejectSubmit('chapters', `第${n}章正文里读不到本章 points 的 ${missSplit.kept.length} 条知识点：${named}${more}。本章要覆盖的知识点清单在 工作区/outline.md 第${n}章的 points 字段${derivedNote}（机器只认「这一串在正文里出现」，同一份规范化：全半角折算/去尾部括注；换一种说法讲同一个知识点机器认不出来）——逐条补进正文再交工；确要这本不写其中某几条，经用户明确同意后让 AI 调 waive（scope.check=「知识点覆盖齐全」、waivedPoints 逐条点名那几条）再交工——豁免只放行点名的点。`)
+                return rejectSubmit('chapters', `第${n}章正文里读不到本章 points 的 ${missSplit.kept.length} 条知识点：${named}${more}。本章要覆盖的知识点清单在 工作区/outline.md 第${n}章的 points 字段${derivedNote}（机器只认「这一串在正文里出现」，同一份规范化：全半角折算/去尾部括注；换一种说法讲同一个知识点机器认不出来）——完整 title 可以集中放在章首「本章要点」列表或章末小结（按本书体式），正文用核心词自然行文；逐条补进正文再交工；确要这本不写其中某几条，经用户明确同意后让 AI 调 waive（scope.check=「知识点覆盖齐全」、waivedPoints 逐条点名那几条）再交工——豁免只放行点名的点。`)
               }
               // 豁免时不放静默行：漏了哪些照样记一条账本 hint 点名（与 `outline` 那一跳同口径）。
               appendEvent(project, 'textbook/hint', {
@@ -3832,7 +4458,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
           if (subMeta.demo !== true) {
             const crossPath = workFile(project, 'audit-cross.md')
             if (!existsSync(crossPath) || readFileSync(crossPath, 'utf8').trim() === '') {
-              return rejectSubmit('merge', `合并前缺跨章审计记录 工作区/audit-cross.md：按 resources/${CROSS_AUDIT_TEMPLATE_REL} 派一个上下文干净的跨章审计小助手读全部章做五项核对，它自己把报告落在这份文件里（五项判定词与判定口径只见那一份模板），补齐再交工合并。`)
+              return rejectSubmit('merge', `合并前缺跨章审计记录 工作区/audit-cross.md：按 resources/${CROSS_AUDIT_TEMPLATE_REL} 派一个上下文干净的跨章审计 AI 读全部章做五项核对，它自己把报告落在这份文件里（五项判定词与判定口径只见那一份模板），补齐再交工合并。`)
             }
             const verdict = judgeCrossAuditReport(readFileSync(crossPath, 'utf8'), undefined, { ledger: readCrossAuditEdgeLedger(project, subMeta) })
             if (verdict.wiringBroken || verdict.missing.length > 0) {
@@ -3906,6 +4532,13 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
           if (report === '') {
             return rejectSubmit('final', '需要 report（你的最后检查报告）')
           }
+          // 燃料 0 之后又改稿：下一次复核无波可扣 ⇒ 立即到界、不继续交工（03）。
+          const finalWaveBlock = checkingDispatchBlocked(project, subMeta)
+          if (finalWaveBlock !== null) return reject(409, finalWaveBlock.message)
+          // 交终检也是一次「复核启动」：正文改过就按指纹扣一波（同一指纹批里不重复扣）。
+          noteCheckingWave(project)
+          // 交工之前同步检查期：三路发现到齐就冻结；已冻结则把报告里的新发现记进附录。
+          try { syncCheckingState(project) } catch { /* 检查期同步是内务：不挡交付闸自己的判据 */ }
           // 2026-11 书夹迁移那一轮评审修补：撞名红线在**交付前**再判一次（ADR-0056 决策 3）——
           // 与 merge 那一跳同一条理由：交办前那一道挡不住直发 stage-submit。
           const finalCollision = deliverableCollisionReject(project, 'final')
@@ -4039,10 +4672,15 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
           // （那一族的 `ok` 仍是 false，所以下游读 `ok` 的地方仍看到「未验」）。
           // `state:'not-checked'`（没有基线、这一格不知道查什么）
           // 与 `state:'skipped'` 同档——**不算没过**，但也不折进「全过」，交付账照旧逐条列着它。
-          if (machineChecks.every((check) => !checkBlocksDelivery(check))) {
+          // 检查期成功终态的三件事实：义务集清空 ＋ 机器检查全过 ＋ 五份终检报告不早于最新章改。
+          // 机器检查仍只有 `runQualityChecks` 这一份；检查期只补「发现已冻结、O 清空、报告新鲜」。
+          const checkingProblems = checkingConvergenceProblems(project)
+          if (machineChecks.every((check) => !checkBlocksDelivery(check)) && checkingProblems.length === 0) {
             // 终检结果认可闸门（2026-08-26 用户拍板）：硬检查全过也不直接交付——
             // 先落 awaiting-final-approval，把自查报告 + 检查结果展示给用户做「对整本书的最终认可」。
             // demo 与真实共用认可闸门（2026-09-01 全镜像：演示书也走完整确认流程）。
+            // 三件齐了才把检查期置 `converged`（旧书没有检查期对象 ⇒ 空操作，行为不变）。
+            markCheckingConverged(project, { machineChecksPassed: true })
             const awaitingMeta = updateMeta(project, (state) => {
               state.pendingStage = null
               state.pendingGate = null
@@ -4087,8 +4725,15 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             }
             return accept({ project, stage: 'final', awaitingApproval: true, checks: machineChecks })
           } else {
-            const issues = machineChecks.filter(checkBlocksDelivery)
-              .map((check) => `${check.name}：${check.note ?? ''}`)
+            const issues = [
+              ...machineChecks.filter(checkBlocksDelivery).map((check) => `${check.name}：${check.note ?? ''}`),
+              ...checkingProblems,
+            ]
+            // 到界判定（03）：燃料用满或 O 清不掉 ⇒ 停在这里，回 409；不再往下派审计。
+            const stoppedNow = settleCheckingTerminal(project, { ignorePendingFinal: true })
+            if (stoppedNow.stopped === true) {
+              return reject(409, stoppedNow.reason.text)
+            }
             // ──  **终检闸门求值那一刻**是第三个触发点 ────────────────────
             // 病（真机 2026-12-14 · 账本 seq 643）：这一支只说「请 AI 修复后重新交工」，而「修」的那
             // 一步（重审正文改过的章）在终检那一段**没有门**（`agent-assign(audit)` 409、豁免没有入口）
@@ -4183,7 +4828,26 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       }
       // 每档的值本来就来自身处那一段的 brief（章级的值在 chapters、范例章的值在 gold……），
       // 所以「只在领到那一段任务时派」是**值从哪来**这条事实本身，不是额外限制。
-      const assignBrief = buildStageBrief(project)
+      // 按需校验预算：`pattern-select`／`excerpt-pick` 的派单件只读 `stage`／`resourceRoot`／
+      // `dir`／`dispatch`（它们的模板不消费 task／outputs／promptPack），不该被当前站的交办
+      // 8,192 预算连坐；其余各档仍逐字消费该段 brief，照旧在拼派单前过同一把尺子。
+      const enforceBudget = spec.kind !== PATTERN_SELECT_KIND && spec.kind !== EXCERPT_PICK_KIND
+      let assignBrief = buildStageBrief(project, { enforceBudget })
+      // 选材判簇只在站 2（知识点图那一屏、还没确认之前）派：那时 `pendingStage` 可能是 null
+      // （卡片已在等人看），所以给它一份最小 brief（resourceRoot／dir 与空登记行），⛔ 不放宽别的档。
+      if (spec.kind === EXCERPT_PICK_KIND) {
+        if (assignMeta.status !== 'awaiting-explore' || assignMeta.exploreConfirmed === true) {
+          return reject(409, '选材判簇只在站 2（知识点图那一屏、确认之前）派：先在站 2 上选文海拾贝再派')
+        }
+        if (assignBrief === null) {
+          assignBrief = {
+            stage: spec.stage,
+            resourceRoot: RESOURCES_DIR,
+            dir: projectDir(project),
+            dispatch: { read: [], produce: [] },
+          }
+        }
+      }
       // ── 2026-12-14：`audit` 这一档在**终检**那一段也能派 ────────────
       // 病（真机 `book-mxle087e`）：终检按分查点名改了 10 章正文（合法动作：P1/P2 要改）⇒ 那 10 章的
       // `工作区/audit-NN.md` 当场比正文旧（`chapterGateMiss` 判「这一章没验过」，那条判据**不放宽**），
@@ -4236,6 +4900,8 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             chapter: Number(body.chapter), shard: body.shard,
             material: Number(body.material), scope: Number(body.scope),
             note: textField(body.note, AGENT_ASSIGN_NOTE_MAX),
+            // 下游交办注入（ADR-0070 决策 7）：按书读出的选材模式／选中簇／有效范围；拼装器不读盘。
+            selectionScope: readSelectionScope(project),
           },
           readers,
           // `{{提示词包}}` 的预算要量「模板填完后的正文」——形状原文已经在上面的读盘点拿到了。
@@ -4262,7 +4928,8 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         return reject(500, entry.message)
       }
       values = entry.values
-      prompt = entry.prompt
+      // 子会话 prompt 末尾带咨询性的绝对 deadline（真正取消靠下一格 track 的父侧 timer）。
+      prompt = promptWithDeadline(entry.prompt)
       // ── 2026-12 章审计循环那一轮：**轮数上限到了就不再派** ──────────────────────────────────
       // 上限判定只住 `chapter-audit-rounds.js`（`auditRoundLimitVerdict()` 判停、
       // `auditDispatchRoundVerdict()` 判「派单这一刻还能不能再开一轮」）；本跳只把那一份判定读出来的
@@ -4286,8 +4953,13 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             + `${verdict.reason}。先按未处置清单逐条处置；确实还要多审几轮，由人把本书的 auditRoundsMax 调高之后重派。`)
         }
       }
+      // 到界闸（03）：燃料 0 之后又改稿 ⇒ 无波可扣，立即到界、不派发；到界态也一律不再派。
+      if (spec.kind === 'audit' || spec.kind === 'cross-audit' || spec.kind === 'final-check') {
+        const blocked = checkingDispatchBlocked(project, assignMeta)
+        if (blocked !== null) return reject(409, blocked.message)
+      }
       if (ctx.subagents === undefined || typeof ctx.subagents.startActivation !== 'function') {
-        return reject(500, '宿主没有小助手服务，这一档派单派不出去——升级宿主或先按老路自己用 subagent 工具派')
+        return reject(500, '宿主没有 AI 服务，这一档派单派不出去——升级宿主或先按老路自己用 subagent 工具派')
       }
       // ── 2026-10 金标准前那一轮（债-15）：并发上限从**承诺**变成**真判据** ────────────────────────
       // 承诺面：九份派发模板（`resources/references/subagent-prompts/` 各带那一节）与各段交办件都逐字写着
@@ -4320,7 +4992,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         }
         if (Number.isSafeInteger(wantN) && queue.rework.length > 0 && !queue.rework.some((entry) => entry.n === wantN)) {
           return reject(409, `返工优先：还有 ${queue.rework.length} 章带着未处置的审计条目（${queue.rework.map((entry) => `第 ${entry.n} 章 ${entry.open} 条`).join('、')}）。`
-            + '先把这些章修完、销账，再派新的写作小助手。')
+            + '先把这些章修完、销账，再派新的写作 AI。')
         }
       }
       const configuredCap = Number(assignBrief.maxConcurrentSubagents)
@@ -4356,7 +5028,12 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       // ── 2026-12 章审计二期：审计派单前先给**上一轮**报告留档 ────────────────────────────────
       // 必须在 `startActivation` 之前：审计员一开跑就可能覆盖同一个 `audit-NN.md`。
       // 没有旧报告时跳过（第一轮没有历史可留）；轮次＝既有快照数 ＋（有旧报告 ? 2 : 1），hint 里带它。
-      const auditSnapshot = spec.kind === 'audit' ? snapshotChapterAuditBeforeDispatch(project, values.chapter) : null
+      const auditSnapshot = spec.kind === 'audit'
+        ? snapshotChapterAuditBeforeDispatch(project, values.chapter, {
+          round: values.auditRound?.lifetimeRound ?? null,
+          reportPath: values.auditRound?.reportPath ?? null,
+        })
+        : null
       let started
       try {
         started = await ctx.subagents.startActivation({
@@ -4372,6 +5049,22 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         })
       } catch (error) {
         return reject(500, `派子代理失败：${String(error instanceof Error ? error.message : error)}`)
+      }
+      trackSubagentDeadline(ctx, project, {
+        started,
+        childId: typeof started?.childId === 'string' && started.childId !== '' ? started.childId : null,
+        parent,
+        label: values.label ?? null,
+      })
+      // 复核启动那一跳：章审计（含机器自动重审/主笔自派）、跨章审计、终检五路的派发都计波；
+      // 同一份指纹批里后续并行的多路由 `noteCheckingWave` 按指纹去重，只扣第一次。
+      if (spec.kind === 'audit' || spec.kind === 'cross-audit' || spec.kind === 'final-check') {
+        noteCheckingWave(project)
+      }
+      // 发现轮双审：派出去的这一个普通章审计轮号记进 `checkingState.discovery.rounds[章]`
+      // （当前稿已有两次／不在发现期 ⇒ 这一跳空转；幂等）。
+      if (spec.kind === 'audit') {
+        recordDiscoveryRound(project, values.chapter, values.auditRound?.lifetimeRound ?? auditSnapshot?.round)
       }
       // 派单记录进账本（`label` 那一栏照用）：工作台照旧看得见每一路，产物入口照旧按 label 派生。
       // 派单那一刻把样式样例版次记进账本——这就是**钉版**的落点：
@@ -4392,6 +5085,39 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         // 账本上要能看出「谁让它重新变新鲜的」，⛔ 不冒充主笔派的。
         ...(machine === true ? { reaudit: { by: 'machine' } } : {}),
       }, undefined, machine === true ? 'machine' : 'agent')
+      const startedChildId = typeof started?.childId === 'string' && started.childId !== '' ? started.childId : null
+      // 派发映射的唯一写点：成功拿到 childId 之后为**章级四档**（写两档 ＋ 检查两档）各落一条
+      // 派发记录；其它档位不进。⛔ 不改 `agent-start` 事件（不把 childId 写进任何用户可见事件／文案）。
+      // 写作两档仍走 `recordWriterDispatch`（与旧的写作映射逐字同形）；检查两档只进派发记录。
+      if (CHAPTER_DISPATCH_KINDS.has(spec.kind) && startedChildId !== null) {
+        const dispatchChapter = spec.kind === 'gold-writing' || spec.kind === 'gold-audit'
+          ? goldN(assignMeta)
+          : values.chapter
+        try {
+          if (WRITER_DISPATCH_KINDS.has(spec.kind)) {
+            recordWriterDispatch(project, {
+              childId: startedChildId,
+              kind: spec.kind,
+              chapter: dispatchChapter,
+              shard: values.shard ?? null,
+              label: values.label,
+            })
+          } else {
+            recordChapterDispatch(project, {
+              childId: startedChildId,
+              kind: spec.kind,
+              chapter: dispatchChapter,
+              label: values.label,
+            })
+          }
+        } catch { /* 映射内务坏了不拖垮派单 */ }
+      }
+      if (ASSEMBLY_WATCH_KINDS.has(spec.kind) && startedChildId !== null) {
+        // 派单成功后推进投递：之前因没有写作小助手而等待的 signal 按新映射补投。
+        try {
+          await advanceMidrun(ctx, project)
+        } catch { /* 通道内务坏了不拖垮派单 */ }
+      }
       // ── 2026-12 站路由那一轮 · **分片落齐后由机器自己拼章**（真机基线：主笔手动调 24 次）────────
       // 触发点＝执笔小助手**结算**（宿主 `SubagentActivation.result`，形状出处
       // `docs/reference/dsh-subagent-contracts.md` §6）：小助手只落分片，它一交回，分片就在盘上，
@@ -4405,8 +5131,20 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         && started?.result !== undefined && started?.result !== null
         && typeof started.result.then === 'function') {
         void started.result
-          .then(() => { try { reconcileReadyChapters(project) } catch { /* 对账是内务，坏了不许拖垮派单 */ } })
-          .catch(() => { /* 子代理结算失败（teardown）不是本钩子的对象 */ })
+          .then(
+            () => {
+              if (startedChildId !== null) {
+                try { recordWriterDispatchOutcome(project, startedChildId, 'settled') } catch { /* 映射内务 */ }
+              }
+              try { reconcileReadyChapters(project) } catch { /* 对账是内务，坏了不许拖垮派单 */ }
+            },
+            () => {
+              if (startedChildId !== null) {
+                try { recordWriterDispatchOutcome(project, startedChildId, 'failed') } catch { /* 映射内务 */ }
+              }
+            },
+          )
+          .catch(() => { /* 结算钩子是内务：钩子本身抛了不许拖垮派单 */ })
       }
       // ── 2026-12 章审计二期（commit 26bc9db8）：**章审计的结算钩子**（三支都在 `recordChapterAuditSettlement` 里）──────
       // 形状与上面 `.then` 同一族：宿主的 `SubagentActivation.result` 结算时才醒（契约见
@@ -4420,6 +5158,9 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         void started.result
           .then(
             (result) => {
+              if (startedChildId !== null) {
+                try { recordChapterDispatchOutcome(project, startedChildId, 'settled') } catch { /* 映射内务 */ }
+              }
               recordChapterAuditSettlement(ctx, project, values.chapter, auditSnapshot, { stopReason: result?.stopReason })
               // **机器自己派的那一路**交回之后要接着走下一批
               // （真书 10 章过期、一趟最多 3 路 ⇒ 不收这一下，剩下 7 章就再没人派）。
@@ -4427,7 +5168,24 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
               //    多推一趟只会多一份 `kick` 不幂等的风险——与上面「不 kick」那条同一条理由）。
               if (machine === true) continueStaleReaudit(ctx, project)
             },
-            (error) => recordChapterAuditSettlement(ctx, project, values.chapter, auditSnapshot, { error }),
+            (error) => {
+              if (startedChildId !== null) {
+                try { recordChapterDispatchOutcome(project, startedChildId, 'failed') } catch { /* 映射内务 */ }
+              }
+              recordChapterAuditSettlement(ctx, project, values.chapter, auditSnapshot, { error })
+            },
+          )
+          .catch(() => { /* 结算钩子是内务：落账坏了不许拖垮派单 */ })
+      }
+      // `gold-audit` 的结算报告由主笔经 `audit-submit` 交回，这里只把派发记录收口
+      // （它跑完了就不该再被界面说成「正在检查」）。
+      if (spec.kind === 'gold-audit'
+        && started?.result !== undefined && started?.result !== null
+        && typeof started.result.then === 'function') {
+        void started.result
+          .then(
+            () => { if (startedChildId !== null) try { recordChapterDispatchOutcome(project, startedChildId, 'settled') } catch { /* 映射内务 */ } },
+            () => { if (startedChildId !== null) try { recordChapterDispatchOutcome(project, startedChildId, 'failed') } catch { /* 映射内务 */ } },
           )
           .catch(() => { /* 结算钩子是内务：落账坏了不许拖垮派单 */ })
       }
@@ -4438,7 +5196,6 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       // ⚠️ 只在**写卷那一档**写：其它十档的 `childId` 不需要回卷后找回（一次性小助手）。
       // ⚠️ 只写真拿到的那个（`childId` 缺失⇒ 不写一个 `null` 冒充“已记着”）；下一次派写卷小助手会覆盖它
       // （那是**对**的：旧那一份的意图件已被新一轮替代，回卷该由写这一份卷的人来读）。
-      const startedChildId = typeof started?.childId === 'string' && started.childId !== '' ? started.childId : null
       if (spec.kind === QUESTIONNAIRE_AUTHOR_KIND && startedChildId !== null) {
         updateMeta(project, (state) => { state.questionnaireAgentId = startedChildId })
       }
@@ -4455,7 +5212,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       // 子代理最后一条 assistant 输出（`docs/reference/dsh-subagent-contracts.md` §6 的
       // `SubagentResult.output`）。⚠️ 走 HTTP 的主笔读不到它——这一格有意只给进程内调用方
       // （`afk-takeover.js`）；宿主不给 `result`（旧桩／外部 provider）⇒ 不挂，⛔ 不假装能观察结算。
-      if (spec.kind === PATTERN_SELECT_KIND && started?.result !== undefined && started?.result !== null) {
+      if ((spec.kind === PATTERN_SELECT_KIND || spec.kind === EXCERPT_PICK_KIND) && started?.result !== undefined && started?.result !== null) {
         reply.result = started.result
       }
       return reply
@@ -4482,6 +5239,8 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       // 终检汇总件（读齐五份 → 写 `工作区/报告/final-summary.md`）由这一处调用方显式拼。
       // ⚠️ 只在**终检那一站**拼：其余阶段不该因为一次「领任务」就写别人的产物。
       if (readMeta(project)?.pendingStage === 'final') refreshFinalAuditSummary(project)
+      // 站 7 的按图清单同理：领任务这一跳现算并覆盖写 `工作区/outline-order.md`（⛔ 读函数不写盘）。
+      if (readMeta(project)?.pendingStage === 'outline') refreshOutlineOrderFile(project)
       const brief = buildStageBrief(project)
       if (brief === null) {
         return accept({ brief: null, message: '当前没有待办任务（机器没在等你）。' })
@@ -4700,7 +5459,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
         return reject(500, '读卷那一路派不出去：找不到这个会话的主 AI（子代理要挂在主笔自己的会话下，报告才回得来）——确认主笔正活着再重试')
       }
       // 冷恢复那一跳的正文：把「你上一轮写的那份卷回来了」＋ 三件的路径 ＋ 形状交给它。
-      const resumePrompt = readerQuestionnaireAnalyzeResumePrompt({ childId, injections })
+      const resumePrompt = promptWithDeadline(readerQuestionnaireAnalyzeResumePrompt({ childId, injections }))
       let resumeTier = null
       let coldError = null
       if (childId !== '' && typeof ctx.subagents?.sendMessage === 'function') {
@@ -4709,18 +5468,24 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             signal: AbortSignal.timeout(60 * 1000),
           })
           resumeTier = 'resumed'
+          // 冷恢复没有 `started` handle ⇒ 到点走 `interrupt(childId, {kind:'ancestor', agent:parent})`。
+          trackSubagentDeadline(ctx, project, {
+            childId,
+            parent,
+            label: '读者情况问卷读卷（冷恢复）',
+          })
         } catch (error) {
           coldError = String(error instanceof Error ? error.message : error)
         }
       } else if (childId !== '') {
-        coldError = '宿主没有小助手服务（ctx.subagents.sendMessage），冷恢复那一档派不出去'
+        coldError = '宿主没有 AI 服务（ctx.subagents.sendMessage），冷恢复那一档派不出去'
       } else {
-        coldError = '书账本里没有 `meta.questionnaireAgentId`（没派过写卷小助手）'
+        coldError = '书账本里没有 `meta.questionnaireAgentId`（没派过写卷 AI）'
       }
       if (resumeTier === null) {
         // ⑤ 唤不醒 ⇒ 新起一路上下文干净的重派（三件注入补齐）。
         if (ctx.subagents === undefined || typeof ctx.subagents.startActivation !== 'function') {
-          return reject(500, '宿主没有小助手服务，读卷那一路派不出去——升级宿主再试')
+          return reject(500, '宿主没有 AI 服务，读卷那一路派不出去——升级宿主再试')
         }
         let prompt
         try {
@@ -4733,18 +5498,18 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
           // 其余 ⇒ 400；预算档也落 500（同一 message，**不落 hint**，与今天一致）。
           const entry = buildDispatchPrompt({
             kind: 'questionnaire-analyze',
-            input: { meta: analyzeMeta, brief: buildStageBrief(project) },
+            input: { meta: analyzeMeta, brief: buildStageBrief(project), selectionScope: readSelectionScope(project) },
             readers: { questionnaireAnalyze: () => target },
             shapeText: raw.text,
           })
           if (!entry.ok) return reject(500, entry.message)
-          prompt = entry.prompt
+          prompt = promptWithDeadline(entry.prompt)
         } catch (error) {
           if (error instanceof DispatchShapeError) return reject(500, error.message)
           return reject(400, String(error instanceof Error ? error.message : error))
         }
         try {
-          await ctx.subagents.startActivation({
+          const started = await ctx.subagents.startActivation({
             provider: SUBAGENT_PROVIDER,
             label: '读读者情况问卷',
             prompt: [{ type: 'text', text: prompt }],
@@ -4752,6 +5517,12 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
             signal: AbortSignal.timeout(60 * 1000),
             // 与派单那一跳同一支：**续接型**（报告回直接父级、可跨重启冷恢复）。
             delivery: 'parent',
+          })
+          trackSubagentDeadline(ctx, project, {
+            started,
+            childId: typeof started?.childId === 'string' && started.childId !== '' ? started.childId : null,
+            parent,
+            label: '读读者情况问卷',
           })
         } catch (error) {
           return reject(500, `重派读卷子代理失败：${String(error instanceof Error ? error.message : error)}`)
@@ -4763,7 +5534,7 @@ export const actChapters = familyOf('chapters', async ({ ctx: ctx, action: actio
       // 账本那一处：沿用既有事件型（⛔ 不新增事件类型、⛔ 不改三处登记面）。
       appendEvent(project, 'textbook/hint', {
         text: resumeTier === 'resumed'
-          ? '问卷读卷那一路：冷恢复原来那个写卷小助手（它带着自己当初为什么这么问）。'
+          ? '问卷读卷那一路：冷恢复原来那个写卷 AI（它带着自己当初为什么这么问）。'
           : `问卷读卷那一路：唤不醒原来那个（${coldError ?? '原因读不出'}）⇒ 新起一路上下文干净的读卷子代理，三件注入已补齐。`,
         questionnaireResume: resumeTier,
       })

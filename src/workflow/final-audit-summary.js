@@ -353,6 +353,29 @@ export const FINAL_AUDIT_VERDICT_RE = /结论\s*[:：]\s*(通过|不通过)/
 const SEVERITY_RE = new RegExp(`(?:^|[^0-9A-Za-z])(?:${FINAL_AUDIT_SEVERITIES.join('|')})(?![0-9])`)
 
 /**
+ * 一条点名条目的**级别**（检查期义务集 O 的映射面，`checking-liveness/02`）：
+ * 认 `P0`／`P1`／`P2` 为独立记号（与 {@link finalAuditItemShapeProblems} 同一份严重度枚举）；
+ * 没有可认的级别、或只有未知级别（如 `P3`）⇒ 按**阻断**（保守：不知道它有多重就不放过）。
+ *
+ * ⚠️ 这不是第二套形状判据：形状那一道仍只认 `SEVERITY_RE` 有没有命中；这里只回答
+ * 「命中的是 P0/P1/P2 哪一档 ⇒ 阻不阻断」，O 的映射与 P2 入附录都读这一份。
+ *
+ * @param {string} item 条目正文（{@link finalAuditItemsOf} 取出来的那一条）
+ * @returns {{level: 'P0'|'P1'|'P2'|null, blocking: boolean}}
+ */
+export function finalAuditItemSeverityOf(item) {
+  const text = String(item ?? '')
+  // 同一份枚举派生（不另抄一张级别表）：同一条里出现多档时取最重的一档。
+  const found = FINAL_AUDIT_SEVERITIES.filter((severity) => {
+    const re = new RegExp(`(?:^|[^0-9A-Za-z])${severity}(?![0-9])`)
+    return re.test(text)
+  })
+  if (found.length === 0) return { level: null, blocking: true }
+  const level = found[0]
+  return { level, blocking: level !== 'P2' }
+}
+
+/**
  * 报告形状那一份文档的路径（拒收文案指回去的那一份）。
  * ⚠️ 与 `domain-rules.SPEC_ROWS` 里 `audit-and-testing.md` 那一行、`dispatch-assembly` 的
  * `AUDIT_DOC_REL` 指的是**同一份**；本模块只**引**它（形状正文在那份文件里，不在这里抄第二份）。

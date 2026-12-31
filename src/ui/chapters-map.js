@@ -7,6 +7,8 @@
 
 import { createElement, useMemo, useState } from "react";
 import { S } from "./styles.js";
+import { TOKENS } from "./tokens.js";
+import { Icon } from "./icons.js";
 // 卡头行（问句一行＋事实句一行）是当时立的**共用小件**——
 // 字号/间距/颜色只在 `card-head.js` 定义一次，本卡⛔ 不就地另写一份。
 import { CardHead, CARD_HEAD_QUESTION_STYLE } from "./card-head.js";
@@ -18,9 +20,8 @@ import { compositionSummaryOf } from "./composition-summary.js";
 // 产物正文的取数口（身份 → rel 与挂载三态的唯一归属；错误呈现仍归本卡）。
 import { resolveProductRel, useProductText } from "./product-text.js";
 import {
-	chapterAttribution,
-	chapterBadge,
 	chapterIsDone,
+	chapterReviewState,
 	deriveDoneSet,
 	hasPendingReview,
 	isReviewPending,
@@ -29,6 +30,9 @@ import {
 	contextOccupancySentence,
 } from "./rules.js";
 import { GoldReader } from "./gold-table.js";
+// 元信息两档共用件（层级收口立、各域复用）：字号只到 meta，颜色只在次／弱语义槽。
+// 本文件的元信息⛔ 不再自带一份「12px ＋ 宿主 alias」的局部写法；确有状态色时走下面的语义槽映射。
+import { CARD_META_QUIET_STYLE } from "./event-cards.js";
 // 界面用词表（批 2）：章节清单按 seg.key 取界面词，不再直接渲染服务端账本 label。
 // ⚠️ 候选 06：步模型的四态词 / 分组 / 计数 / rowText **不再**从这里取——它们住在
 // `stage-step-model.js` 的 projection 里，行自带 `rowText` / `detailLines` / `target`。
@@ -36,7 +40,6 @@ import { GoldReader } from "./gold-table.js";
 import {
 	PHASE_UI,
 	artifactName,
-	chapterAuditFreshnessText,
 	chapterAuditIsStale,
 	chaptersFooterNote,
 	// 清仓那一轮：本卡上这一族句子的两个取值（真书／演示书）——
@@ -45,7 +48,7 @@ import {
 	chaptersFlowLead,
 	chaptersFlowOpinionClause,
 	reviewWriteHint,
-	indexRunningChapterClaims,
+	isDemoBook,
 	// 按 spec 实现决策 §1·1）：底部小条那句「书的进度」取**值出口**的裸词，
 	// ⛔ 不在这里写第二张 status 表（那正是这一轮要收掉的东西）。
 	statusHuman,
@@ -71,7 +74,23 @@ import { defineCardView } from "./card-view.js";
 // 产物清单里」的置灰判据 /「打开」按钮的产物名——取的仍是同一份形状。
 
 /** 「准备中」那一格：图标与中性色，逐字保持此前那一格的样子（组件里不留零散字面量）。 */
-const CHAPTER_NOT_READY = Object.freeze({ icon: "⏳", tone: "#57606a" });
+const CHAPTER_NOT_READY = Object.freeze({ icon: "clock" });
+
+/**
+ * 规则层（`rules.chapterBadge`／`chapterAttribution`）给的 `tone` 是宿主 alias 原文；
+ * 元信息那一行走语义槽，按**值**映回 `TOKENS.color.*`（映射不到落次色）。
+ * ⚠️ 这张表只做「已知别名 → 语义槽」的翻译，值仍只认 `TOKENS.color.*`，⛔ 不新造色值。
+ */
+const CHAPTER_TONE_STYLES = Object.freeze({
+	[TOKENS.color.warn]: Object.freeze({ color: TOKENS.color.warn }),
+	[TOKENS.color.error]: Object.freeze({ color: TOKENS.color.error }),
+	[TOKENS.color.success]: Object.freeze({ color: TOKENS.color.success }),
+	[TOKENS.color.accent]: Object.freeze({ color: TOKENS.color.accent }),
+	[TOKENS.color.text.secondary]: Object.freeze({ color: TOKENS.color.text.secondary }),
+});
+
+const chapterToneStyle = (tone) =>
+	CHAPTER_TONE_STYLES[tone] ?? Object.freeze({ color: TOKENS.color.text.secondary });
 
 /**
  * 「产物清单还没读到」的那一份空引用——`chaptersCardView.defaults.workFiles` 的缺省值。
@@ -84,22 +103,6 @@ const CHAPTER_NOT_READY = Object.freeze({ icon: "⏳", tone: "#57606a" });
  * 而且只补 `undefined`（书上给 `null` 原样保住，缺省三规则第 2 条）。
  */
 const NO_WORK_FILES = Object.freeze([]);
-
-// 当时·P38 ①：章节卡那颗「打开」按态分——**没定稿的章在按钮自己身上说清这一点**。
-//
-// 为什么不在共用件 `open-artifact-button.js` 里做：那个是**中性件**（阶段页三处 ＋ 事件行行内
-// ＋ 章节卡共用，见该文件 :4-13），「这一章定没定稿」对它毫无意义。所以分态留在**调用点**，
-// 只给章节卡这一处传自己的 `label` / `title`。
-//
-// ⚠️ 措辞只此一份（GLOSSARY.md「界面用词表」：界面上的字只此一份）：
-//   · 标签给**状态**（「未定稿」四个字），悬浮提示给**后果**（「你读到的东西还会被变」）——
-//     **不复述 AI 在干嘛**（「正在检查」「正在复核」这类说法正是今天那行章卡小徽章失效的原因：
-//     它说的是 AI 的流程视角，不是你读到的东西会不会变）。
-//   · **不与 `view-rules.js` 那个 `freshness === "stale"` 的「旧稿」混用**：那个判的是
-//     「检查记录 vs 正文」的新旧，本条判的是「这一章算不算完」，**是两件事**（票面 :113-114）。
-//   · 「不保证是最后的样子」是**留了余地的说法**（spec.md:195 不变量 12「文案不得承诺没有兑现
-//     机制的能力」）：`done === false` 的确会被继续改，但这一轮**不承诺**它一定改、也不编改法。
-const DRAFT_QUALIFIER = "（未定稿）";
 
 // ── 章节卡那两颗拍板键与主键后果句的**文案出口**──────────────────
 //
@@ -144,7 +147,7 @@ export const CHAPTERS_EMPTY_NOTE = "还没有章节——等章节安排定下�
  * 存档说明的折叠口那一行（长承诺句默认折，不占正文）。
  * ⚠️ 展开体仍是 `chaptersFooterNote(meta)` 的原句，一个字不改。
  */
-export const CHAPTERS_FOOTER_FOLD_SUMMARY = "📌 存档说明";
+export const CHAPTERS_FOOTER_FOLD_SUMMARY = "存档说明";
 
 /**
  * 某一章**文件还不在盘上**时，那排键为什么灰着（当时的第二件：`blocked` 的理由上屏）。
@@ -155,11 +158,6 @@ export const CHAPTERS_FOOTER_FOLD_SUMMARY = "📌 存档说明";
  */
 export const CHAPTER_FILE_MISSING_REASON =
 	"这一章还没写出来（或文件改名了），暂时看不了";
-
-/** 未定稿那一档的悬浮提示：说清「读到的东西还会被变」这一层。 */
-const draftOpenTitle = (name) =>
-	`在右栏打开「${name}」；这一章还没定稿，AI 还可能再改它，现在读到的内容不保证是最后的样子`;
-
 
 // ── 章节清单卡（铺章阶段 · 人+AI 协同抽查面板） ───────────────────────────────
 
@@ -223,13 +221,13 @@ function ChapterReviewLine(props) {
 			style: {
 				display: "flex",
 				alignItems: "baseline",
-				gap: "6px",
+				gap: TOKENS.space[6],
 				flexWrap: "wrap",
-				margin: "3px 0",
-				fontSize: "12px",
+				margin: `${TOKENS.space[2]}px 0`,
+				fontSize: TOKENS.type.meta,
 			},
 		},
-		createElement("span", { style: { opacity: 0.6 } }, "· "),
+		createElement("span", { style: { color: TOKENS.color.text.muted } }, "· "),
 		createElement(
 			"span",
 			{ style: { flex: "1 1 160px", wordBreak: "break-word" } },
@@ -241,11 +239,11 @@ function ChapterReviewLine(props) {
 				style: {
 					color:
 						state.key === "pending"
-							? "#cf222e"
+							? TOKENS.color.error
 							: state.key === "applied"
-								? "#1a7f37"
-								: "var(--dsw-alias-label-primary)",
-					opacity: state.key === "revoked" ? 0.55 : 1,
+								? TOKENS.color.success
+								: TOKENS.color.text.primary,
+					opacity: state.key === "revoked" ? TOKENS.opacity.subtle : TOKENS.opacity.full,
 				},
 			},
 			state.text,
@@ -256,9 +254,9 @@ function ChapterReviewLine(props) {
 					{
 						style: {
 							flex: "1 1 100%",
-							marginLeft: "14px",
-							color: "var(--dsw-alias-label-primary)",
-							opacity: 0.75,
+							marginLeft: TOKENS.space[12],
+							color: TOKENS.color.text.primary,
+							opacity: TOKENS.opacity.muted,
 						},
 					},
 					`AI 说它改好了，等你确认：${progressText}（这句是 AI 自述，你点头才销号）`,
@@ -268,12 +266,13 @@ function ChapterReviewLine(props) {
 			? createElement(
 					"button",
 					{
-						style: S.disabled(S.smallLink, busy),
+						style: S.smallLink,
 						onClick: () => onRevoke(state.key, review),
 						disabled: busy,
 						title: withdrawing
 							? "撤回这条意见：AI 不再照它改，这一章也不再被它拦着交工（不回滚已经改好的正文）"
 							: "把这条意见退回未处置：这一章的交工会重新被它拦住",
+						"data-wb": "link",
 					},
 					withdrawing ? "撤回" : "翻案",
 				)
@@ -325,6 +324,9 @@ export const chaptersCardView = defineCardView({
 		"shapeReport",
 		// ⚠️ 壳里写的是 `chapterSegments: processSegs`（`/textbook/process` 的分段事实；「谁在写哪一章」与徽章新鲜度都吃它）。book 侧用壳里那个标识符，卡侧由 derive 整形。
 		"processSegs",
+		// 壳按「未结算派发 ＋ 宿主会话摘要（running ＋ updatedAt 门槛内）＋ 书未暂停」算好的
+		// 章级活跃派发表（章号 → 'writing'|'auditing'）；章卡与步清单吃同一份判据。
+		"chapterActive",
 		// 此刻**真在跑**的小助手有几个（与顶栏「🔎 N 个小助手在跑」同一份读数）。
 		// ⚠️ 刻意**不给**缺省 0：卡内的 `view-rules.indexRunningChapterClaims` 自己按 0 算
 		//    （注释逐字写着「缺这一格按 0 算，不是缺省成『全都在写』」），那句话留在判据那边。
@@ -372,6 +374,7 @@ export const chaptersCardView = defineCardView({
 	// 壳里的现算表达式 ＋ book 侧键 → 卡片 prop 名的整形。**无条件**给出下面每一个键。
 	derive: (bag) => ({
 		chapterSegments: bag.processSegs,
+		chapterActive: bag.chapterActive,
 		onReview: bag.submitReview,
 		// 过目态：壳里就是这一句 `meta.status === "awaiting-chapters-review"`。
 		// 收进契约是为了**只此一份**——留在壳里各写一份，正是这一轮要收的「接线住在壳里」。
@@ -393,6 +396,7 @@ export function ChaptersCard(props) {
 		events,
 		workFiles,
 		chapterSegments,
+		chapterActive,
 		// 此刻**真在跑**的小助手有几个（`indexSubagentDescendants()` 那个 `runningCount`，与顶栏
 		// 「🔎 N 个小助手在跑」同一份读数）。它决定「我正在做」有几个名额——章卡与归属都经它，
 		// 所以屏上「说我在做的行数」**≤**「几个小助手在跑」，候选够时两者相等（票面 :63/:103）。
@@ -521,7 +525,27 @@ export function ChaptersCard(props) {
 		if (files.some((f) => sameArtifactRel(f?.path, chapterRel(n)))) return true;
 		const status = (chapterStatus ?? []).find((row) => Number(row?.n) === Number(n));
 		if (status !== undefined && status.written === true) return true;
+		if (status !== undefined && status.written === false) return false;
 		return files.length === 0;
+	};
+	/**
+	 * 章段上的产物事实（只读服务端 `artifactFacts`；老服务端没有这数组时返回 null）。
+	 * ⚠️ 不拿文件 mtime 自己比新旧：`freshness` 是服务端判好的。
+	 */
+	const productFactsOf = (seg) => {
+		if (!Array.isArray(seg?.artifactFacts)) return null;
+		let written = false;
+		let audited = false;
+		let auditStale = false;
+		for (const fact of seg.artifactFacts) {
+			if (fact === null || typeof fact !== "object") continue;
+			if (fact.kind === "正文") written = true;
+			if (fact.kind === "检查记录") {
+				audited = true;
+				if (fact.freshness === "stale") auditStale = true;
+			}
+		}
+		return { written, audited, auditStale };
 	};
 	// 「这一章算不算完成」＝**闸门口径**：服务端下发的 `chapterStatus[].done` 就是过目闸门认的
 	// 「这一章算完成了」（两份产物 ＋ 章级交工通过 ＋ 该章无未处置意见）——有它就照它，两个数字必然一致；
@@ -573,13 +597,6 @@ export function ChaptersCard(props) {
 	const contextNote = contextOccupancySentence(contextPercent);
 	const contextNoteText = contextNote === "" ? "" : `（${contextNote}）`;
 
-	// 这一屏的「谁在写哪一章」——**一份**认领表，徽章与归属都读它，不各判各的。
-	// 判据见 `view-rules.indexRunningChapterClaims` 的注释（产物 ＋ 名额两条硬判据）。
-	const chapterClaims = useMemo(
-		() => indexRunningChapterClaims(chapterSegments, runningSubagentCount),
-		[chapterSegments, runningSubagentCount],
-	);
-
 	const sendReview = (n) => {
 		if (comment.trim() === "") return;
 		void onReview(n, comment.trim()).then(() => {
@@ -610,16 +627,14 @@ export function ChaptersCard(props) {
 					"div",
 					{
 						style: {
-							margin: "0 0 10px",
-							padding: "8px 10px",
-							borderRadius: "8px",
-							background: "var(--dsw-alias-state-business-tertiary)",
+							margin: `0 0 ${TOKENS.space[10]}px`,
+							padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 						},
 					},
-					createElement("strong", null, "📚 全部章节写好了，请你过目"),
+					createElement("strong", null, "全部章节写好了，请你过目"),
 					createElement(
 						"p",
-						{ style: { margin: "4px 0", fontSize: "12px", opacity: 0.8 } },
+						{ style: { margin: `${TOKENS.space[4]}px 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 						// 「AI 照改」对演示书是假话（用户那条只能撤回）
 						// ⇒ 两取值，出口＝`view-rules.chaptersReviewLead`。
 						// 导语里失效旧词「看看这章」与「交工合并」同批退役。
@@ -629,17 +644,18 @@ export function ChaptersCard(props) {
 					// 主键位置不动；这一行只说「点了之后能不能退」。
 					createElement(
 						"p",
-						{ style: { margin: "0 0 6px", fontSize: "12px", opacity: 0.8 } },
+						{ style: { margin: `0 0 ${TOKENS.space[6]}px`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 						CHAPTERS_APPROVE_LOCK_NOTE,
 					),
 					createElement(
 						"button",
 						{
-							style: S.disabled(S.bigBtn(true), busy),
+							style: S.bigBtn(true),
 							onClick: onApproveAll,
 							disabled: busy,
 							// 关键键的语义钩子（全章过目交工，六闸门之一）。
 							"data-chapters-approve": "1",
+							"data-wb": "btn-primary",
 						},
 						CHAPTERS_APPROVE_LABEL,
 					),
@@ -647,12 +663,12 @@ export function ChaptersCard(props) {
 			: null,
 		createElement(
 			"strong",
-			{ style: { fontSize: "13px" } },
-			"📚 写完整本：章节清单",
+			{ style: { fontSize: TOKENS.type.body } },
+			"写完整本：章节清单",
 		),
 		createElement(
 			"p",
-			{ style: { margin: "4px 0 8px", fontSize: "12px", opacity: 0.75 } },
+			{ style: { margin: `${TOKENS.space[4]}px 0 ${TOKENS.space[8]}px`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted } },
 			// ①「审计」→「检查」（判定三 #8，界面一律说检查）；②判定四③ 原句 117 字压到 90 字内，
 			// 删掉与全览条重复的步数解释与「与过目同一口径」这类内部口径说明，保留用户要做的事。
 			// 两处并排是**两次独立票据**落在同一句话上，不是二选一：pendingExplain 解释的是
@@ -675,43 +691,62 @@ export function ChaptersCard(props) {
 					"div",
 					{
 						style: {
-							margin: "0 0 8px",
-							padding: "6px 10px",
-							borderRadius: "8px",
-							background: "var(--dsw-alias-state-business-tertiary)",
-							fontSize: "12px",
+							margin: `0 0 ${TOKENS.space[8]}px`,
+							padding: `${TOKENS.space[6]}px ${TOKENS.space[10]}px`,
+							fontSize: TOKENS.type.meta,
 						},
 					},
-					`🤖 ${progressDetail}`,
+					progressDetail,
 				)
 			: null,
 		rows.map((row) => {
-			// F35：主 AI 上报的章级流水线阶段（meta.chapterPipeline[n-1]={stage,updatedAt}；旧账本兜底 null → 四态回退）。
-			const pipelineStage =
-				(meta?.chapterPipeline ?? [])[row.n - 1]?.stage ?? null;
-			// 徽章认「**此刻这份正文**有没有被审过」——与下面那句新鲜度文案同一条服务端事实
-			// （`view-rules.chapterAuditIsStale`）。不传这一格时徽章照旧只看交工事件（原行为）。
-			const auditStale = chapterAuditIsStale(chapterSegments, row.n);
-			// 这一章此刻**有没有在跑的小助手认领它**（唯一的「我正在做」前置条件）。
-			// 徽章与下面那颗归属**读同一个值**——一处说「有人在写」、另一处说「没人认领」是新的自相矛盾。
-			const claimed = chapterClaims.has(row.n);
-			// 徽章与「已完成 X/Y 章」读**同一个** `doneNow`（服务端
-			// `chapterStatus[].done` 优先）——不然计数说 1/2、徽章说那一章「已完成 · 审过」。
-			const doneNow = chapterIsDoneAt(row.n);
-			const badge = chapterBadge(
-				row,
-				pendingReviews,
-				doneSet,
-				pipelineStage,
-				auditStale,
-				claimed,
-				serverDoneOf(row.n),
+			// 本章的一手事实：服务端 `chapterStatus[].written/audited/done`、`chapterSegments` 的
+			// `artifactFacts` 与 `chapterGate`、未处置意见、活跃派发（壳算好递进来的 `chapterActive`）。
+			const seg = (chapterSegments ?? []).find(
+				(segment) => segment?.key === `chapter-${row.n}`,
 			);
-			// 当时·归属栏（与状态拆成两件事）：没有在跑的小助手就**整格不渲染**——
-			// 不留占位、不写「排队中」（那正是把计划说成事实的另一种写法，票面 :99）。
-			const attribution = chapterAttribution(claimed, pipelineStage);
+			const productFacts = productFactsOf(seg);
+			const statusFound = (chapterStatus ?? []).find(
+				(status) => Number(status?.n) === Number(row.n),
+			);
+			// 「这一章写出来了没有」仍走 `hasChapterFile`（workFiles 取样 ∪ chapterStatus.written
+			// 两个输入；清单未知时按旧行为不误灰）。`artifactFacts` 只补审计那一半。
+			const written = hasChapterFile(row.n);
+			const audited =
+				typeof statusFound?.audited === "boolean"
+					? statusFound.audited
+					: productFacts !== null
+						? productFacts.audited
+						: row.audited === true;
+			const auditStale =
+				productFacts !== null
+					? productFacts.auditStale
+					: chapterAuditIsStale(chapterSegments, row.n);
+			const doneNow = chapterIsDoneAt(row.n);
+			const activeKind =
+				chapterActive instanceof Map
+					? (chapterActive.get(row.n) ?? null)
+					: chapterActive !== null && typeof chapterActive === "object"
+						? (chapterActive[row.n] ?? null)
+						: null;
+			// 右侧状态与主按钮**同一个出口**（`rules.chapterReviewState`）：
+			// 提醒文字与「去审稿／打开／不摆」不再各写一份判据。
+			const chapterState = chapterReviewState({
+				written,
+				audited,
+				serverDone: serverDoneOf(row.n),
+				gate: seg?.chapterGate ?? null,
+				pending: hasPendingReview(pendingReviews, row.n),
+				activeKind,
+				demo: isDemoBook(meta),
+				localDone: doneNow,
+				auditStale,
+				hasAuditRecord: audited || auditStale,
+			});
+			const badge = chapterState.text === null ? null : chapterState;
 			const open = reviewing === row.n;
-			const fileMissing = !hasChapterFile(row.n);
+			// 没写出来的章：不摆主打开键、展开/写意见置灰（同一份 `written` 判据）。
+			const fileMissing = chapterState.action === "hidden";
 			// （`workbench-transitions/spec.md` §3 热区表「章节卡」行 / 不变量 2）：入口**拆身份**。
 			// 原来那一颗「👀 看看这章」随状态换目的地却不换文案（过目态＝就地展开正文，非过目态＝开右栏），
 			// 点下去会发生什么只能靠误触学习——判「不合法」。现在两种形态各自只有一个后果、文案自证目的地：
@@ -759,10 +794,6 @@ export function ChaptersCard(props) {
 			]
 				.filter(Boolean)
 				.join("，");
-				// 当时·P47 落点②：这一章的检查记录是不是**比正文旧**（旧稿）。措辞与步清单那份
-			// `artifactFactText` 同源（同一个出口、同一个判据）；服务端没下发、或这一章还没写
-			// 检查记录 → 空串，不编一句。
-			const auditFreshness = chapterAuditFreshnessText(chapterSegments, row.n);
 			// 这一章在组合里的块（只读）。章名逐字照抄章目录，所以按标题对。
 			const chapterForm = composition === null ? null : composition.byTitle.get(row.title) ?? null;
 			// 章节面板显示「兜底/实际」。⛔ 这一行**不带颜色/图标**——
@@ -784,11 +815,9 @@ export function ChaptersCard(props) {
 				{
 					key: row.n,
 					style: {
-						margin: "6px 0",
-						padding: "8px 10px",
-						background: "var(--dsw-alias-bg-layer-1)",
-						borderRadius: "8px",
-						border: "1px solid var(--dsw-alias-border-l2)",
+						...S.subCard,
+						margin: `${TOKENS.space[6]}px 0`,
+						padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
 					},
 				},
 				createElement(
@@ -797,13 +826,13 @@ export function ChaptersCard(props) {
 						style: {
 							display: "flex",
 							alignItems: "center",
-							gap: "8px",
+							gap: TOKENS.space[8],
 							flexWrap: "wrap",
 						},
 					},
 					createElement(
 						"span",
-						{ style: { flex: 1, fontSize: "13px", fontWeight: 600 } },
+						{ style: { flex: 1, fontSize: TOKENS.type.body, fontWeight: TOKENS.weight.semibold } },
 						`第 ${row.n} 章《${row.title}》`,
 					),
 				!prepared
@@ -812,8 +841,9 @@ export function ChaptersCard(props) {
 					// ⚠️ 逐字保持此前的样子（图标 ⏳ ＋ 中性色），这一轮只把**有账可读**那一格换成判据。
 					createElement(
 						"span",
-						{ style: { fontSize: "12px", color: CHAPTER_NOT_READY.tone } },
-						`${CHAPTER_NOT_READY.icon} 准备中`,
+						{ style: { ...CARD_META_QUIET_STYLE, display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+						createElement(Icon, { name: CHAPTER_NOT_READY.icon }),
+						"准备中",
 					)
 					: // 徽章**可以没有**——没人在写这一章、它也还没定稿，这一格整颗不出声
 					// （不是空徽章，也不是拿「排队中」之类的说法顶上）。
@@ -821,26 +851,15 @@ export function ChaptersCard(props) {
 						? null
 						: createElement(
 							"span",
-							{ style: { fontSize: "12px", color: badge.tone } },
-							`${badge.icon} ${badge.text}`,
+							{ style: { fontSize: TOKENS.type.meta, ...chapterToneStyle(badge.tone), display: "inline-flex", alignItems: "center", gap: TOKENS.space[4] } },
+							createElement(Icon, { name: badge.icon }),
+							badge.text,
 						),
-				// 当时·归属栏（「谁在写这一章」，与状态分开的一栏）：认领才说话，
-				// 空着就**整格不渲染**——不留占位、不写「排队中」。
-				attribution === null
-					? null
-					: createElement(
-						"span",
-						{
-							style: { fontSize: "12px", color: attribution.tone, opacity: 0.85 },
-							title: "这一章此刻是谁在写",
-						},
-						`${attribution.icon} ${attribution.text}`,
-					),
 			),
 				sourceIndex !== ""
 					? createElement(
 							"div",
-							{ style: { margin: "2px 0 0", fontSize: "12px", opacity: 0.6 } },
+							{ style: { margin: `${TOKENS.space[2]}px 0 0`, fontSize: TOKENS.type.meta, color: TOKENS.color.text.muted } },
 							sourceIndex,
 						)
 					: null,
@@ -851,32 +870,25 @@ export function ChaptersCard(props) {
 					: createElement(
 							"div",
 							{
-								style: { margin: "2px 0 0", fontSize: "12px", opacity: 0.6 },
+								style: { margin: `${TOKENS.space[2]}px 0 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.subtle },
 								"data-chapter-form-blocks": row.n,
 							},
-							`🧩 本章块：${chapterForm.blocks.join(" · ")}`,
+							`本章块：${chapterForm.blocks.join(" · ")}`,
 						),
 				wordsReading !== ""
 					? createElement(
 							"div",
-							{ style: { margin: "2px 0 0", fontSize: "12px", opacity: 0.6 } },
+							{ style: { margin: `${TOKENS.space[2]}px 0 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.subtle } },
 							wordsReading,
 						)
 					: null,
-					auditFreshness !== ""
-					? createElement(
-						"div",
-						{ style: { margin: "2px 0 0", fontSize: "12px", opacity: 0.6 } },
-						auditFreshness,
-					)
-				: null,
 				createElement(
 					"div",
 					{
 						style: {
-							marginTop: "6px",
+							marginTop: TOKENS.space[6],
 							display: "flex",
-							gap: "10px",
+							gap: TOKENS.space[10],
 							alignItems: "center",
 						},
 					},
@@ -886,7 +898,7 @@ export function ChaptersCard(props) {
 							createElement(
 								"button",
 								{
-									style: S.disabled(S.smallLink, fileMissing),
+									style: S.smallLink,
 									onClick: () => {
 										setOpenChapter(chapterOpen ? null : row.n);
 										// 用户自己动了展开态，那枚「钉在展开态」的钉子就作废
@@ -899,41 +911,33 @@ export function ChaptersCard(props) {
 										: chapterOpen
 											? "收起这一章正文（正文就在这张卡里）"
 											: "就地展开这一章正文（在这张卡里看，不开右栏）",
+									"data-wb": "link",
 								},
 								chapterOpen ? "▾ 收起" : `▸ 展开第 ${row.n} 章正文`,
 							)
-						: // 非过目态：共用那颗「打开」——可见文案「<产物名> 打开」自证目的地（产物名走
-							// 「产物名」词表＝「第 N 章」，与事件行行内那颗同形），点它只开右栏。
-							// 当时·P38 ①：没定稿的章那颗「打开」**自己说清这一点**——标签加「（未定稿）」、
-							// 悬浮提示说清后果（读到的东西还会被变）；**定稿的章逐字保持原样，一个字不加**。
-							// ⚠️ 判据取 `doneNow`（与上面「已完成 X/Y 章」**同一份**，不另写一条）。
-							// ⚠️ `fileMissing` 那一支优先级更高：文件都还没出来，谈不上定没定稿，保持原样。
-							// ⚠️ `open-artifact-button.js` 的默认值一个字不动（中性件，阶段页与事件行共用）。
-							createElement(OpenArtifactButton, {
+						: // 非过目态：共用那颗「打开」——能审时叫「去审稿」，其余叫「打开」；都走同一条
+							// 右栏只读打开路径（不新增动作）。没写出来的章**不摆主打开键**。
+							// ⚠️ 判据取 `chapterState.action`（与右侧提醒同一个出口，不另写一条）。
+							chapterState.action === "hidden"
+							? null
+							: createElement(OpenArtifactButton, {
 								item: { path: onDiskRel(row.n) },
 								// 把**盘上真那一份**的相对路径一并交出去
 								// （老书是老名、新书是新名）；只给章号的话壳只能拼规范新名，老书当场 404。
 								onOpen: () => onView(row.n, onDiskRel(row.n)),
-								label: doneNow
-									? `${artifactName(chapterRel(row.n))} 打开`
-									: `${artifactName(chapterRel(row.n))} 打开${DRAFT_QUALIFIER}`,
-								disabled: fileMissing,
-								title: fileMissing
-									? CHAPTER_FILE_MISSING_REASON
-									: doneNow
-										? undefined
-										: draftOpenTitle(artifactName(chapterRel(row.n))),
+								label: `${artifactName(chapterRel(row.n))} ${chapterState.action === "review" ? "去审稿" : "打开"}`,
+								disabled: false,
+								title: chapterState.action === "review" ? "在右栏打开这一章审稿" : undefined,
 								// 这一排按钮照旧左对齐（本件默认 `marginLeft:auto` 是给产物行靠右用的）。
-								// ⚠️ 这里**不**套 `S.disabled`——`disabled` 是当 prop
-								// 递给 `OpenArtifactButton` 的，置灰长在**那一件自己**身上（同一个表达式），
-								// 判据认这种透传（`test/test-disabled-visual.mjs` 第 4 条）。
+								// ⚠️ `disabled` 是当 prop 递给 `OpenArtifactButton` 的，置灰由那一件
+								// 自己身上的 `data-wb` ＋ 共享样式表的 `[disabled]` 规则承担（ADR-0074）。
 								style: { marginLeft: 0 },
 							}),
 					prepared
 						? createElement(
 								"button",
 								{
-									style: S.disabled(S.smallLink, fileMissing),
+									style: S.smallLink,
 									onClick: () => {
 										setReviewing(open ? null : row.n);
 										setComment("");
@@ -949,6 +953,7 @@ export function ChaptersCard(props) {
 											// 「AI 照改后由你确认」对演示书是假话
 											// ⇒ 两取值，出口＝`view-rules.reviewWriteHint`。
 											: reviewWriteHint(meta),
+									"data-wb": "link",
 								},
 								open ? "收起" : CHAPTERS_REVIEW_LABEL,
 							)
@@ -960,7 +965,7 @@ export function ChaptersCard(props) {
 					fileMissing
 						? createElement(
 								"span",
-								{ style: { fontSize: "12px", opacity: 0.75 } },
+								{ style: { fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted } },
 								CHAPTER_FILE_MISSING_REASON,
 							)
 						: null,
@@ -973,18 +978,18 @@ export function ChaptersCard(props) {
 							"div",
 							{
 								style: {
-									marginTop: "6px",
-									paddingTop: "4px",
-									borderTop: "1px dashed var(--dsw-alias-border-l2)",
+									marginTop: TOKENS.space[6],
+									paddingTop: TOKENS.space[4],
+									borderTop: `1px dashed ${TOKENS.color.border.hairline}`,
 								},
 							},
 							createElement(
 								"p",
 								{
 									style: {
-										margin: "0 0 2px",
-										fontSize: "12px",
-										opacity: 0.6,
+										margin: `0 0 ${TOKENS.space[2]}px`,
+										fontSize: TOKENS.type.meta,
+										color: TOKENS.color.text.muted,
 									},
 								},
 								demoReviewsOnly
@@ -1035,20 +1040,25 @@ export function ChaptersCard(props) {
 				open
 					? createElement(
 							"div",
-							{ style: { marginTop: "6px" } },
+							{ style: { marginTop: TOKENS.space[6] } },
 							createElement("textarea", {
 								style: S.textarea,
 								placeholder:
 									"你对这章的意见（比如：例子太难、多给几道练习、风格换成更口语）",
 								value: comment,
 								onChange: (e) => setComment(e.target.value),
+								"aria-invalid": undefined,
+								"data-wb": "input",
 							}),
 							createElement(
 								"button",
 								{
-									style: S.disabled({ ...S.bigBtn(true), padding: "6px 14px" }, busy || comment.trim() === ""),
+									// 层级（spec §3.5 规则 2）：这一排是章节卡内的次动作（「把意见交给 AI 修订」），
+									// 过目态唯一实心主推进键在卡头那一片（全章过目）；这里降描边，卡内任一态至多一颗实心键。
+									style: { ...S.ghostBtn(false), padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px` },
 									onClick: () => sendReview(row.n),
 									disabled: busy || comment.trim() === "",
+									"data-wb": "btn-secondary",
 								},
 								"把意见交给 AI 修订",
 							),
@@ -1061,9 +1071,9 @@ export function ChaptersCard(props) {
 							"div",
 							{
 								style: {
-									marginTop: "8px",
-									borderTop: "1px dashed var(--dsw-alias-border-l2)",
-									paddingTop: "8px",
+									marginTop: TOKENS.space[8],
+									borderTop: `1px dashed ${TOKENS.color.border.hairline}`,
+									paddingTop: TOKENS.space[8],
 								},
 							},
 							chapterError !== null
@@ -1081,16 +1091,16 @@ export function ChaptersCard(props) {
 												"div",
 												{
 													style: {
-														margin: "0 0 6px",
-														fontSize: "12px",
-														opacity: 0.75,
+														margin: `0 0 ${TOKENS.space[6]}px`,
+														fontSize: TOKENS.type.meta,
+														opacity: TOKENS.opacity.muted,
 														display: "flex",
 														alignItems: "baseline",
-														gap: "8px",
+														gap: TOKENS.space[8],
 														flexWrap: "wrap",
 													},
 												},
-												`第 ${row.n} 章正文（鼠标停在哪一段，那段右侧亮出 😕🗑✏️ 提意见）：`,
+												`第 ${row.n} 章正文（鼠标停在哪一段，那段右侧亮出不满意／不需要／要改三颗键提意见）：`,
 												// 被钉住的那一章此刻不是过目态，卡片上那颗按钮已经是「打开」
 												// （它只开右栏），于是**收起**这条路上没有控件了。补这一颗：
 												// 身份＝纯展开收起，不发动作、不开右栏，与「打开」各干一件事。
@@ -1098,13 +1108,14 @@ export function ChaptersCard(props) {
 													? createElement(
 															"button",
 															{
-																style: S.disabled(S.smallLink, fileMissing),
+																style: S.smallLink,
 																onClick: () => {
 																	setOpenChapter(null);
 																	setKeepOpenChapter(null);
 																},
 																disabled: fileMissing,
 																title: "收起这一章正文（正文就在这张卡里）",
+																"data-wb": "link",
 															},
 															"▾ 收起这一章正文",
 														)
@@ -1168,15 +1179,15 @@ export function ChaptersCard(props) {
 		// ── ⑩存档说明〔折〕：长承诺句默认收成一行，展开体仍是原来的那句话（一字不改）──────
 		createElement(
 			"details",
-			{ style: { margin: "8px 0 0" } },
+			{ style: { margin: `${TOKENS.space[8]}px 0 0` } },
 			createElement(
 				"summary",
-				{ style: { cursor: "pointer", fontSize: "12px", opacity: 0.7 } },
+				{ style: { cursor: "pointer", fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted } },
 				CHAPTERS_FOOTER_FOLD_SUMMARY,
 			),
 			createElement(
 				"p",
-				{ style: { margin: "4px 0 0", fontSize: "12px", opacity: 0.7 } },
+				{ style: { margin: `${TOKENS.space[4]}px 0 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted } },
 				// （承诺账 B，来源当时-Q2 的裁决）：这里原来只能说「关键节点自动存档」＋「最近一次存档」，
 				// 因为全仓 `writeSnapshot(` 只有四个写点（阶段交办 / 每关首次与修订提案 / 回退前），
 				// **没有「每章」写点**；reason 也不是拍板点（阶段交办类写的是「交办「写完整本」之前」）。
@@ -1197,7 +1208,7 @@ export function ChaptersCard(props) {
 		rows.length === 0
 			? createElement(
 					"p",
-					{ style: { margin: "8px 0 0", fontSize: "12px", opacity: 0.8 } },
+					{ style: { margin: `${TOKENS.space[8]}px 0 0`, fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.strong } },
 					CHAPTERS_EMPTY_NOTE,
 				)
 			: null,
@@ -1221,34 +1232,41 @@ function stepStyle(isViewed, state) {
 	// 第五态 `skipped`（AFK 记成「未验」、引擎已越过的那一关）走**中性的那一档**：
 	// 底透明、不描边、与 `done` 同一个透明度。⛔ 别让它落进 `waiting-user` 那套金底金边——
 	// 那是「在等你」的颜色，而这一关机器已经越过去了（2026-12-11 真书 `book-mxivz72t`）。
+	// 透明度按状态取 token 分支（元信息扫描面：那一条 fontSize=meta 的样式对象里不写动态 opacity）。
+	const dimmed = state === "done" || state === "skipped";
+	const opacityStyle = state === "pending"
+		? { opacity: TOKENS.opacity.disabled }
+		: dimmed
+			? { opacity: TOKENS.opacity.muted }
+			: { opacity: TOKENS.opacity.full };
 	return {
 		display: "block",
 		width: "100%",
 		textAlign: "left",
-		padding: "5px 8px",
-		margin: "2px 0",
-		fontSize: "12px",
-		borderRadius: "6px",
+		padding: `${TOKENS.space[4]}px ${TOKENS.space[8]}px`,
+		margin: `${TOKENS.space[2]}px 0`,
+		fontSize: TOKENS.type.meta,
+		borderRadius: TOKENS.radius[8],
 		cursor: "pointer",
 		fontFamily: "inherit",
-		color: "inherit",
+		color: TOKENS.color.text.primary,
 		// 「你正在看这一步」优先于状态底色：否则一个 waiting-user 行的金边会盖掉回看高亮
 		// （第 4 轮原型实测抓到的排序 bug，别改回去）。
 		background: isViewed
-			? "var(--dsw-alias-state-business-tertiary)"
+			? TOKENS.color.accentSoft
 			: state === "active"
-				? "var(--dsw-alias-bg-layer-1)"
+				? TOKENS.color.surface.chrome
 				: state === "waiting-user"
 					// 「等用户」这一档的浅金底与金边原来也是写死的浅色（路线 A 一并接宿主，
 					// 否则同一个函数里两个浅色钉子，深色下仍然不可读）。取值见
 					// docs/reference/dsh-theme-token-contracts.md §2。
-					? "var(--dsw-alias-state-warn-tertiary)"
+					? TOKENS.color.warnSoft
 					: "transparent",
-		opacity: state === "pending" ? 0.45 : state === "done" || state === "skipped" ? 0.75 : 1,
+		...opacityStyle,
 		border: isViewed
-			? "1px solid var(--dsw-alias-label-primary)"
+			? `1px solid ${TOKENS.color.text.primary}`
 			: state === "waiting-user"
-				? "1px solid var(--dsw-alias-state-warn-secondary)"
+				? `1px solid ${TOKENS.color.warn}`
 				: "1px solid transparent",
 	};
 }
@@ -1259,10 +1277,10 @@ function GroupHead(props) {
 		"p",
 		{
 			style: {
-				margin: "2px 0 3px",
-				fontSize: "12px",
-				fontWeight: 700,
-				opacity: 0.55,
+				margin: `${TOKENS.space[2]}px 0 ${TOKENS.space[2]}px`,
+				fontSize: TOKENS.type.meta,
+				fontWeight: TOKENS.weight.bold,
+				opacity: TOKENS.opacity.subtle,
 				letterSpacing: "0.02em",
 			},
 		},
@@ -1290,7 +1308,7 @@ export function StepList(props) {
 		...list.map((group) =>
 			createElement(
 				"div",
-				{ key: `g-${group.phase ?? "other"}`, style: { marginBottom: "6px" } },
+				{ key: `g-${group.phase ?? "other"}`, style: { marginBottom: TOKENS.space[6] } },
 				createElement(GroupHead, { phase: group.phase }),
 				...group.rows.map((row) =>
 					createElement(
@@ -1309,6 +1327,8 @@ export function StepList(props) {
 									? onPickStep?.(row.target.ref)
 									: onPickPhase?.(row.target?.phase ?? row.phase),
 							title: row.statusWord,
+							"data-selected": browsingKey !== null && browsingKey === row.key ? "1" : undefined,
+							"data-wb": "seg",
 						},
 						row.rowText,
 						...(row.detailLines ?? []).map((line, index) =>
@@ -1318,11 +1338,11 @@ export function StepList(props) {
 									key: `detail-${index}`,
 									style: {
 										display: "block",
-										marginTop: "2px",
-										fontSize: "12px",
-										lineHeight: "1.35",
-										fontWeight: "normal",
-										opacity: 0.72,
+										marginTop: TOKENS.space[2],
+										fontSize: TOKENS.type.meta,
+										lineHeight: TOKENS.leading.tight,
+										fontWeight: TOKENS.weight.regular,
+										opacity: TOKENS.opacity.muted,
 									},
 								},
 								line,
@@ -1386,24 +1406,24 @@ export function ProgressOverview(props) {
 	const overview = projector.project({ kind: "overview" });
 	return createElement(
 		"div",
-		{ style: { marginBottom: "10px" } },
+		{ style: { marginBottom: TOKENS.space[10] } },
 		createElement(
 			"div",
 			{
 				style: {
-					border: "1px solid var(--dsw-alias-border-l2)",
-					borderRadius: "10px",
-					padding: "8px 10px",
-					background: "var(--dsw-alias-bg-base)",
+					border: `1px solid ${TOKENS.color.border.hairline}`,
+					borderRadius: TOKENS.radius[10],
+					padding: `${TOKENS.space[8]}px ${TOKENS.space[10]}px`,
+					background: TOKENS.color.surface.card,
 				},
 			},
 			createElement(
 				"div",
-				{ style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
-				createElement("strong", { style: { fontSize: "13px" } }, `🗺 ${overview.headline}`),
+				{ style: { display: "flex", alignItems: "center", gap: TOKENS.space[10], flexWrap: "wrap" } },
+				createElement("strong", { style: { fontSize: TOKENS.type.body } }, overview.headline),
 				createElement(
 					"span",
-					{ style: { fontSize: "12px", opacity: 0.65 } },
+					{ style: { fontSize: TOKENS.type.meta, opacity: TOKENS.opacity.muted } },
 					overview.currentPhaseText,
 				),
 				createElement(
@@ -1411,6 +1431,7 @@ export function ProgressOverview(props) {
 					{
 						style: { ...S.smallLink, marginLeft: "auto" },
 						onClick: () => setOpen((v) => !v),
+						"data-wb": "link",
 					},
 					open ? "收起清单" : "展开清单",
 				),
@@ -1421,12 +1442,12 @@ export function ProgressOverview(props) {
 					"div",
 					{
 						style: {
-							marginTop: "6px",
-							border: "1px solid var(--dsw-alias-border-l2)",
-							borderRadius: "10px",
-							padding: "10px 12px",
-							background: "var(--dsw-alias-bg-base)",
-							boxShadow: "0 10px 28px rgba(0,0,0,.16)",
+							marginTop: TOKENS.space[6],
+							border: `1px solid ${TOKENS.color.border.hairline}`,
+							borderRadius: TOKENS.radius[10],
+							padding: `${TOKENS.space[10]}px ${TOKENS.space[12]}px`,
+							background: TOKENS.color.surface.canvas,
+							boxShadow: `0 ${TOKENS.space[10]}px ${TOKENS.space[24]}px ${TOKENS.color.scrim}`,
 							maxHeight: "46vh",
 							overflowY: "auto",
 							// 两栏：18 行一栏太长，两栏一屏装得下，也不至于铺满整页。
@@ -1505,7 +1526,7 @@ export const SIDEBAR_OPEN_RIGHT_GAP = 64;
 
 /** 那一句提示（纯提示，不点）。含「收起右栏」这个可行动的说法，也点名那颗按钮在顶栏。 */
 export const NARROW_MAIN_HINT_TEXT =
-	"👉 正文区太窄了。点顶栏那颗「收起右侧边栏」（收起右栏），这里能宽一倍，正文行也不会太长。";
+	"正文区太窄了。点顶栏那颗「收起右侧边栏」（收起右栏），这里能宽一倍，正文行也不会太长。";
 
 /**
  * 判据（纯函数，可测）：主区是不是被右栏挤窄了。
@@ -1535,14 +1556,14 @@ export function NarrowMainHint(props) {
 		"p",
 		{
 			style: {
-				margin: "0 0 8px",
-				padding: "6px 10px",
-				fontSize: "12px",
-				lineHeight: "1.5",
-				borderRadius: "8px",
-				border: "1px solid var(--dsw-alias-border-l2)",
-				background: "var(--dsw-alias-bg-base)",
-				opacity: 0.85,
+				margin: `0 0 ${TOKENS.space[8]}px`,
+				padding: `${TOKENS.space[6]}px ${TOKENS.space[10]}px`,
+				fontSize: TOKENS.type.meta,
+				lineHeight: TOKENS.leading.normal,
+				borderRadius: TOKENS.radius[8],
+				border: `1px solid ${TOKENS.color.border.hairline}`,
+				background: TOKENS.color.surface.canvas,
+				opacity: TOKENS.opacity.strong,
 			},
 		},
 		NARROW_MAIN_HINT_TEXT,
@@ -1595,28 +1616,28 @@ export function FocusFooter(props) {
 		"div",
 		{
 			style: {
-				marginTop: "10px",
-				paddingTop: "8px",
-				borderTop: "1px solid var(--dsw-alias-border-l2)",
+				marginTop: TOKENS.space[10],
+				paddingTop: TOKENS.space[8],
+				borderTop: `1px solid ${TOKENS.color.border.hairline}`,
 				display: "flex",
 				alignItems: "center",
-				gap: "10px",
+				gap: TOKENS.space[10],
 				flexWrap: "wrap",
-				fontSize: "12px",
+				fontSize: TOKENS.type.meta,
 			},
 		},
 		progressWord === null
 			? null
 			: createElement(
 					"span",
-					{ style: { opacity: 0.55 } },
+					{ style: { color: TOKENS.color.text.muted } },
 					`书的进度：${progressWord}`,
 				),
 		bookDir !== null && bookDir !== undefined
 			? createElement(
 					"span",
-					{ style: { opacity: 0.55, wordBreak: "break-all" } },
-					`📁 ${bookDir}`,
+					{ style: { color: TOKENS.color.text.muted, wordBreak: "break-all" } },
+					`${bookDir}`,
 				)
 			: null,
 		createElement("span", { style: { flex: 1 } }),
@@ -1628,9 +1649,10 @@ export function FocusFooter(props) {
 			? createElement(
 					"button",
 					{
-						style: { ...S.smallLink, fontSize: "12px", opacity: 0.55 },
+						style: { ...S.smallLink, fontSize: TOKENS.type.meta },
 						onClick: onOpenProcessLog,
 						title: "在右栏查看「过程记录」（这一本书从建档到现在的流水账，只读）",
+						"data-wb": "link",
 					},
 					"过程记录",
 				)
@@ -1639,17 +1661,15 @@ export function FocusFooter(props) {
 			? createElement(
 					"button",
 					{
-						style: S.disabled({
+						style: {
 							...S.smallLink,
-							fontSize: "12px",
-							opacity: deleting === true ? 1 : 0.5,
-							...(deleting === true
-								? { color: "var(--dsw-alias-state-error-primary)" }
-								: {}),
-						}, busy === true),
+							fontSize: TOKENS.type.meta,
+							...(deleting === true ? { color: TOKENS.color.error } : { color: TOKENS.color.text.secondary }),
+						},
 						onClick: onDelete,
 						disabled: busy === true,
 						title: "把这本书移进回收站",
+						"data-wb": "link",
 					},
 					deleting === true ? "确认取消这本书（进回收站）" : "取消这本书",
 				)
@@ -1664,11 +1684,12 @@ export function FocusFooter(props) {
 					{
 						style: {
 							...S.smallLink,
-							fontSize: "12px",
-							opacity: 0.6,
+							fontSize: TOKENS.type.meta,
+							opacity: TOKENS.opacity.subtle,
 						},
 						onClick: onCancelDelete,
 						title: "先不删，回到上一步",
+						"data-wb": "link",
 					},
 					"算了",
 				)
@@ -1755,38 +1776,39 @@ export function SocratopiaAd() {
 				flexShrink: 0,
 				display: "flex",
 				alignItems: "center",
-				gap: "10px",
+				gap: TOKENS.space[10],
 				flexWrap: "wrap",
-				padding: "7px 14px",
+				padding: `${TOKENS.space[6]}px ${TOKENS.space[12]}px`,
 				background:
-					"linear-gradient(135deg, #4f6ef7 0%, #7a5cff 55%, #c04df7 100%)",
-				color: "#ffffff",
-				fontSize: "12px",
-				lineHeight: 1.5,
+					TOKENS.color.accent,
+				color: TOKENS.color.text.onAccent,
+				fontSize: TOKENS.type.meta,
+				lineHeight: TOKENS.leading.normal,
 				textDecoration: "none",
-				borderTop: "1px solid rgba(255, 255, 255, 0.25)",
+				borderTop: `1px solid ${TOKENS.color.onAccentSoft}`,
 			},
+			"data-wb": "link",
 		},
-		createElement("span", { style: { fontSize: "13px" } }, "📚"),
-		createElement("strong", { style: { fontSize: "12px" } }, "【线团造书工作台】"),
+		createElement("span", { style: { fontSize: TOKENS.type.body } }, createElement(Icon, { name: "file" })),
+		createElement("strong", { style: { fontSize: TOKENS.type.meta } }, "【线团造书工作台】"),
 		createElement("span", null, "是"),
-		createElement("span", { style: { fontWeight: 600 } }, "【破卷】"),
+		createElement("span", { style: { fontWeight: TOKENS.weight.semibold } }, "【破卷】"),
 		createElement(
 			"span",
 			{
 				style: {
-					fontSize: "12px",
-					background: "rgba(255,255,255,0.22)",
-					borderRadius: "4px",
-					padding: "0 5px",
-					lineHeight: "15px",
+					fontSize: TOKENS.type.meta,
+					background: TOKENS.color.onAccentSoft,
+					borderRadius: TOKENS.radius[4],
+					padding: `0 ${TOKENS.space[4]}px`,
+					lineHeight: TOKENS.leading.tight,
 				},
 			},
 			"衍生项目",
 		),
 		createElement(
 			"span",
-			{ style: { marginLeft: "auto", fontSize: "12px" } },
+			{ style: { marginLeft: "auto", fontSize: TOKENS.type.meta } },
 			"填邀请码 ",
 			createElement(
 				"span",
@@ -1794,15 +1816,16 @@ export function SocratopiaAd() {
 					onClick: (e) => copyInvite(e, "SCR-FEJXMQ"),
 					title: copied ? "已复制" : "点击复制邀请码",
 					style: {
-						background: "rgba(255,255,255,0.28)",
-						borderRadius: "5px",
-						padding: "1px 6px",
+					background: TOKENS.color.onAccentSoft,
+						borderRadius: TOKENS.radius[4],
+						padding: `${TOKENS.space[2]}px ${TOKENS.space[6]}px`,
 						letterSpacing: "0.5px",
 						cursor: "pointer",
 						userSelect: "all",
 					},
+					"data-wb": "link",
 				},
-				copied ? "✓ 已复制" : "SCR-FEJXMQ",
+				copied ? "已复制" : "SCR-FEJXMQ",
 			),
 			" 领 100 万 tokens →",
 		),
@@ -1823,4 +1846,3 @@ export function SocratopiaAd() {
 // 📌 **收尾**：这里原先还留着一行**过渡再导出**（`foldKnowledgeMap`），
 // 只为等壳 `client-entry.js` 把那一行 import 改指到 `./ui/machine-product-folds.js`。改指已落地，
 // 那行过渡再导出连同它自陈「收尾＝改指然后删掉」的整段注释一并撤掉——留着就是「注释与代码相矛盾」。
-

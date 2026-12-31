@@ -85,6 +85,7 @@ export function stationOf(meta, projectId) {
     case 'awaiting-chapters-review':
       return 10
     case 'awaiting-final-approval':
+    case 'awaiting-final-decision':
       return 11
     default:
       return null

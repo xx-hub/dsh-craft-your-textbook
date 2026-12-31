@@ -30,7 +30,7 @@
  *
  * ## 文案住哪（从那一轮起）
  *
- * 15 条文案（9 条按键指针 ＋ 5 条叫醒模板 ＋ 1 个兜底阶段名）是**数据**，住在
+ * 17 条文案（9 条按键指针 ＋ 7 条叫醒模板 ＋ 1 个兜底阶段名）是**数据**，住在
  * `resources/references/notices.json`；本模块只留三件事：填槽、接交接块、量形状。
  * 改一句话不用动 `.js`。
  *
@@ -212,6 +212,19 @@ export function resumeNoticeText(label, handover = null, book = null) {
  */
 export function afkNudgeText(minutes, book = null) {
   return fill(notices.wake.afk, { minutes, book: bookNameForNotice(book) })
+}
+
+/**
+ * AFK 主 AI 结束了本轮却没动手时的再叫醒。
+ *
+ * 与 `taskNoticeText` 的不同只在**把它叫回来的理由**：上一轮已经结束了，机器按上一条派单
+ * 再叫一次（⛔ 不重新派单、⛔ 不改轮次上限）。指针仍是 `stage-brief`——步骤住在那儿。
+ *
+ * @param {unknown} [book] 书名（12 code point 截断）
+ * @returns {string}
+ */
+export function noActionNoticeText(book = null) {
+  return fill(notices.wake.noAction, { book: bookNameForNotice(book) })
 }
 
 /**

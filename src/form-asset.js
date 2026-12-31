@@ -32,7 +32,7 @@
  * 7. **`boards` 非空、无重复、每个 id 都在身份表里**；正文里出现的 `id（中文名）` 注解与身份表
  *    逐字一致（`ADR-0051` 决策 3 末段）——中文名只能当注解。
  * 8. **`supports` 只认 `route`／`selection` 两维**，两维都非空、都落在闭集里
- *    （`route` 只有 `blueprint`／`human`，`selection` 今天只有 `full`）。
+ *    （`route` 只有 `blueprint`／`human`，`selection` 有 `full`／`excerpt`，`ADR-0070` 决策 6）。
  *
  * ## 它不证明什么（`docs/测试信任边界.md` 总纲：强度必须等于实现）
  *
@@ -222,10 +222,10 @@ export function isFormAssetSlug(slug) {
 export const FORM_ROUTE_VALUES = Object.freeze(['blueprint', 'human']);
 
 /**
- * 支持矩阵第二维的闭集（`ADR-0051` 决策 5）：今天**只有**「整本」。
- * ⚠️ 不是漏写：声明 `excerpt`（精选）的体式今天没有任何书能选它，那是**有意的窄处**。
+ * 支持矩阵第二维的闭集（`ADR-0070` 决策 6，部分取代 `ADR-0051` 决策 5）：
+ * `full`（整本）与 `excerpt`（精选，文海拾贝只造一章）。
  */
-export const FORM_SELECTION_VALUES = Object.freeze(['full']);
+export const FORM_SELECTION_VALUES = Object.freeze(['full', 'excerpt']);
 
 /** 围栏里不许出现的格（显示名的唯一出处是 H1，`ADR-0051` 决策 7）。 */
 export const FORM_FORBIDDEN_CELLS = Object.freeze(['label']);
@@ -901,7 +901,7 @@ export function packValueProblems(values, options = {}) {
  * ① `texts` 只认调用方递进来的那几份：盘上目录读不出时它是空的 ⇒ 任何 slug 都会被判「找不到」——
  *    那是**如实失败**（找不到就选不了），不是误判。
  * ② `route` 不在闭集里（书还没拍过第 1 关）时**不判这一维**：那时「支持不支持」没有可比的前提，
- *    硬判会把每一本体式都判成不支持。`selection` 同理（今天恒 `full`）。
+ *    硬判会把每一本体式都判成不支持。`selection` 同理（不在 `FORM_SELECTION_VALUES` 闭集里时不判）。
  * ③ `supports` 的**其余检查**（两维都在闭集里、非空）归加载期 {@link parseFormAsset}；这里只问
  *    「覆盖不覆盖这一本书」。
  * ④ 身份表面那两条（`boards` 在不在身份表、正文注解逐不逐字）**只有调用方递了 `identityRows` 才判**
